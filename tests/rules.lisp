@@ -117,6 +117,15 @@
     (check "Automated playtest bot founds cities, researches techs & completes cleanly"
            (and (>= (getf rep :player-cities) 1)
                 (>= (getf rep :techs) 4)
-                (or (>= (getf rep :turn) 40) (not (null (getf rep :victory))))))))
+                (or (>= (getf rep :turn) 40) (not (null (getf rep :victory)))))))
+
+  ;; 10. Decoupled Free 3D Camera & GPU Triangle Collector / Z-Sort Invariants
+  (multiple-value-bind (wx wy) (sc:hex-world-xy 18 12)
+    (multiple-value-bind (rq rr) (sc:world-xy-to-hex wm wx wy)
+      (check "world-xy-to-hex roundtrips cleanly for decoupled 3D camera" (and (= rq 18) (= rr 12)))))
+  (let ((gsurf (r:make-surface* 800 450 :snap-p t :gpu-mode-p t)))
+    (sc:render-overland-3d gsurf camp 20 14 :cam-x 3800f0 :cam-y 2200f0 :orbit 1.1f0 :tilt 0.55f0 :zoom 1.25f0)
+    (let ((vcount (r:sort-gpu-triangles gsurf)))
+      (check "GPU triangle recorder collects & Z-sorts > 1000 vertices at 800x450" (> vcount 1000)))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

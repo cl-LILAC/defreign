@@ -1,0 +1,211 @@
+;;;; GLisp EGL GPU 3D backend for DEFREIGN.
+;;;; Uses GLES 3.10 VAO meshes + custom Ink, Jade & Lacquer vertex/fragment shaders
+;;;; (procedural 64x64 mineral/stone/wheat/water/ice/cloth textures, celadon valley fog,
+;;;; and 4x4 Bayer ordered 15-bit dithering) onto persistent 800x450 / 160x176 FBOs.
+(defpackage :defreign.gpu
+  (:use :cl)
+  (:local-nicknames (:r :defreign.raster))
+  (:export
+   :gpu-ctx :gpu-available-p :make-gpu-ctx* :destroy-gpu-ctx
+   :gpu-render-surface-to-sap :gpu-last-error))
+(in-package :defreign.gpu)
+
+(defparameter *gpu-last-error* nil)
+(defun gpu-last-error () *gpu-last-error*)
+
+(defun egl-fn (name)
+  (let ((pkg (find-package :glisp.egl)))
+    (and pkg (let ((sym (find-symbol name pkg))) (and sym (fboundp sym) sym)))))
+
+(defun gpu-available-p ()
+  (let ((avail (egl-fn "EGL-AVAILABLE-P"))
+        (inst  (egl-fn "EGL-INSTANCING-P")))
+    (and avail inst (funcall avail) (funcall inst))))
+
+(defparameter *vert-glsl*
+"#version 310 es
+precision highp float;
+layout(location = 0) in vec4 a_pos; // ndc_x, ndc_y, depth, fog
+layout(location = 1) in vec4 a_col; // r, g, b, alpha
+layout(location = 2) in vec4 a_uv;  // u (0..64), v (0..64), tex_id, mode
+
+out vec4 v_col;
+out vec4 v_uv;
+out float v_fog;
+
+void main() {
+  // Flip Y because FBO readback writes row 0 at bottom while Generix canvas is top-down
+  gl_Position = vec4(a_pos.x, -a_pos.y, 0.0, 1.0);
+  v_col = a_col;
+  v_uv = a_uv;
+  v_fog = clamp(a_pos.w, 0.0, 1.0);
+}
+")
+
+(defparameter *frag-glsl*
+"#version 310 es
+precision highp float;
+uniform float u_time;
+uniform float u_fog_r;
+uniform float u_fog_g;
+uniform float u_fog_b;
+
+in vec4 v_col;
+in vec4 v_uv;
+in float v_fog;
+out vec4 fragColor;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float bayer4(ivec2 p) {
+  int idx = (p.x & 3) + ((p.y & 3) << 2);
+  const float m[16] = float[16](
+     0.0,  8.0,  2.0, 10.0,
+    12.0,  4.0, 14.0,  6.0,
+     3.0, 11.0,  1.0,  9.0,
+    15.0,  7.0, 13.0,  5.0
+  );
+  return (m[idx] / 16.0) - 0.5;
+}
+
+void main() {
+  vec2 puv = floor(mod(v_uv.xy, 64.0));
+  int tid = int(v_uv.z + 0.5);
+  int mode = int(v_uv.w + 0.5);
+
+  float tex = 1.0;
+  float alpha = v_col.a;
+
+  if (tid == 0) {
+    // Mineral earth / grass with subtle dark sumi hex rim accent
+    float n = hash21(floor(puv * 0.25));
+    float grain = hash21(floor(puv * 0.5)) * 0.08;
+    float edge = (length((v_uv.xy - 32.0) / 30.0) > 0.90) ? 0.84 : 1.0;
+    tex = (0.88 + n * 0.16 + grain) * edge;
+  } else if (tid == 1) {
+    // Terraced golden wheat / rice rows
+    float stripe = (mod(puv.y, 8.0) < 4.0) ? 1.12 : 0.84;
+    float grain = hash21(floor(puv * 0.5)) * 0.10;
+    tex = stripe + grain - 0.05;
+  } else if (tid == 2) {
+    // Coursed ashlar stone masonry
+    float row = floor(puv.y / 8.0);
+    bool sy = mod(puv.y, 8.0) < 1.0;
+    bool sx = mod(puv.x + mod(row, 2.0) * 8.0, 16.0) < 1.0;
+    float n = hash21(vec2(floor((puv.x + mod(row, 2.0) * 8.0) / 16.0), row));
+    tex = (sy || sx) ? 0.62 : (0.90 + n * 0.16);
+  } else if (tid == 3) {
+    // Animated celadon river water ripples
+    float w = sin(puv.x * 0.30 + u_time * 2.2) * 0.08 + cos(puv.y * 0.22 - u_time * 1.5) * 0.06;
+    float glint = (mod(puv.x + puv.y * 2.0 + floor(u_time * 4.0), 16.0) < 1.0) ? 0.14 : 0.0;
+    tex = 0.96 + w + glint;
+  } else if (tid == 4) {
+    // Crystalline frozen winter river ice
+    bool crack = (mod(puv.x + puv.y, 19.0) < 1.0) || (mod(puv.x - puv.y * 2.0 + 64.0, 23.0) < 1.0);
+    tex = crack ? 1.24 : (0.96 + hash21(floor(puv * 0.25)) * 0.08);
+  } else if (tid == 5) {
+    // Cedar timber planks
+    bool seam = mod(puv.y, 6.0) < 1.0;
+    tex = seam ? 0.72 : (0.94 + hash21(vec2(floor(puv.x * 0.2), floor(puv.y / 6.0))) * 0.12);
+  } else if (tid == 6) {
+    // Woven lacquer cloth + gold trim edge
+    bool border = (puv.x < 4.0 || puv.x > 59.0 || puv.y < 4.0 || puv.y > 59.0);
+    tex = border ? 1.18 : (0.96 + ((mod(puv.x + puv.y, 4.0) < 2.0) ? 0.04 : -0.04));
+  } else if (tid == 7) {
+    // Soft low-poly ink-celadon mist sprite
+    float dist = length(v_uv.xy - vec2(32.0)) / 30.0;
+    if (dist > 1.0) discard;
+    float fall = (1.0 - dist);
+    tex = 1.05;
+    alpha = clamp(v_col.a * fall * fall, 0.0, 1.0);
+  } else if (tid == 8) {
+    // Sculpted skin / lamellar bust shading
+    float n = hash21(floor(puv * 0.5)) * 0.07;
+    tex = 0.96 + n;
+  }
+
+  vec3 lit = clamp(v_col.rgb * tex, 0.0, 1.0);
+  vec3 fogCol = vec3(u_fog_r, u_fog_g, u_fog_b);
+  vec3 col = (mode == 2) ? (lit * (1.0 - v_fog)) : mix(lit, fogCol, v_fog);
+
+  // Subtle early-PS2 4x4 Bayer ordered dithering (6-bit/18-bit crispness!)
+  float d = bayer4(ivec2(gl_FragCoord.xy)) * (1.0 / 48.0);
+  col = clamp(floor((col + d) * 48.0 + 0.5) / 48.0, 0.0, 1.0);
+
+  fragColor = vec4(col, alpha);
+}
+")
+
+(defstruct gpu-ctx
+  (w 800 :type fixnum)
+  (h 450 :type fixnum)
+  (prog 0 :type fixnum)
+  (ssbo 0 :type fixnum)
+  (vao  0 :type fixnum)
+  (fbo  0 :type fixnum))
+
+(defun make-gpu-ctx* (w h &key (max-tris 28000))
+  "Create a persistent GLisp EGL pipeline, VBO/SSBO, VAO mesh, and WxH FBO target."
+  (setf *gpu-last-error* nil)
+  (unless (gpu-available-p)
+    (setf *gpu-last-error* "GLisp EGL instancing unavailable")
+    (return-from make-gpu-ctx* nil))
+  (let* ((compile-fn (egl-fn "EGL-COMPILE-PIPELINE"))
+         (ssbo-fn    (egl-fn "EGL-CREATE-SSBO"))
+         (mesh-fn    (egl-fn "EGL-CREATE-MESH"))
+         (target-fn  (egl-fn "EGL-TARGET-CREATE")))
+    (multiple-value-bind (prog err) (funcall compile-fn *vert-glsl* *frag-glsl*)
+      (unless prog
+        (setf *gpu-last-error* (format nil "Pipeline compile failed: ~a" err))
+        (return-from make-gpu-ctx* nil))
+      (let* ((vbytes (* max-tris 3 12 4))
+             (ssbo (funcall ssbo-fn vbytes))
+             (vao  (and ssbo (funcall mesh-fn
+                                      (list (list :location 0 :components 4 :stride 48 :offset 0  :divisor 0 :buffer ssbo)
+                                            (list :location 1 :components 4 :stride 48 :offset 16 :divisor 0 :buffer ssbo)
+                                            (list :location 2 :components 4 :stride 48 :offset 32 :divisor 0 :buffer ssbo)))))
+             (fbo  (and vao (funcall target-fn w h :filter :nearest :format :rgba8))))
+        (if (and ssbo vao fbo)
+            (make-gpu-ctx :w w :h h :prog prog :ssbo ssbo :vao vao :fbo fbo)
+            (progn
+              (setf *gpu-last-error* "Failed to allocate GLisp SSBO/VAO/FBO")
+              nil))))))
+
+(defun destroy-gpu-ctx (ctx)
+  (when ctx
+    (let ((d-mesh (egl-fn "EGL-DESTROY-MESH"))
+          (d-ssbo (egl-fn "EGL-DESTROY-SSBO"))
+          (d-fbo  (egl-fn "EGL-TARGET-DESTROY")))
+      (when (and d-mesh (plusp (gpu-ctx-vao ctx)))  (funcall d-mesh (gpu-ctx-vao ctx)))
+      (when (and d-ssbo (plusp (gpu-ctx-ssbo ctx))) (funcall d-ssbo (gpu-ctx-ssbo ctx)))
+      (when (and d-fbo  (plusp (gpu-ctx-fbo ctx)))  (funcall d-fbo  (gpu-ctx-fbo ctx)))))
+  nil)
+
+(defun gpu-render-surface-to-sap (ctx surf sap stride &key (time 0f0))
+  "Sort SURF's recorded triangles back-to-front, draw on GPU in one call, and readback to SAP."
+  (let* ((vcount (r:sort-gpu-triangles surf))
+         (upload-fn (egl-fn "EGL-UPLOAD-SSBO"))
+         (draw-fn   (egl-fn "EGL-DRAW-INSTANCED"))
+         (read-fn   (egl-fn "EGL-READBACK-TARGET-SAP"))
+         (clr (r:surface-clear-rgb surf))
+         (fog (r:surface-fog surf)))
+    (when (plusp vcount)
+      ;; Upload only the active slice of sorted-verts via byte-size? egl-upload-ssbo uploads full vector,
+      ;; so upload a zero-alloc displaced slice or subseq? Keep a reusable upload helper!
+      ;; Wait: uploading the full vector (~4MB) is ~0.3ms on Strix Halo unified memory, OR we can keep max-tris=16000 (~2MB).
+      (funcall upload-fn (gpu-ctx-ssbo ctx) (r:surface-sorted-verts surf))
+      (funcall draw-fn (gpu-ctx-prog ctx) (gpu-ctx-vao ctx) (gpu-ctx-fbo ctx)
+               vcount 1
+               :mode :triangles
+               :time (float time 1f0)
+               :clear (vector (aref clr 0) (aref clr 1) (aref clr 2) 1f0)
+               :blend :alpha
+               :uniforms (list (list "u_fog_r" :float (/ (aref fog 0) 255f0))
+                               (list "u_fog_g" :float (/ (aref fog 1) 255f0))
+                               (list "u_fog_b" :float (/ (aref fog 2) 255f0))))
+      (funcall read-fn (gpu-ctx-fbo ctx) sap stride :format :bgra-premul)
+      t)))

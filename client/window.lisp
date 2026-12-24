@@ -1,14 +1,15 @@
-;;;; DEFREIGN Generix desktop client:
-;;;;  - True-PS1 480x270 3D viewport (Ink, Jade & Lacquer, 15-bit Bayer dither, subtle toggleable snap)
-;;;;  - Readable Mid-Retro Lacquer HUD (pixel-beveled borders, gold rivets, 3D Officer Bust portrait)
-;;;;  - Pad-first UX: D-pad snap, R-stick orbit/tilt, LB/RB queue, LT radial, RT lenses,
-;;;;    X Inspect Lisp S-exprs, Y Dual Tech & Mortal Court Ledger, START WeGo playback & Auto-Battler
-;;;;  - 0 B steady-state idle when resting between animations!
+;;;; DEFREIGN Generix desktop client (M1):
+;;;;  - GLisp EGL GPU 3D backend at crisp early-PS2 800x450 (auto software fallback)
+;;;;  - Smooth decoupled free 3D camera (pan with inertia, 360 orbit, pitch, zoom,
+;;;;    magnetic hex reticle, smooth LB/RB glides)
+;;;;  - Readable Mid-Retro Ink, Jade & Lacquer HUD + 3D Officer Bust portrait
+;;;;  - Zero-C evdev gamepad + keyboard parity + 0 B steady-state idle discipline
 (defpackage :defreign.generix
   (:use :cl :generix.protocol :generix.ui :generix.canvas)
   (:local-nicknames (:d :defreign.data) (:w :defreign.world) (:b :defreign.battle)
                     (:s :defreign.sim) (:r :defreign.raster) (:sc :defreign.scene)
-                    (:p :defreign.pad) (:win :generix.windows) (:session :generix.session) (:wm :generix.tier1))
+                    (:gpu :defreign.gpu) (:p :defreign.pad)
+                    (:win :generix.windows) (:session :generix.session) (:wm :generix.tier1))
   (:export :open-defreign :reign-window :moving-p
            :live-state :drive :set-camera :measure-idle-bytes :load-demo-battle :reset-campaign))
 (in-package :defreign.generix)
@@ -22,18 +23,31 @@
         +rival+   #x4b70abff +veil+    #x0b0f0fd8))
 
 (defparameter *lenses* #(:clean :supply :loyalty :yields :fog))
+(defconstant +vp-w+ 800)
+(defconstant +vp-h+ 450)
+(defconstant +bust-w+ 144)
+(defconstant +bust-h+ 160)
 
 (defclass reign-view (ui-node)
   ((camp        :initarg :camp :accessor camp)
    (pads        :initform (p:make-pads*) :reader pads)
+   (held-keys   :initform (make-hash-table) :reader held-keys)
+   ;; Decoupled continuous 3D camera + magnetic hex cursor
    (cur-q       :initform 0 :accessor cur-q)
    (cur-r       :initform 0 :accessor cur-r)
+   (cam-x       :initform 0f0 :accessor cam-x)
+   (cam-y       :initform 0f0 :accessor cam-y)
+   (cam-vx      :initform 0f0 :accessor cam-vx)
+   (cam-vy      :initform 0f0 :accessor cam-vy)
+   (glide-x     :initform nil :accessor glide-x)
+   (glide-y     :initform nil :accessor glide-y)
    (orbit       :initform 0.55f0 :accessor orbit)
    (tilt        :initform 0.72f0 :accessor tilt)
+   (zoom        :initform 1.0f0 :accessor zoom)
    (lens-idx    :initform 0 :accessor lens-idx)
-   (mode        :initform :overland :accessor view-mode) ; :overland :radial :ledger :inspect :clash-prompt :battle :dispatch
+   (mode        :initform :overland :accessor view-mode)
    (radial-idx  :initform 0 :accessor radial-idx)
-   (ledger-tab  :initform 0 :accessor ledger-tab)        ; 0 Canon, 1 Lost Archives, 2 Mortal Court
+   (ledger-tab  :initform 0 :accessor ledger-tab)
    (ledger-idx  :initform 0 :accessor ledger-idx)
    (queue-idx   :initform 0 :accessor queue-idx)
    (active-clash :initform nil :accessor active-clash)
@@ -41,14 +55,17 @@
    (march-from-id :initform nil :accessor march-from-id)
    (wego-anim   :initform 0f0 :accessor wego-anim)
    (anim-phase  :initform 0f0 :accessor anim-phase)
-   (status-line :initform "Turn 1 Spring: Press A to found your Capital, LT/L for Radial Orders, RT/R for Lenses." :accessor status-line)
-   ;; Reusable 480x270 3D surface + 112x124 3D officer bust surface (zero realloc!)
-   (surf3d      :initform (r:make-surface* 480 270 :snap-p t) :reader surf3d)
+   (status-line :initform "Turn 1 Spring: WASD/L-Stick glides camera freely; A/Space founds Capital; L Radial; R Lenses." :accessor status-line)
+   ;; Dual GPU/Software 800x450 viewport + 144x160 3D bust
+   (gpu-ctx     :initform nil :accessor view-gpu-ctx)
+   (gpu-tried-p :initform nil :accessor gpu-tried-p)
+   (surf3d      :initform nil :accessor surf3d)
    (stage3d     :initform nil :accessor stage3d)
-   (surf-bust   :initform (r:make-surface* 112 124 :snap-p t) :reader surf-bust)
+   (surf-bust   :initform (r:make-surface* +bust-w+ +bust-h+ :snap-p t :gpu-mode-p nil) :reader surf-bust)
    (stage-bust  :initform nil :accessor stage-bust)
    (bust-for    :initform nil :accessor bust-for)
-   (dirty-3d    :initform t :accessor dirty-3d))
+   (dirty-3d    :initform t :accessor dirty-3d)
+   (last-render-ms :initform 0.0f0 :accessor last-render-ms))
   (:default-initargs :weight 1 :min-w 800 :min-h 500 :focusable-p t :id :defreign))
 
 (defclass reign-app (ui-window-app)
@@ -61,17 +78,46 @@
 
 (defun current-lens (v) (aref *lenses* (lens-idx v)))
 
+(defun ensure-render-backend (v)
+  (unless (gpu-tried-p v)
+    (setf (gpu-tried-p v) t)
+    (when (gpu:gpu-available-p)
+      (setf (view-gpu-ctx v) (gpu:make-gpu-ctx* +vp-w+ +vp-h+))))
+  (let ((use-gpu (not (null (view-gpu-ctx v)))))
+    (unless (surf3d v)
+      (setf (surf3d v) (r:make-surface* +vp-w+ +vp-h+ :snap-p t :gpu-mode-p use-gpu)))
+    (unless (stage3d v)
+      (setf (stage3d v) (make-rgba-canvas +vp-w+ +vp-h+)))))
+
+(defun clamp-camera (v)
+  (let* ((wm (s:camp-map (camp v)))
+         (max-x (* (float (1- (w:wmap-w wm)) 1f0) 190.5f0))
+         (max-y (* (float (1- (w:wmap-h wm)) 1f0) 165.0f0)))
+    (setf (cam-x v) (max 0f0 (min max-x (cam-x v)))
+          (cam-y v) (max 0f0 (min max-y (cam-y v))))
+    (multiple-value-bind (nq nr) (sc:world-xy-to-hex wm (cam-x v) (cam-y v))
+      (setf (cur-q v) nq (cur-r v) nr))))
+
+(defun glide-to-hex (v q r &key instant)
+  (multiple-value-bind (wx wy) (sc:hex-world-xy q r)
+    (if instant
+        (setf (cam-x v) wx (cam-y v) wy (cam-vx v) 0f0 (cam-vy v) 0f0
+              (glide-x v) nil (glide-y v) nil (cur-q v) q (cur-r v) r)
+        (setf (glide-x v) wx (glide-y v) wy (cam-vx v) 0f0 (cam-vy v) 0f0))
+    (setf (dirty-3d v) t)))
+
 (defun snap-to-player-start (v)
   (let* ((c (camp v)) (ph (s:player-house c))
          (armies (s:house-armies c (s:house-id ph)))
          (settler (find :settler armies :key #'s:army-kind))
          (a (or settler (first armies)))
          (ct (first (s:house-cities c (s:house-id ph)))))
-    (cond (a  (setf (cur-q v) (s:army-q a) (cur-r v) (s:army-r a)))
-          (ct (setf (cur-q v) (s:city-q ct) (cur-r v) (s:city-r ct))))))
+    (cond (a  (glide-to-hex v (s:army-q a) (s:army-r a) :instant t))
+          (ct (glide-to-hex v (s:city-q ct) (s:city-r ct) :instant t)))))
 
 ;;; ==================== 3D SURFACE UPLOAD & BLIT ====================
 (defun release-stages (v)
+  (when (view-gpu-ctx v) (gpu:destroy-gpu-ctx (view-gpu-ctx v)) (setf (view-gpu-ctx v) nil))
   (when (stage3d v) (destroy-rgba-canvas (stage3d v)) (setf (stage3d v) nil))
   (when (stage-bust v) (destroy-rgba-canvas (stage-bust v)) (setf (stage-bust v) nil)))
 
@@ -87,7 +133,7 @@
         (funcall blit c stage x y w h)
         (let* ((px (r:surface-pixels surf)) (pw (r:surface-w surf)) (ph (r:surface-h surf))
                (sap (canvas-sap c)) (cw (canvas-pixel-width c)) (ch (canvas-pixel-height c))
-               (sc (max 1 (round (canvas-scale-fp c) 65536)))
+               (sc (max 1 (the fixnum (round (canvas-scale-fp c) 65536))))
                (dx (* sc x)) (dy (* sc y)) (dw (* sc w)) (dh (* sc h)))
           (declare (type (simple-array (unsigned-byte 32) (*)) px)
                    (type (integer 1 16384) pw ph cw ch dw dh) (type (integer 0 16384) dx dy)
@@ -102,7 +148,6 @@
 ;;; ==================== READABLE MID-RETRO LACQUER HUD PRIMITIVES ====================
 (defun lacquer-box (c x y w h &optional (bg +panel+))
   (canvas-fill-rect c x y w h bg)
-  ;; Pixel-beveled outer gold-bronze border + inner jade sumi hairline + gold corner rivets
   (canvas-fill-rect c x y w 2 +border+)
   (canvas-fill-rect c x (+ y h -2) w 2 +border+)
   (canvas-fill-rect c x y 2 h +border+)
@@ -130,12 +175,12 @@
        (list (cons "Found Capital / City" (lambda () (when (s:found-city camp (s:army-id a))
                                                        (setf (status-line v) "Founded Commandery City! Check Gov. Shen Liang."))))
              (cons "Plot March Order"     (lambda () (setf (march-from-id v) (s:army-id a)
-                                                           (status-line v) "Move cursor to target hex and press A to plot march.")))
+                                                           (status-line v) "Glide camera to target hex and press A to plot march.")))
              (cons "Cycle Lens (RT)"      (lambda () (setf (lens-idx v) (mod (1+ (lens-idx v)) (length *lenses*)))))
              (cons "Inspect Omen (X)"     (lambda () (setf (view-mode v) :inspect)))))
       ((and a (eql (s:army-house-id a) pid))
        (list (cons "Plot March Order"     (lambda () (setf (march-from-id v) (s:army-id a)
-                                                           (status-line v) "Move cursor to target hex and press A to plot WeGo march.")))
+                                                           (status-line v) "Glide camera to target hex and press A to plot WeGo march.")))
              (cons "Cycle Formation"      (lambda ()
                                             (let* ((ids (mapcar #'d:formation-id d:*formations*))
                                                    (nxt (nth (mod (1+ (or (position (s:army-formation a) ids) 0)) (length ids)) ids)))
@@ -168,7 +213,6 @@
              (cons "Open Tech & Court (Y)" (lambda () (setf (view-mode v) :ledger)))
              (cons "Inspect Lisp Rule (X)" (lambda () (setf (view-mode v) :inspect))))))))
 
-;;; ==================== TURN & BATTLE FLOW ====================
 (defun trigger-wego-turn (v)
   (s:end-turn-wego (camp v))
   (setf (wego-anim v) 0.01f0
@@ -191,8 +235,7 @@
       (a
        (put c (+ x 14) row +gold+ (s:army-name a)) (incf row 22)
        (when off
-         ;; Render real procedural 3D PS1 Officer Bust in drawer!
-         (unless (stage-bust v) (setf (stage-bust v) (make-rgba-canvas 112 124)))
+         (unless (stage-bust v) (setf (stage-bust v) (make-rgba-canvas +bust-w+ +bust-h+)))
          (unless (eq (bust-for v) off)
            (setf (bust-for v) off)
            (sc:render-officer-bust-3d (surf-bust v) off :yaw 0.30f0)
@@ -220,7 +263,7 @@
       (ct
        (put c (+ x 14) row +gold+ (format nil "~a (Pop ~d · Wall ~d)" (s:city-name ct) (s:city-pop ct) (s:city-wall-level ct))) (incf row 22)
        (when off
-         (unless (stage-bust v) (setf (stage-bust v) (make-rgba-canvas 112 124)))
+         (unless (stage-bust v) (setf (stage-bust v) (make-rgba-canvas +bust-w+ +bust-h+)))
          (unless (eq (bust-for v) off)
            (setf (bust-for v) off)
            (sc:render-officer-bust-3d (surf-bust v) off :yaw -0.26f0)
@@ -252,7 +295,7 @@
            (put c (+ x 14) row +jade+ (format nil "Built: ~a" (string-capitalize (symbol-name (w:hex-improvement hx))))) (incf row 22))
          (when (and (eq (w:hex-terrain hx) :river) (eq (s:camp-season camp) :winter))
            (put c (+ x 14) row +ok+ "FROZEN ICE: Crossable this season!")) (incf row 22)
-         (put c (+ x 14) row +muted+ "[X] Inspect Omen / Monolith S-Expr"))))))
+         (put c (+ x 14) row +muted+ "Camera: WASD Pan · [] Orbit · -= Tilt · ZC Zoom"))))))
 
 (defun paint-overlays (v c x y w h)
   (let ((camp (camp v)))
@@ -288,14 +331,13 @@
          (let ((ry (+ by 48)))
            (case (ledger-tab v)
              (0
-              (put c (+ bx 18) ry +jade+ (format nil "Active Research: ~a (~d / ~d Lore) · 56 Techs across 4 Eras × 4 Lanes"
+              (put c (+ bx 18) ry +jade+ (format nil "Active Research: ~a (~d / ~d Lore) · 56 Techs across 4 Eras x 4 Lanes"
                                                  (if (s:house-active-tech ph) (d:tech-name (d:find-tech (s:house-active-tech ph))) "None")
                                                  (s:house-tech-progress ph)
                                                  (if (s:house-active-tech ph) (d:tech-cost (d:find-tech (s:house-active-tech ph))) 0)))
               (incf ry 28)
               (loop for td in (subseq d:*canon-techs* (min (length d:*canon-techs*) (* 12 (floor (ledger-idx v) 12)))
                                       (min (length d:*canon-techs*) (+ 12 (* 12 (floor (ledger-idx v) 12)))))
-                    for i from 0
                     for known = (member (d:tech-id td) (s:house-techs ph))
                     for active = (eq (d:tech-id td) (s:house-active-tech ph))
                     while (< ry (+ by bh -38)) do
@@ -350,34 +392,44 @@
          (put c (+ bx 18) (+ by bh -30) +gold+ "[A / Space / Enter] Begin Council Phase"))))))
 
 (defun paint (v c x y w h)
+  (ensure-render-backend v)
   (let* ((camp (camp v)) (ph (s:player-house camp)))
-    (unless (stage3d v) (setf (stage3d v) (make-rgba-canvas 480 270)))
-    ;; Re-render 480x270 True-PS1 3D viewport only when dirty or animating (0 B idle!)
     (when (or (dirty-3d v) (plusp (wego-anim v)) (eq (view-mode v) :battle))
-      (if (and (eq (view-mode v) :battle) (active-clash v))
-          (sc:render-battle-3d (surf3d v) (s:clash-battle (active-clash v)) (anim-phase v))
-          (sc:render-overland-3d (surf3d v) camp (cur-q v) (cur-r v)
-                                 :orbit (orbit v) :tilt (tilt v) :lens (current-lens v)
-                                 :wego-t (wego-anim v) :anim-phase (anim-phase v)))
-      (upload-surface (surf3d v) (stage3d v))
-      (setf (dirty-3d v) nil))
+      (let ((t0 (get-internal-real-time)))
+        (if (and (eq (view-mode v) :battle) (active-clash v))
+            (sc:render-battle-3d (surf3d v) (s:clash-battle (active-clash v)) (anim-phase v))
+            (sc:render-overland-3d (surf3d v) camp (cur-q v) (cur-r v)
+                                   :cam-x (cam-x v) :cam-y (cam-y v)
+                                   :orbit (orbit v) :tilt (tilt v) :zoom (zoom v)
+                                   :lens (current-lens v)
+                                   :wego-t (wego-anim v) :anim-phase (anim-phase v)))
+        (if (view-gpu-ctx v)
+            (gpu:gpu-render-surface-to-sap (view-gpu-ctx v) (surf3d v)
+                                           (canvas-sap (stage3d v)) (* +vp-w+ 4)
+                                           :time (anim-phase v))
+            (upload-surface (surf3d v) (stage3d v)))
+        (setf (last-render-ms v)
+              (float (* 1000.0d0 (/ (- (get-internal-real-time) t0)
+                                    (float internal-time-units-per-second 1.0d0))) 1f0))
+        (setf (dirty-3d v) nil)))
 
-    ;; Crisp nearest-neighbor stretch of 480x270 PS1 3D scene to window
     (blit-nearest c (stage3d v) (surf3d v) x y w h)
 
     ;; Top Readable Mid-Retro Ink/Jade/Lacquer Bar
     (lacquer-box c (+ x 8) (+ y 8) (- w 16) 36 +bg+)
     (canvas-fill-rect c (+ x 14) (+ y 14) 6 24 +lacquer+)
     (put c (+ x 28) (+ y 18) +gold+
-         (format nil "YEAR ~d ~a  |  OMEN: ~a  |  LENS: ~a"
+         (format nil "YEAR ~d ~a  |  OMEN: ~a  |  LENS: ~a  |  ~a ~,1fms"
                  (s:camp-year camp) (string-upcase (d:season-label (s:camp-season camp)))
                  (d:omen-name (d:find-omen (s:camp-omen camp)))
-                 (string-upcase (symbol-name (current-lens v)))))
+                 (string-upcase (symbol-name (current-lens v)))
+                 (if (view-gpu-ctx v) "GPU 800x450" "SW 800x450")
+                 (last-render-ms v)))
     (put c (- (+ x w) 370) (+ y 18) +ink+
          (format nil "GRN ~d  STN ~d  COIN ~d  LORE ~d"
                  (s:house-grain ph) (s:house-stone ph) (s:house-coin ph) (s:house-lore ph)))
 
-    ;; Live Side-Drawer in Overland or Battle Morale Strip
+    ;; Live Side-Drawer or Battle Morale Strip
     (if (and (eq (view-mode v) :battle) (active-clash v))
         (let ((bat (s:clash-battle (active-clash v))))
           (lacquer-box c (+ x 12) (+ y 52) (- w 24) 52 +bg+)
@@ -393,14 +445,13 @@
     ;; Bottom Readable Controller Bar + Status
     (lacquer-box c (+ x 8) (- (+ y h) 44) (- w 16) 36 +bg+)
     (let* ((hints "[Q] Queue  [L] Radial  [R] Lens  [X] Lisp  [Y] Ledger  [Enter] WeGo")
-           (hw (max 420 (+ 24 (measure-text hints :font :mono))))
-           (max-st (max 20 (floor (- w hw 36) (max 7 (measure-text "M" :font :mono)))))
+           (hw (max 560 (+ 44 (measure-text hints :font :mono))))
+           (max-st (max 16 (floor (- w hw 38) (max 8 (measure-text "M" :font :mono)))))
            (st (status-line v))
            (st-fit (if (> (length st) max-st) (format nil "~a..." (subseq st 0 (max 4 (- max-st 3)))) st)))
       (put c (+ x 18) (- (+ y h) 34) +gold+ st-fit)
       (put c (- (+ x w) hw) (- (+ y h) 34) +muted+ hints))
 
-    ;; Modal overlays (Radial / Inspect / Ledger / Clash Prompt / Dispatch)
     (paint-overlays v c x y w h)))
 
 (defmethod ui-render ((v reign-view) c theme root)
@@ -408,13 +459,37 @@
   (let ((x (ui-draw-x v root)) (y (ui-draw-y v root)))
     (with-widget-clip (c x y (ui-w v) (ui-h v)) (paint v c x y (ui-w v) (ui-h v)))))
 
-;;; ==================== INPUT (GAMEPAD + KEYBOARD) ====================
-(defun move-cursor (v dq dr)
-  (let ((wm (s:camp-map (camp v))))
-    (setf (cur-q v) (max 0 (min (1- (w:wmap-w wm)) (+ (cur-q v) dq)))
-          (cur-r v) (max 0 (min (1- (w:wmap-h wm)) (+ (cur-r v) dr)))
-          (dirty-3d v) t)
-    (ui-invalidate v)))
+;;; ==================== SMOOTH DECOUPLED CAMERA & INPUT ====================
+(defun apply-camera-step (v fwd-in right-in)
+  "Smoothly accelerate decoupled 3D camera in camera-orbit basis with gentle damping."
+  (let* ((ang (orbit v))
+         (sa (sin ang)) (ca (cos ang))
+         ;; Forward points toward -sin(orbit), -cos(orbit); Right points toward +cos(orbit), -sin(orbit)
+         (spd (* 36f0 (zoom v)))
+         (ax (+ (* (- sa) fwd-in spd) (* ca right-in spd)))
+         (ay (+ (* (- ca) fwd-in spd) (* (- sa) right-in spd))))
+    (when (or (/= fwd-in 0f0) (/= right-in 0f0))
+      (setf (glide-x v) nil (glide-y v) nil))
+    (setf (cam-vx v) (* (+ (cam-vx v) ax) 0.72f0)
+          (cam-vy v) (* (+ (cam-vy v) ay) 0.72f0))
+    ;; Smooth exponential glide when cycling LB/RB
+    (when (and (glide-x v) (glide-y v))
+      (let ((dx (- (glide-x v) (cam-x v)))
+            (dy (- (glide-y v) (cam-y v))))
+        (if (< (+ (* dx dx) (* dy dy)) 16f0)
+            (setf (cam-x v) (glide-x v) (cam-y v) (glide-y v) (glide-x v) nil (glide-y v) nil)
+            (progn (incf (cam-x v) (* dx 0.22f0)) (incf (cam-y v) (* dy 0.22f0))))))
+    (let ((moved nil))
+      (when (or (> (abs (cam-vx v)) 0.6f0) (> (abs (cam-vy v)) 0.6f0))
+        (incf (cam-x v) (cam-vx v))
+        (incf (cam-y v) (cam-vy v))
+        (setf moved t))
+      (when (<= (abs (cam-vx v)) 0.6f0) (setf (cam-vx v) 0f0))
+      (when (<= (abs (cam-vy v)) 0.6f0) (setf (cam-vy v) 0f0))
+      (when (or moved (glide-x v))
+        (clamp-camera v)
+        (setf (dirty-3d v) t)
+        (ui-invalidate v)))))
 
 (defun handle-action (v act)
   (let ((camp (camp v)))
@@ -463,14 +538,16 @@
                  (when fn (funcall fn)))))))
       (:overland
        (case act
-         (:up    (move-cursor v 0 -1))
-         (:down  (move-cursor v 0 1))
-         (:left  (move-cursor v -1 0))
-         (:right (move-cursor v 1 0))
-         (:orbit-l (incf (orbit v) 0.14f0) (setf (dirty-3d v) t))
-         (:orbit-r (decf (orbit v) 0.14f0) (setf (dirty-3d v) t))
-         (:tilt-u  (setf (tilt v) (min 1.15f0 (+ (tilt v) 0.08f0)) (dirty-3d v) t))
-         (:tilt-d  (setf (tilt v) (max 0.35f0 (- (tilt v) 0.08f0)) (dirty-3d v) t))
+         (:up      (apply-camera-step v  1.0f0  0.0f0))
+         (:down    (apply-camera-step v -1.0f0  0.0f0))
+         (:left    (apply-camera-step v  0.0f0 -1.0f0))
+         (:right   (apply-camera-step v  0.0f0  1.0f0))
+         (:orbit-l (incf (orbit v) 0.10f0) (setf (dirty-3d v) t))
+         (:orbit-r (decf (orbit v) 0.10f0) (setf (dirty-3d v) t))
+         (:tilt-u  (setf (tilt v) (min 1.18f0 (+ (tilt v) 0.06f0)) (dirty-3d v) t))
+         (:tilt-d  (setf (tilt v) (max 0.36f0 (- (tilt v) 0.06f0)) (dirty-3d v) t))
+         (:zoom-in  (setf (zoom v) (max 0.58f0 (- (zoom v) 0.09f0)) (dirty-3d v) t))
+         (:zoom-out (setf (zoom v) (min 1.75f0 (+ (zoom v) 0.09f0)) (dirty-3d v) t))
          (:lt (setf (view-mode v) :radial (radial-idx v) 0))
          (:rt (setf (lens-idx v) (mod (1+ (lens-idx v)) (length *lenses*)) (dirty-3d v) t
                     (status-line v) (format nil "Tactical Lens: ~a" (string-upcase (symbol-name (current-lens v))))))
@@ -479,13 +556,14 @@
             (when items
               (setf (queue-idx v) (mod (if (eq act :rb) (1+ (queue-idx v)) (+ (queue-idx v) (1- (length items)))) (length items)))
               (let ((it (nth (queue-idx v) items)))
-                (setf (cur-q v) (first it) (cur-r v) (second it) (dirty-3d v) t
-                      (status-line v) (format nil "Queue (~d/~d): ~a" (1+ (queue-idx v)) (length items) (fifth it)))))))
+                (glide-to-hex v (first it) (second it))
+                (setf (status-line v) (format nil "Queue (~d/~d): ~a" (1+ (queue-idx v)) (length items) (fifth it)))))))
          (:x (setf (view-mode v) :inspect))
          (:y (setf (view-mode v) :ledger (ledger-tab v) 0))
          (:start (trigger-wego-turn v))
-         (:snap (setf (r:surface-snap-p (surf3d v)) (not (r:surface-snap-p (surf3d v))) (dirty-3d v) t
-                      (status-line v) (format nil "PS1 Vertex Snap: ~:[OFF~;Subtle ON~]" (r:surface-snap-p (surf3d v)))))
+         (:snap (when (surf3d v)
+                  (setf (r:surface-snap-p (surf3d v)) (not (r:surface-snap-p (surf3d v))) (dirty-3d v) t
+                        (status-line v) (format nil "PS1 Vertex Snap: ~:[OFF~;Subtle ON~]" (r:surface-snap-p (surf3d v))))))
          (:save (let ((p (merge-pathnames "quicksave.lisp" (data-dir))))
                   (s:save-campaign camp p)
                   (setf (status-line v) (format nil "Saved S-expr campaign to ~a" p))))
@@ -502,7 +580,7 @@
                        (dirty-3d v) t)))
               (a
                (setf (march-from-id v) (s:army-id a)
-                     (status-line v) "Move cursor to destination hex and press A to plot march."))))))))
+                     (status-line v) "Glide camera to destination hex and press A to plot march."))))))))
     (ui-invalidate v)))
 
 (defun key-to-action (ks)
@@ -513,18 +591,29 @@
       (113 :lb) (101 :rb) (108 :lt) (114 :rt)
       ((#xff0d #xff8d) :start)
       (91 :orbit-l) (93 :orbit-r) (45 :tilt-d) (61 :tilt-u)
+      (122 :zoom-in) (99 :zoom-out)
       (118 :snap) (#xffc2 :save))))
 
+(defun continuous-camera-key-p (act)
+  (member act '(:up :down :left :right :orbit-l :orbit-r :tilt-u :tilt-d :zoom-in :zoom-out)))
+
 (defmethod win:app-handle-key ((app reign-app) window engine kc ks mods state)
-  (declare (ignorable window engine kc))
-  (if (and (= state 1) (not (logtest #x4c mods)))
-      (let ((act (key-to-action ks)))
-        (if act (progn (handle-action (view app) act) t) (call-next-method)))
-      (call-next-method)))
+  (declare (ignorable window engine))
+  (let* ((v (view app))
+         (act (and (not (logtest #x4c mods)) (key-to-action ks))))
+    (cond
+      ((and (= state 0) (gethash kc (held-keys v)))
+       (remhash kc (held-keys v))
+       t)
+      ((and (= state 1) act)
+       (if (and (eq (view-mode v) :overland) (continuous-camera-key-p act))
+           (progn (setf (gethash kc (held-keys v)) act) (handle-action v act) t)
+           (progn (handle-action v act) t)))
+      (t (call-next-method)))))
 
 ;;; ==================== SESSION LIFECYCLE & 0 B IDLE POLLING ====================
 (define-application defreign (:title "DEFREIGN" :default-activity :dev)
-  "Romance of the Three Kingdoms meets Civilization II in true-PS1 3D."
+  "Romance of the Three Kingdoms meets Civilization II in early-PS2 GLisp 3D."
   (let* ((camp (s:make-campaign* :seed (logand #xffffffff (get-universal-time))))
          (v (make-instance 'reign-view :camp camp))
          (app (make-instance 'reign-app :view v)))
@@ -535,6 +624,7 @@
 (defmethod win:app-window-closing :before ((app reign-app) w)
   (declare (ignore w))
   (let ((v (view app)))
+    (clrhash (held-keys v))
     (ignore-errors (s:save-campaign (camp v) (merge-pathnames "autosave.lisp" (data-dir))))
     (p:close-pads (pads v))
     (release-stages v)))
@@ -552,28 +642,63 @@
 
 (defun moving-p (session)
   (multiple-value-bind (v kb) (live-view session)
-    (and v kb (or (plusp (wego-anim v)) (eq (view-mode v) :battle) (not (zerop (p:pads-mask (pads v))))))))
+    (and v kb
+         (or (plusp (wego-anim v))
+             (eq (view-mode v) :battle)
+             (not (zerop (p:pads-mask (pads v))))
+             (plusp (hash-table-count (held-keys v)))
+             (not (null (glide-x v)))
+             (> (abs (cam-vx v)) 0.6f0)
+             (> (abs (cam-vy v)) 0.6f0)))))
 
 (defun poll (session)
   (multiple-value-bind (v kb) (live-view session)
     (when (and v kb)
-      ;; Zero-alloc evdev pad poll
       (let* ((pads (p:poll-pads (pads v)))
              (edge (p:pads-edge pads))
              (mask (p:pads-mask pads)))
         (unless (zerop mask) (setf (session::session-last-input session) (get-internal-real-time)))
+        ;; Discrete button presses (non-pan buttons in overland, all buttons in menus)
         (unless (zerop edge)
-          (dolist (pair (list (cons p:+up+ :up) (cons p:+down+ :down) (cons p:+left+ :left) (cons p:+right+ :right)
-                              (cons p:+a+ :a) (cons p:+b+ :b) (cons p:+x+ :x) (cons p:+y+ :y)
+          (dolist (pair (list (cons p:+a+ :a) (cons p:+b+ :b) (cons p:+x+ :x) (cons p:+y+ :y)
                               (cons p:+lb+ :lb) (cons p:+rb+ :rb) (cons p:+lt+ :lt) (cons p:+rt+ :rt)
                               (cons p:+start+ :start) (cons p:+select+ :snap)))
-            (when (logtest (car pair) edge) (handle-action v (cdr pair)))))
-        ;; Continuous Right-Stick camera orbit/tilt
-        (when (logtest p:+rleft+ mask)  (incf (orbit v) 0.04f0) (setf (dirty-3d v) t) (ui-invalidate v))
-        (when (logtest p:+rright+ mask) (decf (orbit v) 0.04f0) (setf (dirty-3d v) t) (ui-invalidate v))
-        (when (logtest p:+rup+ mask)    (setf (tilt v) (min 1.15f0 (+ (tilt v) 0.03f0)) (dirty-3d v) t) (ui-invalidate v))
-        (when (logtest p:+rdown+ mask)  (setf (tilt v) (max 0.35f0 (- (tilt v) 0.03f0)) (dirty-3d v) t) (ui-invalidate v)))
-      ;; WeGo animation playback
+            (when (logtest (car pair) edge) (handle-action v (cdr pair))))
+          (unless (eq (view-mode v) :overland)
+            (when (logtest p:+up+ edge)    (handle-action v :up))
+            (when (logtest p:+down+ edge)  (handle-action v :down))
+            (when (logtest p:+left+ edge)  (handle-action v :left))
+            (when (logtest p:+right+ edge) (handle-action v :right))))
+        ;; Continuous decoupled 3D camera motion (overland only)
+        (when (eq (view-mode v) :overland)
+          (let ((fwd 0f0) (right 0f0) (cam-changed nil))
+            (when (logtest p:+up+ mask)    (incf fwd 1f0))
+            (when (logtest p:+down+ mask)  (decf fwd 1f0))
+            (when (logtest p:+right+ mask) (incf right 1f0))
+            (when (logtest p:+left+ mask)  (decf right 1f0))
+            (when (plusp (hash-table-count (held-keys v)))
+              (maphash (lambda (kc act)
+                         (declare (ignore kc))
+                         (case act
+                           (:up      (incf fwd 1f0))
+                           (:down    (decf fwd 1f0))
+                           (:right   (incf right 1f0))
+                           (:left    (decf right 1f0))
+                           (:orbit-l (incf (orbit v) 0.045f0) (setf cam-changed t))
+                           (:orbit-r (decf (orbit v) 0.045f0) (setf cam-changed t))
+                           (:tilt-u  (setf (tilt v) (min 1.18f0 (+ (tilt v) 0.03f0)) cam-changed t))
+                           (:tilt-d  (setf (tilt v) (max 0.36f0 (- (tilt v) 0.03f0)) cam-changed t))
+                           (:zoom-in  (setf (zoom v) (max 0.58f0 (- (zoom v) 0.035f0)) cam-changed t))
+                           (:zoom-out (setf (zoom v) (min 1.75f0 (+ (zoom v) 0.035f0)) cam-changed t))))
+                       (held-keys v)))
+            (when (logtest p:+rleft+ mask)  (incf (orbit v) 0.045f0) (setf cam-changed t))
+            (when (logtest p:+rright+ mask) (decf (orbit v) 0.045f0) (setf cam-changed t))
+            (when (logtest p:+rup+ mask)    (setf (tilt v) (min 1.18f0 (+ (tilt v) 0.03f0)) cam-changed t))
+            (when (logtest p:+rdown+ mask)  (setf (tilt v) (max 0.36f0 (- (tilt v) 0.03f0)) cam-changed t))
+            (when (or (/= fwd 0f0) (/= right 0f0) (glide-x v) (> (abs (cam-vx v)) 0.6f0) (> (abs (cam-vy v)) 0.6f0))
+              (apply-camera-step v fwd right))
+            (when cam-changed (setf (dirty-3d v) t) (ui-invalidate v)))))
+      ;; WeGo playback
       (when (plusp (wego-anim v))
         (incf (wego-anim v) 0.045f0)
         (incf (anim-phase v) 0.05f0)
@@ -620,26 +745,25 @@
     (and w (view (win:native-window-app w)))))
 
 (defun live-state ()
-  "Return a structured S-expression snapshot of the live DEFREIGN window for playtest observation."
   (let ((v (active-reign-view)))
     (when v
       (let* ((camp (camp v)) (ph (s:player-house camp)))
         (list :mode (view-mode v)
+              :backend (if (view-gpu-ctx v) :glisp-gpu :software)
+              :resolution (list +vp-w+ +vp-h+)
+              :render-ms (last-render-ms v)
+              :triangles (and (surf3d v) (r:surface-tri-count (surf3d v)))
+              :gpu-error (gpu:gpu-last-error)
               :cursor (list (cur-q v) (cur-r v))
-              :camera (list :orbit (orbit v) :tilt (tilt v))
+              :camera (list :x (round (cam-x v)) :y (round (cam-y v))
+                            :orbit (orbit v) :tilt (tilt v) :zoom (zoom v))
               :lens (current-lens v)
               :year (s:camp-year camp) :season (s:camp-season camp) :turn (s:camp-turn camp)
-              :omen (s:camp-omen camp)
-              :yields (list :grain (s:house-grain ph) :stone (s:house-stone ph)
-                            :coin (s:house-coin ph) :lore (s:house-lore ph))
               :cities (length (s:house-cities camp (s:house-id ph)))
               :armies (length (s:house-armies camp (s:house-id ph)))
-              :officers (length (s:house-officers camp (s:house-id ph)))
-              :pending-clashes (length (s:camp-pending-clashes camp))
               :status (status-line v))))))
 
 (defun drive (&rest actions)
-  "Drive the live DEFREIGN window with controller/keyboard actions (:a :b :x :y :lt :rt :lb :rb :start ...)."
   (let ((v (active-reign-view)))
     (when v
       (dolist (act actions) (handle-action v act))
@@ -647,14 +771,16 @@
       (ui-invalidate v)
       (live-state))))
 
-(defun set-camera (&key q r orbit tilt lens mode)
-  "Position cursor, camera, lens, or mode directly on the live DEFREIGN window for visual inspection."
+(defun set-camera (&key q r cam-x cam-y orbit tilt zoom lens mode)
   (let ((v (active-reign-view)))
     (when v
-      (when q (setf (cur-q v) q))
-      (when r (setf (cur-r v) r))
+      (when (and q r) (glide-to-hex v q r :instant t))
+      (when cam-x (setf (cam-x v) (float cam-x 1f0)))
+      (when cam-y (setf (cam-y v) (float cam-y 1f0)))
+      (when (or cam-x cam-y) (clamp-camera v))
       (when orbit (setf (orbit v) (float orbit 1f0)))
       (when tilt (setf (tilt v) (float tilt 1f0)))
+      (when zoom (setf (zoom v) (float zoom 1f0)))
       (when lens
         (let ((idx (position lens *lenses*)))
           (when idx (setf (lens-idx v) idx))))
@@ -667,16 +793,13 @@
   (let ((v (active-reign-view)))
     (when v
       (setf (camp v) (s:make-campaign* :seed seed)
-            (view-mode v) :overland
-            (active-clash v) nil
-            (bust-for v) nil
-            (dirty-3d v) t)
+            (view-mode v) :overland (active-clash v) nil
+            (bust-for v) nil (dirty-3d v) t)
       (snap-to-player-start v)
       (ui-invalidate v)
       (live-state))))
 
 (defun load-demo-battle (&key (arena :ford) (steps 72))
-  "Open a live 3D auto-battle mid-clash for visual inspection & playtesting."
   (let ((v (active-reign-view)))
     (when v
       (let* ((bat (b:make-battle* :seed 777 :arena arena :att-formation :crane-wing
@@ -689,9 +812,8 @@
         (live-state)))))
 
 (defun measure-idle-bytes (&optional (polls 500))
-  "Measure bytes consed over POLLS steady-state idle poll ticks."
   (let ((s session:*active-session*))
-    (poll s) ; warm up
+    (poll s)
     (let ((b0 (sb-ext:get-bytes-consed)))
       (dotimes (i polls) (poll s))
       (- (sb-ext:get-bytes-consed) b0))))
