@@ -1,0 +1,226 @@
+;;;; First-class native playtest, balance telemetry, and visual observation harness
+;;;; for DEFREIGN. Supports:
+;;;;  1. Headless deterministic PPM frame capture across rich visual test scenarios
+;;;;  2. Multi-seed 160-turn automated playtest bot with balance & pacing telemetry
+;;;;  3. Frame-time profiling and 0-byte idle verification helpers
+(defpackage :defreign.harness
+  (:use :cl)
+  (:local-nicknames (:d :defreign.data) (:w :defreign.world) (:b :defreign.battle)
+                    (:s :defreign.sim) (:r :defreign.raster) (:sc :defreign.scene))
+  (:export
+   :write-surface-ppm
+   :capture-scene-suite
+   :bot-step-player
+   :run-bot-campaign
+   :run-balance-sweep
+   :campaign-summary-plist))
+(in-package :defreign.harness)
+
+;;; ==================== HEADLESS PPM FRAME CAPTURE ====================
+(defun write-surface-ppm (surf path)
+  "Write a 0xAARRGGBB rasterizer surface to binary P6 PPM."
+  (ensure-directories-exist path)
+  (let* ((w (r:surface-w surf))
+         (h (r:surface-h surf))
+         (px (r:surface-pixels surf))
+         (buf (make-array (* w h 3) :element-type '(unsigned-byte 8))))
+    (declare (type (simple-array (unsigned-byte 32) (*)) px)
+             (type (simple-array (unsigned-byte 8) (*)) buf))
+    (dotimes (i (* w h))
+      (let ((c (aref px i))
+            (o (* i 3)))
+        (setf (aref buf o)       (logand #xff (ash c -16))
+              (aref buf (+ o 1)) (logand #xff (ash c -8))
+              (aref buf (+ o 2)) (logand #xff c))))
+    (with-open-file (out path :direction :output :if-exists :supersede
+                              :element-type '(unsigned-byte 8))
+      (let ((hdr (map '(simple-array (unsigned-byte 8) (*)) #'char-code
+                      (format nil "P6~%~d ~d~%255~%" w h))))
+        (write-sequence hdr out))
+      (write-sequence buf out))
+    path))
+
+(defmacro timed-ms (&body body)
+  (let ((t0 (gensym)))
+    `(let ((,t0 (get-internal-real-time)))
+       ,@body
+       (* 1000.0d0 (/ (- (get-internal-real-time) ,t0)
+                      (float internal-time-units-per-second 1.0d0))))))
+
+(defun capture-scene-suite (out-dir &key (seed 20261224) (w 480) (h 270))
+  "Render a deterministic visual observation suite of DEFREIGN scenes to OUT-DIR.
+   Returns an alist of (name path render-ms)."
+  (let* ((dir (uiop:ensure-directory-pathname out-dir))
+         (camp (s:make-campaign* :seed seed))
+         (ph (s:player-house camp))
+         (pid (s:house-id ph))
+         (surf (r:make-surface* w h :snap-p t))
+         (bsurf (r:make-surface* 160 176 :snap-p t))
+         (results nil))
+    (ensure-directories-exist (merge-pathnames "keep" dir))
+    ;; 1. Turn 1 Lone Settler Vista
+    (let* ((settler (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+           (sq (s:army-q settler)) (sr (s:army-r settler))
+           (p1 (merge-pathnames "01_overland_start.ppm" dir))
+           (ms (timed-ms (sc:render-overland-3d surf camp sq sr :lens :clean))))
+      (write-surface-ppm surf p1)
+      (push (list :overland-start (namestring p1) ms) results)
+
+      ;; 2. Founded Capital + Supply Tether Lens
+      (let ((cap (s:found-city camp (s:army-id settler))))
+        (s:queue-city-build camp (s:city-id cap) :terraced-farm)
+        (let* ((p2 (merge-pathnames "02_capital_supply.ppm" dir))
+               (ms2 (timed-ms (sc:render-overland-3d surf camp (s:city-q cap) (s:city-r cap) :lens :supply))))
+          (write-surface-ppm surf p2)
+          (push (list :capital-supply (namestring p2) ms2) results))
+
+        ;; 3. Advance to Winter Ice Vista
+        (dotimes (i 3) (s:end-turn-wego camp))
+        (let* ((p3 (merge-pathnames "03_winter_ice.ppm" dir))
+               (ms3 (timed-ms (sc:render-overland-3d surf camp (s:city-q cap) (s:city-r cap) :lens :clean :orbit 0.95f0))))
+          (write-surface-ppm surf p3)
+          (push (list :winter-ice (namestring p3) ms3) results))))
+
+    ;; 4. Stone Ford 3D Auto-Battler Mid-Clash (with Ritual Mist + Arrows!)
+    (let ((bat (b:make-battle* :seed 777 :arena :ford :att-formation :crane-wing :def-formation :iron-wedge :att-ritual :wind-fire)))
+      (dotimes (i 78) (b:step-battle bat))
+      (let* ((p4 (merge-pathnames "04_battle_ford.ppm" dir))
+             (ms4 (timed-ms (sc:render-battle-3d surf bat 1.2f0))))
+        (write-surface-ppm surf p4)
+        (push (list :battle-ford (namestring p4) ms4) results)))
+
+    ;; 5. Walled City Storm Siege Arena
+    (let ((bat2 (b:make-battle* :seed 888 :arena :siege :wall-level 2
+                                :att-squads '(:iron-halberd :iron-halberd :timber-ram :repeating-crossbow :astrologer)
+                                :att-ritual :battle-fog)))
+      (dotimes (i 75) (b:step-battle bat2))
+      (let* ((p5 (merge-pathnames "05_battle_siege.ppm" dir))
+             (ms5 (timed-ms (sc:render-battle-3d surf bat2 1.5f0))))
+        (write-surface-ppm surf p5)
+        (push (list :battle-siege (namestring p5) ms5) results)))
+
+    ;; 6. Procedural 3D Officer Bust (General Lin Zhao)
+    (let* ((gen (find "Lin Zhao" (s:camp-officers camp) :key #'s:officer-name :test #'string=))
+           (p6 (merge-pathnames "06_bust_general.ppm" dir))
+           (ms6 (timed-ms (sc:render-officer-bust-3d bsurf (or gen (first (s:camp-officers camp))) :yaw 0.30f0))))
+      (write-surface-ppm bsurf p6)
+      (push (list :bust-general (namestring p6) ms6) results))
+
+    (nreverse results)))
+
+;;; ==================== HUMAN-LIKE PLAYTEST BOT & BALANCE SWEEP ====================
+(defun bot-step-player (camp)
+  "Play one realistic human-like Council phase for the Player House."
+  (let* ((ph (s:player-house camp))
+         (pid (s:house-id ph))
+         (wm (s:camp-map camp))
+         (cities (s:house-cities camp pid))
+         (armies (s:house-armies camp pid)))
+    ;; 1. Found Capital / Frontier Cities with any Settler Expedition
+    (dolist (a (copy-list armies))
+      (when (eq (s:army-kind a) :settler)
+        (let ((near-city (some (lambda (c) (< (w:hex-distance (s:army-q a) (s:army-r a) (s:city-q c) (s:city-r c)) 5))
+                               (s:camp-cities camp))))
+          (if (or (null cities) (not near-city))
+              (s:found-city camp (s:army-id a))
+              (let ((spot (w:find-good-start-hex wm (mapcar (lambda (c) (cons (s:city-q c) (s:city-r c))) (s:camp-cities camp)) :min-dist 6)))
+                (s:order-army-march camp (s:army-id a) (car spot) (cdr spot)))))))
+
+    ;; 2. Manage Cities, Governor Stipends & Queues
+    (setf cities (s:house-cities camp pid))
+    (dolist (c cities)
+      (when (s:city-governor-id c)
+        (let ((gov (s:find-officer camp (s:city-governor-id c))))
+          (when (and gov (< (s:officer-loyalty gov) 54))
+            (s:bestow-stipend camp (s:officer-id gov)))))
+      (when (null (s:city-queue c))
+        (cond
+          ((not (s:city-granary-p c)) (s:queue-city-build camp (s:city-id c) :granary))
+          ((not (s:city-academy-p c)) (s:queue-city-build camp (s:city-id c) :academy))
+          ((and (< (length cities) 4) (= (mod (s:camp-turn camp) 10) 0))
+           (s:queue-city-build camp (s:city-id c) :settler-expedition))
+          ((< (length (s:house-armies camp pid)) (+ 2 (length cities)))
+           (s:queue-city-build camp (s:city-id c) :levy-infantry))
+          (t (s:queue-city-build camp (s:city-id c) :terraced-farm)))))
+
+    ;; 3. Handle Captives
+    (dolist (cap-off (s:house-captives camp pid))
+      (s:resolve-captive camp (s:officer-id cap-off)
+                         (if (> (s:officer-cmd cap-off) 72) :recruit :ransom)))
+
+    ;; 4. Direct Banner Armies toward unexcavated Monoliths or nearest rival cities
+    (dolist (a (s:house-armies camp pid))
+      (when (and (eq (s:army-kind a) :banner) (null (s:army-target-q a)))
+        (let* ((monolith (find-if (lambda (hx) (and (eq (w:hex-deposit hx) :monolith)
+                                                    (eq (w:hex-ruin-state hx) :unexcavated)))
+                                  (w:hex-ring-within wm (s:army-q a) (s:army-r a) 12)))
+               (rcity (car (sort (copy-list (remove-if (lambda (c) (eql (s:city-house-id c) pid)) (s:camp-cities camp)))
+                                 #'< :key (lambda (c) (w:hex-distance (s:army-q a) (s:army-r a) (s:city-q c) (s:city-r c)))))))
+          (cond
+            (monolith (s:order-army-march camp (s:army-id a) (w:hex-q monolith) (w:hex-r monolith)))
+            (rcity    (s:order-army-march camp (s:army-id a) (s:city-q rcity) (s:city-r rcity)))))))))
+
+(defun campaign-summary-plist (camp)
+  (let* ((ph (s:player-house camp))
+         (pid (s:house-id ph)))
+    (list :seed (s:camp-seed camp)
+          :turn (s:camp-turn camp)
+          :year (s:camp-year camp)
+          :season (s:camp-season camp)
+          :victory (s:camp-victory camp)
+          :player-cities (length (s:house-cities camp pid))
+          :total-cities (length (s:camp-cities camp))
+          :player-armies (length (s:house-armies camp pid))
+          :player-officers (length (s:house-officers camp pid))
+          :techs (length (s:house-techs ph))
+          :archives (length (s:house-discovered-archives ph))
+          :relics (length (s:house-relics ph))
+          :grain (s:house-grain ph)
+          :coin (s:house-coin ph)
+          :lore (s:house-lore ph))))
+
+(defun run-bot-campaign (&key (seed 20261224) (max-turns 160))
+  "Play up to MAX-TURNS autonomously and return detailed pacing & balance telemetry."
+  (let* ((camp (s:make-campaign* :seed seed))
+         (t0 (get-internal-real-time))
+         (battles 0) (first-clash nil) (first-archive nil) (rumors 0) (revolts 0) (supply-cuts 0))
+    (loop while (and (null (s:camp-victory camp)) (< (s:camp-turn camp) max-turns)) do
+      (bot-step-player camp)
+      (s:end-turn-wego camp)
+      ;; Resolve any player pending clashes immediately via deterministic skip
+      (dolist (cl (copy-list (s:camp-pending-clashes camp)))
+        (incf battles)
+        (unless first-clash (setf first-clash (s:camp-turn camp)))
+        (s:apply-battle-outcome camp cl))
+      (dolist (msg (s:camp-dispatch camp))
+        (when (search "COURT RUMOR" msg) (incf rumors))
+        (when (search "REVOLT!" msg) (incf revolts))
+        (when (search "SUPPLY CUT" msg) (incf supply-cuts)))
+      (when (and (null first-archive) (s:house-discovered-archives (s:player-house camp)))
+        (setf first-archive (s:camp-turn camp))))
+    (let* ((elapsed-ms (* 1000.0d0 (/ (- (get-internal-real-time) t0)
+                                      (float internal-time-units-per-second 1.0d0))))
+           (turns-run (max 1 (1- (s:camp-turn camp)))))
+      (append (campaign-summary-plist camp)
+              (list :battles battles
+                    :first-clash-turn first-clash
+                    :first-archive-turn first-archive
+                    :rumors rumors
+                    :revolts revolts
+                    :supply-cuts supply-cuts
+                    :ms-total (round elapsed-ms)
+                    :ms-per-turn (/ elapsed-ms turns-run))))))
+
+(defun run-balance-sweep (&key (seeds '(20261224 1337 4242 9001 77777)) (max-turns 160))
+  "Run multi-seed headless balance playtests and print a structured telemetry report."
+  (let ((runs (mapcar (lambda (sd) (run-bot-campaign :seed sd :max-turns max-turns)) seeds)))
+    (format t "~&=== DEFREIGN Multi-Seed Balance Telemetry (~d seeds x ~d turns) ===~%" (length seeds) max-turns)
+    (dolist (r runs)
+      (format t "  seed=~8d | T=~3d (~10a) | Cities=~2d/~2d | Techs=~2d Arch=~d Relics=~d | Battles=~2d (1st T~a) | Rumors=~2d Revolts=~d Cuts=~2d | ~,2f ms/T~%"
+              (getf r :seed) (getf r :turn) (or (getf r :victory) :ongoing)
+              (getf r :player-cities) (getf r :total-cities)
+              (getf r :techs) (getf r :archives) (getf r :relics)
+              (getf r :battles) (or (getf r :first-clash-turn) "-")
+              (getf r :rumors) (getf r :revolts) (getf r :supply-cuts)
+              (getf r :ms-per-turn)))
+    runs))

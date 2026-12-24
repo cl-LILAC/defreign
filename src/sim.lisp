@@ -709,7 +709,7 @@
                   (t
                    (setf (army-q a) nq (army-r a) nr)
                    (let ((hx (w:hex-at wm nq nr)))
-                     (setf (army-embarked-p a) (member (w:hex-terrain hx) '(:river :sea)))
+                     (setf (army-embarked-p a) (and (member (w:hex-terrain hx) '(:river :sea)) t))
                      (when (and (eq (w:hex-deposit hx) :monolith) (eq (w:hex-ruin-state hx) :unexcavated))
                        (excavate-monolith camp a hx)))
                    (reveal-around camp (house-id h) nq nr 3)

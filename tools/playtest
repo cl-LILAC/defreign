@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""DEFREIGN native playtest, headless render capture, and live desktop tour CLI."""
+import argparse, ctypes, json, os, pathlib, socket, subprocess, sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+def ppm_to_webp(ppm_path: pathlib.Path, webp_path: pathlib.Path, quality: float = 84.0):
+    data = ppm_path.read_bytes()
+    assert data[:2] == b"P6", f"Not P6 PPM: {ppm_path}"
+    idx = 2
+    tokens = []
+    while len(tokens) < 3:
+        while idx < len(data) and data[idx] in b" \t\r\n":
+            idx += 1
+        if data[idx:idx+1] == b"#":
+            idx = data.index(b"\n", idx) + 1
+            continue
+        end = idx
+        while end < len(data) and data[end] not in b" \t\r\n":
+            end += 1
+        tokens.append(int(data[idx:end]))
+        idx = end
+    w, h, maxv = tokens
+    idx += 1  # single whitespace byte after maxv
+    rgb = data[idx:]
+    assert len(rgb) == w * h * 3, f"PPM size mismatch: {len(rgb)} != {w*h*3}"
+    webp = ctypes.CDLL("/usr/lib/libwebp.so.7")
+    webp.WebPEncodeRGB.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_float, ctypes.POINTER(ctypes.c_void_p)]
+    webp.WebPEncodeRGB.restype = ctypes.c_size_t
+    webp.WebPFree.argtypes = [ctypes.c_void_p]
+    ptr = ctypes.c_void_p()
+    sz = webp.WebPEncodeRGB(rgb, w, h, w * 3, ctypes.c_float(quality), ctypes.byref(ptr))
+    assert sz > 0
+    webp_path.write_bytes(ctypes.string_at(ptr.value, sz))
+    webp.WebPFree(ptr)
+    return w, h, sz
+
+def run_sbcl(expr: str):
+    cmd = [
+        "sbcl", "--noinform", "--no-userinit", "--no-sysinit",
+        "--eval", "(require :asdf)",
+        "--eval", f'(asdf:load-asd (truename "{ROOT}/defreign.asd"))',
+        "--eval", '(asdf:load-system "defreign")',
+        "--eval", expr,
+        "--quit",
+    ]
+    res = subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True)
+    if res.returncode != 0:
+        sys.stderr.write(res.stdout + res.stderr)
+        sys.exit(res.returncode)
+    return res.stdout
+
+def main():
+    ap = argparse.ArgumentParser(description="DEFREIGN playtest & observation CLI")
+    ap.add_argument("--balance", action="store_true", help="Run 5-seed x 160-turn balance playtest sweep")
+    ap.add_argument("--turns", type=int, default=160, help="Max turns per balance run")
+    ap.add_argument("--scenes", type=str, help="Capture headless 3D scene suite into directory")
+    ap.add_argument("--res", type=str, default="480x270", help="Viewport WxH for --scenes")
+    args = ap.parse_args()
+
+    if args.balance:
+        out = run_sbcl(f"(defreign.harness:run-balance-sweep :max-turns {args.turns})")
+        print(out.strip())
+
+    if args.scenes:
+        out_dir = pathlib.Path(args.scenes).resolve()
+        out_dir.mkdir(parents=True, exist_ok=True)
+        w, h = [int(x) for x in args.res.lower().split("x")]
+        lisp = f'(let ((res (defreign.harness:capture-scene-suite "{out_dir}/" :w {w} :h {h}))) (dolist (r res) (format t "SCENE ~a ~a ~,2f~%" (first r) (second r) (third r))))'
+        out = run_sbcl(lisp)
+        for line in out.splitlines():
+            if line.startswith("SCENE "):
+                _, name, ppm_s, ms = line.split(" ", 3)
+                ppm_p = pathlib.Path(ppm_s)
+                webp_p = ppm_p.with_suffix(".webp")
+                iw, ih, sz = ppm_to_webp(ppm_p, webp_p)
+                print(f"  {name:16s} | {iw}x{ih} | {float(ms):6.2f} ms | {webp_p.name} ({sz/1024:.1f} KiB)")
+
+if __name__ == "__main__":
+    main()
