@@ -8,7 +8,7 @@
   (:local-nicknames (:d :defreign.data) (:w :defreign.world) (:b :defreign.battle)
                     (:s :defreign.sim) (:r :defreign.raster))
   (:export
-   :hex-world-xy
+   :hex-world-xy :world-xy-to-hex :hex-top-z
    :render-overland-3d
    :render-battle-3d
    :render-officer-bust-3d))
@@ -18,29 +18,29 @@
 (defun tex-hash (x y) (logand 255 (* (logxor (* x 73) (* y 151) (* (+ x y) 37)) 17)))
 
 (defparameter *tex-plain*
-  (r:make-texture (lambda (x y) (+ 114 (ash (tex-hash (ash x -2) (ash y -2)) -3) (if (= (mod (+ x y) 16) 0) -10 0)))))
+  (r:make-texture (lambda (x y) (+ 114 (ash (tex-hash (ash x -2) (ash y -2)) -3) (if (= (mod (+ x y) 16) 0) -10 0))) :id 0))
 (defparameter *tex-wheat*
-  (r:make-texture (lambda (x y) (+ 106 (if (zerop (logand y 4)) 28 -14) (ash (tex-hash (ash x -1) (ash y -2)) -4)))))
+  (r:make-texture (lambda (x y) (+ 106 (if (zerop (logand y 4)) 28 -14) (ash (tex-hash (ash x -1) (ash y -2)) -4))) :id 1))
 (defparameter *tex-stone*
   (r:make-texture (lambda (x y)
                     (let* ((row (ash y -3))
                            (seam-y (zerop (logand y 7)))
                            (seam-x (zerop (logand (+ x (* (logand row 1) 8)) 15))))
-                      (if (or seam-y seam-x) 74 (+ 118 (ash (tex-hash (ash x -3) row) -4)))))))
+                      (if (or seam-y seam-x) 74 (+ 118 (ash (tex-hash (ash x -3) row) -4))))) :id 2))
 (defparameter *tex-water*
-  (r:make-texture (lambda (x y) (+ 112 (round (* 16 (sin (+ (* x 0.25) (* y 0.12))))) (if (= (logand (+ x (* y 2)) 15) 0) 20 0)))))
+  (r:make-texture (lambda (x y) (+ 112 (round (* 16 (sin (+ (* x 0.25) (* y 0.12))))) (if (= (logand (+ x (* y 2)) 15) 0) 20 0))) :id 3))
 (defparameter *tex-ice*
-  (r:make-texture (lambda (x y) (if (or (= (mod (+ x y) 19) 0) (= (mod (- x (* 2 y)) 23) 0)) 178 134))))
+  (r:make-texture (lambda (x y) (if (or (= (mod (+ x y) 19) 0) (= (mod (- x (* 2 y)) 23) 0)) 178 134)) :id 4))
 (defparameter *tex-wood*
-  (r:make-texture (lambda (x y) (+ 108 (if (zerop (logand y 3)) -18 10) (ash (tex-hash (ash x -3) (ash y -1)) -5)))))
+  (r:make-texture (lambda (x y) (+ 108 (if (zerop (logand y 3)) -18 10) (ash (tex-hash (ash x -3) (ash y -1)) -5))) :id 5))
 (defparameter *tex-cloth*
-  (r:make-texture (lambda (x y) (+ 124 (if (or (< x 4) (> x 59) (< y 4) (> y 59)) 22 0) (if (zerop (logand (+ x y) 7)) -8 4)))))
+  (r:make-texture (lambda (x y) (+ 124 (if (or (< x 4) (> x 59) (< y 4) (> y 59)) 22 0) (if (zerop (logand (+ x y) 7)) -8 4))) :id 6))
 (defparameter *tex-mist*
   (r:make-texture (lambda (x y)
                     (let* ((dx (- x 31.5)) (dy (- y 31.5)) (dist (sqrt (+ (* dx dx) (* dy dy)))))
-                      (if (> dist 28) 0 (round (* 150 (- 1.0 (/ dist 29.0)))))))))
+                      (if (> dist 28) 0 (round (* 150 (- 1.0 (/ dist 29.0))))))) :id 7))
 (defparameter *tex-skin*
-  (r:make-texture (lambda (x y) (+ 122 (ash (tex-hash (ash x -2) (ash y -2)) -5)))))
+  (r:make-texture (lambda (x y) (+ 122 (ash (tex-hash (ash x -2) (ash y -2)) -5))) :id 8))
 
 ;;; ==================== HEX WORLD GEOMETRY ====================
 (defconstant +hex-rad+ 110f0)
@@ -51,6 +51,20 @@
          (wx (+ (* (float q 1f0) dx) (if (oddp r) (* 0.5f0 dx) 0f0)))
          (wy (* (float r 1f0) dy)))
     (values wx wy)))
+
+(defun world-xy-to-hex (wm wx wy)
+  "Map continuous 3D world (WX,WY) to the nearest in-bounds hex (Q,R)."
+  (let* ((dx (* +hex-rad+ 1.73205f0))
+         (dy (* +hex-rad+ 1.50f0))
+         (r0 (max 0 (min (1- (w:wmap-h wm)) (round wy dy))))
+         (q0 (max 0 (min (1- (w:wmap-w wm)) (round (- wx (if (oddp r0) (* 0.5f0 dx) 0f0)) dx))))
+         (best-q q0) (best-r r0) (best-d 1f18))
+    (loop for rr from (max 0 (- r0 1)) to (min (1- (w:wmap-h wm)) (+ r0 1)) do
+      (loop for qq from (max 0 (- q0 1)) to (min (1- (w:wmap-w wm)) (+ q0 1)) do
+        (multiple-value-bind (hx hy) (hex-world-xy qq rr)
+          (let ((d (+ (expt (- wx hx) 2) (expt (- wy hy) 2))))
+            (when (< d best-d) (setf best-d d best-q qq best-r rr))))))
+    (values best-q best-r)))
 
 (defun hex-top-z (hx)
   (* (float (w:hex-elev hx) 1f0) 44f0))
@@ -118,32 +132,37 @@
        (r:draw-box surf *tex-wood* wx wy z0 5f0 5f0 74f0 120 96 72)
        (r:draw-box surf *tex-cloth* (+ wx 16f0) wy (+ z0 46f0 bob) 28f0 5f0 24f0 cr cg cb)))))
 
-(defun render-overland-3d (surf camp cur-q cur-r &key (orbit 0.55f0) (tilt 0.72f0) (lens :clean) (wego-t 0f0) (anim-phase 0f0))
-  "Render a true-PS1 480x270 3D hex diorama centered on (CUR-Q,CUR-R)."
+(defun render-overland-3d (surf camp cur-q cur-r &key cam-x cam-y (orbit 0.55f0) (tilt 0.72f0) (zoom 1.0f0) (lens :clean) (wego-t 0f0) (anim-phase 0f0))
+  "Render early-PS2 3D hex diorama with decoupled continuous 3D camera (CAM-X, CAM-Y, ORBIT, TILT, ZOOM)."
   (let* ((wm (s:camp-map camp))
          (season (s:camp-season camp))
          (ph (s:player-house camp))
-         (pbit (ash 1 (mod (s:house-id ph) 30))))
-    ;; Warm parchment-celadon valley distance fog (Direction A signature!)
+         (pbit (ash 1 (mod (s:house-id ph) 30)))
+         (gpu-p (r:surface-gpu-mode-p surf)))
+    ;; Warm parchment-celadon valley distance fog (pushed back for crisp early-PS2 draw distance!)
     (multiple-value-bind (fr fg fb)
         (ecase season
-          (:spring (values 188 198 182))
-          (:summer (values 204 202 178))
+          (:spring (values 184 196 180))
+          (:summer (values 202 200 176))
           (:autumn (values 210 198 168))
-          (:winter (values 196 212 214)))
+          (:winter (values 194 212 216)))
       (r:clear-surface surf fr fg fb)
-      (r:set-fog surf fr fg fb 1250f0 1750f0))
-    ;; Orbiting 3/4 isometric diorama camera
-    (multiple-value-bind (cx cy) (hex-world-xy cur-q cur-r)
-      (let* ((dist 1260f0)
-             (ez (+ 560f0 (* 480f0 tilt)))
-             (ex (+ cx (* dist (sin orbit))))
-             (ey (+ cy (* dist (cos orbit)))))
-        (r:look-at surf ex ey ez cx cy 35f0 :width 1.18f0)))
-
-    ;; Render visible neighborhood (±6 q, ±5 r)
-    (let ((q0 (max 0 (- cur-q 6))) (q1 (min (1- (w:wmap-w wm)) (+ cur-q 6)))
-          (r0 (max 0 (- cur-r 5))) (r1 (min (1- (w:wmap-h wm)) (+ cur-r 5))))
+      (r:set-fog surf fr fg fb (* (if gpu-p 2100f0 1350f0) zoom) (* (if gpu-p 2600f0 1850f0) zoom)))
+    ;; Continuous free-roaming 3D diorama camera (decoupled from hex grid!)
+    (multiple-value-bind (hx0 hy0) (hex-world-xy cur-q cur-r)
+      (let* ((cx (float (or cam-x hx0) 1f0))
+             (cy (float (or cam-y hy0) 1f0))
+             (dist (* 1180f0 (float zoom 1f0)))
+             (ez (* (+ 520f0 (* 540f0 (float tilt 1f0))) (float zoom 1f0)))
+             (ex (+ cx (* dist (sin (float orbit 1f0)))))
+             (ey (+ cy (* dist (cos (float orbit 1f0))))))
+        (r:look-at surf ex ey ez cx cy 38f0 :width 1.15f0)
+        ;; Draw neighborhood centered on camera world focus (larger radius on GPU!)
+        (multiple-value-bind (cq cr) (world-xy-to-hex wm cx cy)
+          (let* ((rq (if gpu-p (min 12 (round (* 9.5f0 zoom))) 6))
+                 (rr (if gpu-p (min 10 (round (* 8.0f0 zoom))) 5))
+                 (q0 (max 0 (- cq rq))) (q1 (min (1- (w:wmap-w wm)) (+ cq rq)))
+                 (r0 (max 0 (- cr rr))) (r1 (min (1- (w:wmap-h wm)) (+ cr rr))))
       (loop for hr from r0 to r1 do
         (loop for hq from q0 to q1 do
           (let* ((hx (w:hex-at wm hq hr))
@@ -250,7 +269,7 @@
                   (when (and (s:army-target-q a) (s:army-target-r a) (zerop wego-t))
                     (multiple-value-bind (tx ty) (hex-world-xy (s:army-target-q a) (s:army-target-r a))
                       (r:draw-line-3d surf *tex-cloth* wx wy (+ z0 36f0) tx ty (+ z0 36f0) 10f0 242 204 98)))
-                  (draw-army-3d surf wx wy z0 a camp anim-phase))))))))))
+                  (draw-army-3d surf wx wy z0 a camp anim-phase)))))))))))))
 
 ;;; ==================== 2. FULL 3D PREP-ONLY AUTO-BATTLER ARENA ====================
 (defun render-battle-3d (surf bat anim-phase)

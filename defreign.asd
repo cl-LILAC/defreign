@@ -19,8 +19,9 @@
                (:file "src/harness")))
 
 (asdf:defsystem "defreign/generix"
-  :description "Generix desktop window, readable mid-retro Ink/Jade/Lacquer HUD, and evdev gamepad client"
+  :description "Generix desktop window, GLisp GPU 3D backend, readable mid-retro HUD, and evdev gamepad client"
   :depends-on ("defreign/core" "defreign/render" "generix/base")
   :serial t
-  :components ((:file "client/pad")
+  :components ((:file "src/gpu")
+               (:file "client/pad")
                (:file "client/window")))

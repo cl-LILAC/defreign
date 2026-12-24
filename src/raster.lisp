@@ -1,50 +1,75 @@
-;;;; True-PS1 3D software rasterizer for DEFREIGN (zero dependencies).
-;;;; Renders at 480x270 internal resolution with 64x64 procedural textures,
-;;;; 15-bit 4x4 Bayer ordered dithering, depth buffer, warm celadon-parchment
-;;;; valley fog, and very subtle toggleable per-vertex screen-grid snapping.
+;;;; Dual-backend true-PS1 / early-PS2 3D renderer core for DEFREIGN.
+;;;; Supports:
+;;;;  1. Zero-allocation GPU triangle collector (consumed by defreign.gpu on GLisp EGL)
+;;;;  2. Zero-dependency CPU software rasterizer (15-bit 4x4 Bayer dither, depth buffer,
+;;;;     warm celadon-parchment valley fog, toggleable very-subtle per-vertex grid snap)
+;;;;     for headless testing and non-GPU fallback.
 (defpackage :defreign.raster
   (:use :cl)
   (:export
    :surface :make-surface* :surface-w :surface-h :surface-pixels :surface-snap-p
+   :surface-gpu-mode-p :surface-tri-count :surface-sorted-verts :surface-clear-rgb :surface-fog
+   :sort-gpu-triangles
    :clear-surface :look-at :set-fog :project :pack-15bit
-   :texture :make-texture :with-corners :corner :polygon :sprite :streak
+   :texture :make-texture :texture-id
+   :with-corners :corner :polygon :sprite :streak
    :draw-quad :draw-box :draw-hex-column :draw-cone :draw-line-3d))
 (in-package :defreign.raster)
 
 (deftype f () 'single-float)
-(deftype texture () '(simple-array (unsigned-byte 8) (4096)))
 (deftype floats () '(simple-array single-float (*)))
 (deftype pixels () '(simple-array (unsigned-byte 32) (*)))
 
 (defconstant +near+ 120f0)
 (defconstant +stride+ 9)
 (defconstant +most+ 12)
+(defconstant +gpu-max-tris+ 28000)
+(defconstant +gpu-vfloats+ 12) ; ndc-x ndc-y depth fog | r g b a | u v tex-id mode
+
+(defstruct (texture (:constructor %make-texture))
+  (id 0 :type fixnum)
+  (data nil :type (simple-array (unsigned-byte 8) (4096))))
 
 (defstruct (surface (:constructor %make-surface))
-  (w 480 :type fixnum)
-  (h 270 :type fixnum)
+  (w 800 :type fixnum)
+  (h 450 :type fixnum)
   (pixels nil :type pixels)
   (depth nil :type (simple-array (signed-byte 32) (*)))
   (view (make-array 12 :element-type 'f :initial-element 0f0) :type floats)
   (focal 1f0 :type f)
   (centre 0f0 :type f)
   (fog (make-array 5 :element-type 'f :initial-element 0f0) :type floats)
+  (clear-rgb (make-array 3 :element-type 'f :initial-element 0f0) :type floats)
   (in (make-array (* +stride+ +most+) :element-type 'f :initial-element 0f0) :type floats)
   (cut (make-array (* +stride+ +most+) :element-type 'f :initial-element 0f0) :type floats)
   (count 0 :type fixnum)
-  (snap-p t :type boolean))
+  (snap-p t :type boolean)
+  ;; GPU triangle batch buffers (allocated lazily when gpu-mode-p is enabled)
+  (gpu-mode-p nil :type boolean)
+  (tri-count 0 :type fixnum)
+  (tri-verts nil)
+  (tri-depths nil)
+  (tri-order nil)
+  (sorted-verts nil))
 
-(defun make-surface* (w h &key (snap-p t))
-  (%make-surface :w w :h h
-                 :pixels (make-array (* w h) :element-type '(unsigned-byte 32) :initial-element #xff101615)
-                 :depth (make-array (* w h) :element-type '(signed-byte 32) :initial-element 0)
-                 :snap-p snap-p))
+(defun make-surface* (w h &key (snap-p t) (gpu-mode-p nil))
+  (%make-surface
+   :w w :h h
+   :pixels (make-array (* w h) :element-type '(unsigned-byte 32) :initial-element #xff101615)
+   :depth (make-array (* w h) :element-type '(signed-byte 32) :initial-element 0)
+   :snap-p snap-p
+   :gpu-mode-p gpu-mode-p
+   :tri-verts (when gpu-mode-p (make-array (* +gpu-max-tris+ 3 +gpu-vfloats+) :element-type 'f :initial-element 0f0))
+   :tri-depths (when gpu-mode-p (make-array +gpu-max-tris+ :element-type 'f :initial-element 0f0))
+   :tri-order (when gpu-mode-p (make-array +gpu-max-tris+ :element-type 'fixnum :initial-element 0))
+   :sorted-verts (when gpu-mode-p (make-array (* +gpu-max-tris+ 3 +gpu-vfloats+) :element-type 'f :initial-element 0f0))))
 
-(defun make-texture (fn)
+(defun make-texture (fn &key (id 0))
   (let ((v (make-array 4096 :element-type '(unsigned-byte 8))))
-    (dotimes (y 64 v)
+    (dotimes (y 64)
       (dotimes (x 64)
-        (setf (aref v (+ x (* 64 y))) (max 0 (min 255 (round (funcall fn x y)))))))))
+        (setf (aref v (+ x (* 64 y))) (max 0 (min 255 (round (funcall fn x y)))))))
+    (%make-texture :id id :data v)))
 
 (defun set-fog (s r g b start depth)
   (loop for val in (list r g b start depth) for i from 0
@@ -56,7 +81,6 @@
               :initial-contents '(-4 0 -3 1 2 -2 3 -1 -3 1 -4 0 3 -1 2 -2)))
 
 (defun pack-15bit (x y r g b)
-  "Ordered 4x4 Bayer dither to 15-bit PS1 RGB555, packed as opaque BGRA/ARGB (0xAARRGGBB)."
   (declare (type fixnum x y r g b) (optimize speed (safety 0)))
   (let ((d (aref *bayer* (logior (logand x 3) (ash (logand y 3) 2)))))
     (flet ((five (v)
@@ -69,19 +93,25 @@
               (the (unsigned-byte 8) (five b))))))
 
 (defun clear-surface (s r g b)
-  (declare (type surface s) (type fixnum r g b) (optimize speed (safety 0)))
-  (fill (surface-depth s) 0)
-  (let ((px (surface-pixels s)) (w (surface-w s)) (h (surface-h s)))
-    (declare (type pixels px) (type fixnum w h))
-    (dotimes (y h)
-      (let* ((row (* y w))
-             (tval (ash (* y 24) -8))
-             (rr (max 0 (min 255 (- r tval))))
-             (gg (max 0 (min 255 (- g tval))))
-             (bb (max 0 (min 255 (- b tval)))))
-        (declare (type fixnum row tval rr gg bb))
-        (dotimes (x w)
-          (setf (aref px (+ row x)) (pack-15bit x y rr gg bb)))))))
+  (declare (type surface s) (type fixnum r g b))
+  (let ((clr (surface-clear-rgb s)))
+    (setf (aref clr 0) (/ (float r 1f0) 255f0)
+          (aref clr 1) (/ (float g 1f0) 255f0)
+          (aref clr 2) (/ (float b 1f0) 255f0)))
+  (setf (surface-tri-count s) 0)
+  (unless (surface-gpu-mode-p s)
+    (fill (surface-depth s) 0)
+    (let ((px (surface-pixels s)) (w (surface-w s)) (h (surface-h s)))
+      (declare (type pixels px) (type fixnum w h) (optimize speed (safety 0)))
+      (dotimes (y h)
+        (let* ((row (* y w))
+               (tval (ash (* y 24) -8))
+               (rr (max 0 (min 255 (- r tval))))
+               (gg (max 0 (min 255 (- g tval))))
+               (bb (max 0 (min 255 (- b tval)))))
+          (declare (type fixnum row tval rr gg bb))
+          (dotimes (x w)
+            (setf (aref px (+ row x)) (pack-15bit x y rr gg bb))))))))
 
 (defun look-at (s ex ey ez tx ty tz &key (width 1.15f0))
   (let* ((v (surface-view s))
@@ -147,8 +177,9 @@
                     (+ (aref in (+ ai k)) (* at (- (aref in (+ bi k)) (aref in (+ ai k))))))))
           (incf made))))))
 
-(defun fill-triangle (s ai bi ci texture mode alpha bias)
-  (declare (type surface s) (type fixnum ai bi ci alpha bias) (type texture texture) (type symbol mode)
+(defun fill-triangle (s ai bi ci tex-data mode alpha bias)
+  (declare (type surface s) (type fixnum ai bi ci alpha bias)
+           (type (simple-array (unsigned-byte 8) (4096)) tex-data) (type symbol mode)
            (optimize speed (safety 0)))
   (let* ((c (surface-cut s)) (w (surface-w s)) (h (surface-h s))
          (pixels (surface-pixels s)) (depths (surface-depth s)) (fog (surface-fog s)))
@@ -202,7 +233,7 @@
                           (declare (type (signed-byte 60) ziz zu zv zr zg zb zf))
                           (loop for x of-type fixnum from lo to hi do
                             (let* ((i (+ row x)) (near (the (signed-byte 31) (max 0 (min 1000000000 (the (signed-byte 60) (+ ziz bias))))))
-                                   (texel (aref texture (logior (logand 63 (ash zu -16)) (ash (logand 63 (ash zv -16)) 6)))))
+                                   (texel (aref tex-data (logior (logand 63 (ash zu -16)) (ash (logand 63 (ash zv -16)) 6)))))
                               (when (and (> texel 0) (>= near (aref depths i)))
                                 (let ((mist (max 0 (min 256 (ash zf -16)))))
                                   (declare (type (integer 0 256) mist))
@@ -228,15 +259,108 @@
                               (incf ziz iz/x) (incf zu u/x) (incf zv v/x) (incf zr r/x) (incf zg g/x) (incf zb b*/x) (incf zf fogged/x))))))))))
             nil))))))
 
+(defun emit-gpu-tri (s ai bi ci tex-id mode alpha bias)
+  (declare (type surface s) (type fixnum ai bi ci tex-id alpha bias) (optimize speed (safety 0)))
+  (let ((idx (surface-tri-count s)))
+    (declare (type fixnum idx))
+    (when (< idx +gpu-max-tris+)
+      (let* ((c (surface-cut s))
+             (tv (the floats (surface-tri-verts s)))
+             (td (the floats (surface-tri-depths s)))
+             (to (the (simple-array fixnum (*)) (surface-tri-order s)))
+             (inv-w (/ 2f0 (float (surface-w s) 1f0)))
+             (inv-h (/ 2f0 (float (surface-h s) 1f0)))
+             (af (/ (float alpha 1f0) 256f0))
+             (tf (float tex-id 1f0))
+             (mf (cond ((eq mode :add) 2f0) ((eq mode :mix) 1f0) (t 0f0)))
+             (za (aref c (+ ai 2))) (zb (aref c (+ bi 2))) (zc (aref c (+ ci 2)))
+             ;; View-space centroid depth (smaller = closer; bias nudges sprites/overlays closer)
+             (cz (- (* 0.33333334f0 (+ za zb zc)) (* 0.00025f0 (float bias 1f0))))
+             (base (* idx 3 +gpu-vfloats+)))
+        (declare (type fixnum base) (type f inv-w inv-h af tf mf za zb zc cz))
+        (setf (aref td idx) cz
+              (aref to idx) idx)
+        (flet ((putv (off vi)
+                 (declare (type fixnum off vi))
+                 (let ((sx (aref c vi)) (sy (aref c (+ vi 1))))
+                   (setf (aref tv (+ off 0))  (- (* sx inv-w) 1f0)
+                         (aref tv (+ off 1))  (- 1f0 (* sy inv-h))
+                         (aref tv (+ off 2))  (aref c (+ vi 2))
+                         (aref tv (+ off 3))  (* (aref c (+ vi 8)) 0.00390625f0)
+                         (aref tv (+ off 4))  (* (aref c (+ vi 5)) 0.003921569f0)
+                         (aref tv (+ off 5))  (* (aref c (+ vi 6)) 0.003921569f0)
+                         (aref tv (+ off 6))  (* (aref c (+ vi 7)) 0.003921569f0)
+                         (aref tv (+ off 7))  af
+                         (aref tv (+ off 8))  (aref c (+ vi 3))
+                         (aref tv (+ off 9))  (aref c (+ vi 4))
+                         (aref tv (+ off 10)) tf
+                         (aref tv (+ off 11)) mf))))
+          (declare (inline putv))
+          (putv base ai)
+          (putv (+ base +gpu-vfloats+) bi)
+          (putv (+ base (* 2 +gpu-vfloats+)) ci))
+        (setf (surface-tri-count s) (1+ idx))))))
+
+(defun sort-gpu-triangles (s)
+  "Sort recorded GPU triangles back-to-front (largest view-space Z first) with zero allocation."
+  (declare (type surface s) (optimize speed (safety 0)))
+  (let ((n (surface-tri-count s)))
+    (declare (type fixnum n))
+    (when (zerop n) (return-from sort-gpu-triangles 0))
+    (let ((ord (the (simple-array fixnum (*)) (surface-tri-order s)))
+          (dep (the floats (surface-tri-depths s)))
+          (src (the floats (surface-tri-verts s)))
+          (dst (the floats (surface-sorted-verts s))))
+      ;; In-place iterative quicksort on ORD by DEP[ord[i]] descending (farthest first)
+      (labels ((qsort (lo hi)
+                 (declare (type fixnum lo hi))
+                 (loop while (< lo hi) do
+                   (if (< (- hi lo) 14)
+                       (progn
+                         ;; Insertion sort for small runs
+                         (loop for i of-type fixnum from (1+ lo) to hi do
+                           (let* ((k (aref ord i)) (kd (aref dep k)) (j (1- i)))
+                             (declare (type fixnum k j) (type f kd))
+                             (loop while (and (>= j lo) (< (aref dep (aref ord j)) kd)) do
+                               (setf (aref ord (1+ j)) (aref ord j))
+                               (decf j))
+                             (setf (aref ord (1+ j)) k)))
+                         (return))
+                       (let* ((mid (ash (+ lo hi) -1))
+                              (piv (aref dep (aref ord mid)))
+                              (i lo) (j hi))
+                         (declare (type fixnum mid i j) (type f piv))
+                         (loop while (<= i j) do
+                           (loop while (> (aref dep (aref ord i)) piv) do (incf i))
+                           (loop while (< (aref dep (aref ord j)) piv) do (decf j))
+                           (when (<= i j)
+                             (rotatef (aref ord i) (aref ord j))
+                             (incf i) (decf j)))
+                         (if (< (- j lo) (- hi i))
+                             (progn (when (< lo j) (qsort lo j)) (setf lo i))
+                             (progn (when (< i hi) (qsort i hi)) (setf hi j))))))))
+        (qsort 0 (1- n)))
+      ;; Pack sorted triangles contiguously into SORTED-VERTS
+      (let ((tri-floats (* 3 +gpu-vfloats+)))
+        (declare (type fixnum tri-floats))
+        (dotimes (i n)
+          (let ((so (* (aref ord i) tri-floats))
+                (doff (* i tri-floats)))
+            (declare (type fixnum so doff))
+            (dotimes (k tri-floats)
+              (setf (aref dst (+ doff k)) (aref src (+ so k)))))))
+      (* n 3))))
+
 (defun polygon (s texture &key (mode :solid) (alpha 256) (bias 0))
-  (declare (type surface s) (type fixnum alpha bias) (optimize speed (safety 0)))
+  (declare (type surface s) (type texture texture) (type fixnum alpha bias) (optimize speed (safety 0)))
   (let* ((n (clip-near s)) (c (surface-cut s)) (focal (surface-focal s))
          (cx (/ (the (integer 0 4096) (surface-w s)) 2f0)) (cy (surface-centre s))
-         (snap-p (surface-snap-p s)))
+         (snap-p (surface-snap-p s))
+         (gpu-p (surface-gpu-mode-p s)))
     (declare (type (integer 0 13) n))
     (when (>= n 3)
       (dotimes (i n)
-        (let* ((k (* i +stride+)) (scale (/ focal (aref c (+ k 2))))
+        (let* ((k (* i +stride+)) (depth (aref c (+ k 2))) (scale (/ focal depth))
                (sx (+ cx (* (aref c k) scale)))
                (sy (- cy (* (aref c (+ k 1)) scale))))
           (flet ((snap (v)
@@ -244,9 +368,14 @@
                      (if snap-p (float (the (signed-byte 32) (round clamped)) 1f0) clamped))))
             (setf (aref c k) (snap sx)
                   (aref c (+ k 1)) (snap sy)
-                  (aref c (+ k 2)) (/ 1f11 (aref c (+ k 2)))))))
-      (loop for i of-type fixnum from 1 below (1- n)
-            do (fill-triangle s 0 (* i +stride+) (* (1+ i) +stride+) texture mode alpha bias))
+                  (aref c (+ k 2)) (if gpu-p depth (/ 1f11 depth))))))
+      (if gpu-p
+          (let ((tid (texture-id texture)))
+            (loop for i of-type fixnum from 1 below (1- n)
+                  do (emit-gpu-tri s 0 (* i +stride+) (* (1+ i) +stride+) tid mode alpha bias)))
+          (let ((tdata (texture-data texture)))
+            (loop for i of-type fixnum from 1 below (1- n)
+                  do (fill-triangle s 0 (* i +stride+) (* (1+ i) +stride+) tdata mode alpha bias))))
       t)))
 
 (defun sprite (s texture x y z size r g b &key (mode :mix) (alpha 220) (bias 120000))
@@ -290,20 +419,15 @@
     (polygon s tex :mode mode :alpha alpha :bias bias)))
 
 (defun draw-box (s tex cx cy z0 wx wy h r g b)
-  "Chunky gouraud-lit PS1 box centered at (CX,CY) from Z0 to Z0+H."
   (let* ((hx (* 0.5f0 (float wx 1f0))) (hy (* 0.5f0 (float wy 1f0)))
          (x0 (- cx hx)) (x1 (+ cx hx)) (y0 (- cy hy)) (y1 (+ cy hy)) (z1 (+ z0 h)))
-    ;; Top (brightest)
     (draw-quad s tex x0 y0 z1 x1 y0 z1 x1 y1 z1 x0 y1 z1 (min 255 (+ r 18)) (min 255 (+ g 16)) (min 255 (+ b 14)))
-    ;; South & East (mid-lit)
     (draw-quad s tex x0 y1 z0 x1 y1 z0 x1 y1 z1 x0 y1 z1 r g b)
     (draw-quad s tex x1 y0 z0 x1 y1 z0 x1 y1 z1 x1 y0 z1 (max 0 (- r 26)) (max 0 (- g 26)) (max 0 (- b 24)))
-    ;; North & West (shaded)
     (draw-quad s tex x0 y0 z0 x1 y0 z0 x1 y0 z1 x0 y0 z1 (max 0 (- r 42)) (max 0 (- g 42)) (max 0 (- b 38)))
     (draw-quad s tex x0 y0 z0 x0 y1 z0 x0 y1 z1 x0 y0 z1 (max 0 (- r 16)) (max 0 (- g 16)) (max 0 (- b 14)))))
 
 (defun draw-cone (s tex cx cy z0 rad h r g b)
-  "4-sided low-poly PS1 pine/roof pyramid."
   (let* ((cx (float cx 1f0)) (cy (float cy 1f0)) (z0 (float z0 1f0))
          (rad (float rad 1f0)) (zt (+ z0 (float h 1f0)))
          (pts (vector (cons (+ cx rad) cy) (cons cx (+ cy rad)) (cons (- cx rad) cy) (cons cx (- cy rad))))
@@ -324,11 +448,9 @@
 (defparameter *hex-sin* (coerce (loop for i below 6 collect (float (sin (* (/ pi 180.0) (- (* 60 i) 30))) 1f0)) 'vector))
 
 (defun draw-hex-column (s top-tex side-tex cx cy z0 z1 rad r g b &key (side-r 52) (side-g 60) (side-b 56))
-  "Draw a chunky faceted 3D hex block with extruded side walls."
   (let ((cx (float cx 1f0)) (cy (float cy 1f0)) (rad (float rad 1f0))
         (z0 (float z0 1f0)) (z1 (float z1 1f0))
         (fr (float r 1f0)) (fg (float g 1f0)) (fb (float b 1f0)))
-    ;; Top hex cap (6 corners)
     (with-corners (s)
       (dotimes (i 6)
         (let* ((px (+ cx (* rad (aref *hex-cos* i))))
@@ -339,7 +461,6 @@
           (corner s px py z1 u v (max 0f0 (min 255f0 (+ fr lit)))
                   (max 0f0 (min 255f0 (+ fg lit))) (max 0f0 (min 255f0 (+ fb lit)))))))
     (polygon s top-tex :mode :solid)
-    ;; Extruded side faces
     (when (> z1 z0)
       (dotimes (i 6)
         (let* ((j (mod (1+ i) 6))
