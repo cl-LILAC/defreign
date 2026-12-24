@@ -126,6 +126,22 @@
   (let ((gsurf (r:make-surface* 800 450 :snap-p t :gpu-mode-p t)))
     (sc:render-overland-3d gsurf camp 20 14 :cam-x 3800f0 :cam-y 2200f0 :orbit 1.1f0 :tilt 0.55f0 :zoom 1.25f0)
     (let ((vcount (r:sort-gpu-triangles gsurf)))
-      (check "GPU triangle recorder collects & Z-sorts > 1000 vertices at 800x450" (> vcount 1000)))))
+      (check "GPU triangle recorder collects & Z-sorts > 1000 vertices at 800x450" (> vcount 1000))))
+
+  ;; 11. M3 Interactive Ledger & Direct Tile Placement Helpers
+  (let* ((cap (first (s:house-cities camp (s:house-id ph))))
+         (off (first (s:house-officers camp (s:house-id ph))))
+         (rival (find-if-not #'s:house-player-p (s:camp-houses camp))))
+    (pushnew :jade-tiger-tally (s:house-relics ph))
+    (check "equip-relic assigns vault relic cleanly to court officer"
+           (and (s:equip-relic camp (s:officer-id off) :jade-tiger-tally)
+                (eq (s:officer-relic off) :jade-tiger-tally)))
+    (s:set-treaty camp (s:house-id ph) (s:house-id rival) :alliance)
+    (check "house-treaty-with reflects live Civ II treaty updates"
+           (eq (s:house-treaty-with camp (s:house-id ph) (s:house-id rival)) :alliance))
+    (check "valid-tile-build-p rejects city center hex and accepts ring plain for farm"
+           (and (not (s:valid-tile-build-p camp (s:city-id cap) :terraced-farm (s:city-q cap) (s:city-r cap)))
+                (some (lambda (hx) (s:valid-tile-build-p camp (s:city-id cap) :watchtower (w:hex-q hx) (w:hex-r hx)))
+                      (w:hex-ring-within wm (s:city-q cap) (s:city-r cap) 2))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

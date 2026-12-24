@@ -244,7 +244,7 @@
          (r:sprite surf *tex-mist* px py pz 16f0 236 246 252 :mode :mix :alpha 185))))))
 
 ;;; ==================== 1. OVERLAND 3D HEX DIORAMA ====================
-(defun render-overland-3d (surf camp cur-q cur-r &key cam-x cam-y (orbit 0.55f0) (tilt 0.72f0) (zoom 1.0f0) (lens :clean) (wego-t 0f0) (anim-phase 0f0))
+(defun render-overland-3d (surf camp cur-q cur-r &key cam-x cam-y (orbit 0.55f0) (tilt 0.72f0) (zoom 1.0f0) (lens :clean) (wego-t 0f0) (anim-phase 0f0) place-city-id place-build-id)
   "Render early-PS2 3D hex diorama with decoupled continuous 3D camera (CAM-X, CAM-Y, ORBIT, TILT, ZOOM)."
   (let* ((wm (s:camp-map camp))
          (season (s:camp-season camp))
@@ -357,6 +357,20 @@
                         (:horses (r:draw-box surf *tex-wood* wx wy z1 36f0 22f0 12f0 158 122 82))
                         (:salt-silk (r:draw-cone surf *tex-ice* wx wy z1 22f0 24f0 228 222 204))
                         (:ley-stone (r:draw-cone surf *tex-ice* wx wy z1 18f0 42f0 108 214 204)))
+
+                      ;; Direct Commandery Tile Placement glowing jade rings for valid hexes!
+                      (when (and place-city-id place-build-id
+                                 (s:valid-tile-build-p camp place-city-id place-build-id hq hr))
+                        (r:with-z-bias (surf 38f0)
+                          (let ((rad (* +hex-rad+ 0.88f0)) (rz (+ z1 4f0)))
+                            (dotimes (ei 6)
+                              (let* ((ej (mod (1+ ei) 6))
+                                     (a0 (* (/ pi 180.0) (- (* 60 ei) 30)))
+                                     (a1 (* (/ pi 180.0) (- (* 60 ej) 30))))
+                                (r:draw-line-3d surf *tex-cloth*
+                                                (+ wx (* rad (float (cos a0) 1f0))) (+ wy (* rad (float (sin a0) 1f0))) rz
+                                                (+ wx (* rad (float (cos a1) 1f0))) (+ wy (* rad (float (sin a1) 1f0))) rz
+                                                7f0 94 228 176))))))
 
                       ;; Crisp golden magnetic reticle ring around focused hex
                       (when (and (= hq cur-q) (= hr cur-r))

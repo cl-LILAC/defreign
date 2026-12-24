@@ -25,9 +25,10 @@
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
    :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range
+   :house-treaty-with :valid-tile-build-p
    :actionable-items :inspect-sexpr-for-hex
    ;; Player & Governor commands
-   :found-city :queue-city-build :appoint-governor :bestow-stipend
+   :found-city :queue-city-build :appoint-governor :bestow-stipend :equip-relic
    :order-army-march :set-army-formation :set-army-ritual :set-active-research
    :set-treaty :resolve-captive :recruit-regional-officer
    ;; WeGo Turn & Battle resolution
@@ -360,6 +361,39 @@
       (setf (city-governor-id c) officer-id
             (city-mandate c) (d:mandate-id (d:find-mandate mandate-id))
             (officer-city-id o) city-id)
+      t)))
+
+(defun house-treaty-with (camp hid-a hid-b)
+  (let ((ha (find-house camp hid-a)))
+    (or (and ha (cdr (assoc hid-b (house-treaties ha)))) :peace)))
+
+(defun valid-tile-build-p (camp city-id build-id q r)
+  "Return T if (Q,R) is a valid Commandery hex for BUILD-ID under CITY-ID."
+  (let* ((c (find-city camp city-id))
+         (wm (camp-map camp))
+         (hx (and c (w:in-bounds-p wm q r) (w:hex-at wm q r))))
+    (and c hx
+         (eql (w:hex-city-id hx) city-id)
+         (not (and (= q (city-q c)) (= r (city-r c))))
+         (null (w:hex-improvement hx))
+         (case build-id
+           (:terraced-farm (eq (w:hex-terrain hx) :plain))
+           (:iron-mine (member (w:hex-terrain hx) '(:hill :mountain)))
+           (:river-port (and (member (w:hex-terrain hx) '(:plain :forest :hill))
+                             (some (lambda (p) (member (w:hex-terrain (w:hex-at wm (car p) (cdr p))) '(:river :sea)))
+                                   (w:hex-neighbors wm q r))))
+           (:stone-road (and (member (w:hex-terrain hx) '(:plain :forest :hill)) (not (w:hex-road-p hx))))
+           (t (member (w:hex-terrain hx) '(:plain :forest :hill)))))))
+
+(defun equip-relic (camp officer-id relic-id)
+  "Equip RELIC-ID from the officer's house vault onto OFFICER-ID (unequipping any prior holder)."
+  (let* ((o (find-officer camp officer-id))
+         (h (and o (find-house camp (officer-house-id o)))))
+    (when (and o h (or (null relic-id) (member relic-id (house-relics h))))
+      (when relic-id
+        (dolist (other (house-officers camp (house-id h)))
+          (when (eq (officer-relic other) relic-id) (setf (officer-relic other) nil))))
+      (setf (officer-relic o) relic-id)
       t)))
 
 (defun bestow-stipend (camp officer-id)
