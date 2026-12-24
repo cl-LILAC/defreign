@@ -1,0 +1,959 @@
+;;;; DEFREIGN WeGo 4-season grand strategy simulation engine.
+;;;; Lone Settler start, commandery queues, Governors + revolt risk,
+;;;; dual tech trees (Imperial Canon + Lost Archives), mortal officers,
+;;;; Port Embarkation barges, supply tethers, 4 victory paths, S-expr saves.
+(defpackage :defreign.sim
+  (:use :cl)
+  (:local-nicknames (:d :defreign.data) (:w :defreign.world) (:b :defreign.battle))
+  (:export
+   :officer :officer-id :officer-name :officer-house-id :officer-age :officer-max-age
+   :officer-cmd :officer-val :officer-gui :officer-stw :officer-loyalty :officer-ambition
+   :officer-traits :officer-relic :officer-city-id :officer-army-id :officer-captive-by :officer-bust-seed
+   :city :city-id :city-name :city-house-id :city-q :city-r :city-pop :city-wall-level
+   :city-granary-p :city-academy-p :city-port-p :city-wonder-p :city-wonder-turns
+   :city-governor-id :city-mandate :city-queue :city-prod-bank :city-besieged-turns
+   :army :army-id :army-name :army-house-id :army-kind :army-q :army-r :army-prev-q :army-prev-r
+   :army-target-q :army-target-r :army-general-id :army-lt1-id :army-lt2-id
+   :army-squads :army-formation :army-ritual :army-morale :army-supply :army-supply-path :army-embarked-p
+   :house :house-id :house-name :house-culture-id :house-player-p :house-grain :house-stone :house-coin :house-lore
+   :house-techs :house-active-tech :house-tech-progress :house-discovered-archives :house-treaties :house-relics
+   :pending-clash :clash-att-army-id :clash-def-army-id :clash-city-id :clash-q :clash-r :clash-battle
+   :campaign :make-campaign* :camp-seed :camp-year :camp-season :camp-turn :camp-omen
+   :camp-map :camp-houses :camp-cities :camp-armies :camp-officers
+   :camp-pending-clashes :camp-dispatch :camp-victory :camp-victory-reason :camp-history
+   ;; Lookups & queries
+   :player-house :find-house :find-city :find-army :find-officer
+   :city-at :army-at :house-cities :house-armies :house-officers :house-captives
+   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range
+   :actionable-items :inspect-sexpr-for-hex
+   ;; Player & Governor commands
+   :found-city :queue-city-build :appoint-governor :bestow-stipend
+   :order-army-march :set-army-formation :set-army-ritual :set-active-research
+   :set-treaty :resolve-captive :recruit-regional-officer
+   ;; WeGo Turn & Battle resolution
+   :end-turn-wego :apply-battle-outcome
+   ;; Persistence
+   :save-campaign :load-campaign))
+(in-package :defreign.sim)
+
+;;; ==================== STRUCTS ====================
+(defstruct officer
+  (id 0 :type fixnum)
+  (name "" :type string)
+  (house-id 0 :type fixnum)
+  (age 26 :type fixnum)
+  (max-age 64 :type fixnum)
+  (cmd 60 :type fixnum)
+  (val 60 :type fixnum)
+  (gui 60 :type fixnum)
+  (stw 60 :type fixnum)
+  (loyalty 78 :type fixnum)
+  (ambition 35 :type fixnum)        ; 0-100; high ambition (>65) risks revolt at low loyalty
+  (traits nil :type list)
+  (relic nil)
+  (city-id nil)
+  (army-id nil)
+  (captive-by nil)                  ; house-id if prisoner of war
+  (bust-seed 1 :type fixnum))
+
+(defstruct city
+  (id 0 :type fixnum)
+  (name "" :type string)
+  (house-id 0 :type fixnum)
+  (q 0 :type fixnum)
+  (r 0 :type fixnum)
+  (pop 3 :type fixnum)
+  (wall-level 1 :type fixnum)
+  (granary-p nil :type boolean)
+  (academy-p nil :type boolean)
+  (port-p nil :type boolean)
+  (wonder-p nil :type boolean)
+  (wonder-turns 0 :type fixnum)
+  (governor-id nil)
+  (mandate :grow :type keyword)
+  (queue nil :type list)            ; list of (build-id . (tq . tr))
+  (prod-bank 0 :type fixnum)
+  (besieged-turns 0 :type fixnum))
+
+(defstruct army
+  (id 0 :type fixnum)
+  (name "" :type string)
+  (house-id 0 :type fixnum)
+  (kind :banner :type keyword)      ; :banner or :settler
+  (q 0 :type fixnum)
+  (r 0 :type fixnum)
+  (prev-q 0 :type fixnum)
+  (prev-r 0 :type fixnum)
+  (target-q nil)
+  (target-r nil)
+  (general-id nil)
+  (lt1-id nil)
+  (lt2-id nil)
+  (squads nil :type list)
+  (formation :crane-wing :type keyword)
+  (ritual nil)
+  (morale 100 :type fixnum)
+  (supply 100 :type fixnum)
+  (supply-path nil :type list)
+  (embarked-p nil :type boolean))
+
+(defstruct house
+  (id 0 :type fixnum)
+  (name "" :type string)
+  (culture-id :river-bureaucrats :type keyword)
+  (player-p nil :type boolean)
+  (grain 180 :type fixnum)
+  (stone 140 :type fixnum)
+  (coin 220 :type fixnum)
+  (lore 25 :type fixnum)
+  (techs nil :type list)
+  (active-tech :terraced-granaries)
+  (tech-progress 0 :type fixnum)
+  (discovered-archives nil :type list)
+  (treaties nil :type list)         ; alist of (other-house-id . :peace/:war/:alliance/:trade/:vassal)
+  (relics nil :type list))
+
+(defstruct (pending-clash (:conc-name clash-))
+  att-army-id def-army-id city-id q r battle)
+
+(defstruct (campaign (:conc-name camp-))
+  (seed 1 :type (unsigned-byte 32))
+  (rng nil)
+  (year 1 :type fixnum)
+  (season :spring :type keyword)
+  (turn 1 :type fixnum)
+  (omen :clear-heavens :type keyword)
+  (map nil)
+  (houses nil :type list)
+  (cities nil :type list)
+  (armies nil :type list)
+  (officers nil :type list)
+  (pending-clashes nil :type list)
+  (dispatch nil :type list)
+  (victory nil)
+  (victory-reason nil)
+  (history nil :type list)
+  (next-id 1 :type fixnum))
+
+;;; ==================== LOOKUPS ====================
+(defun fresh-id (camp) (prog1 (camp-next-id camp) (incf (camp-next-id camp))))
+(defun player-house (camp) (find-if #'house-player-p (camp-houses camp)))
+(defun find-house (camp id) (find id (camp-houses camp) :key #'house-id))
+(defun find-city (camp id) (find id (camp-cities camp) :key #'city-id))
+(defun find-army (camp id) (find id (camp-armies camp) :key #'army-id))
+(defun find-officer (camp id) (find id (camp-officers camp) :key #'officer-id))
+(defun city-at (camp q r) (find-if (lambda (c) (and (= (city-q c) q) (= (city-r c) r))) (camp-cities camp)))
+(defun army-at (camp q r) (find-if (lambda (a) (and (= (army-q a) q) (= (army-r a) r))) (camp-armies camp)))
+(defun house-cities (camp hid) (remove-if-not (lambda (c) (eql (city-house-id c) hid)) (camp-cities camp)))
+(defun house-armies (camp hid) (remove-if-not (lambda (a) (eql (army-house-id a) hid)) (camp-armies camp)))
+(defun house-officers (camp hid) (remove-if-not (lambda (o) (and (eql (officer-house-id o) hid) (null (officer-captive-by o)))) (camp-officers camp)))
+(defun house-captives (camp hid) (remove-if-not (lambda (o) (eql (officer-captive-by o) hid)) (camp-officers camp)))
+
+(defun house-has-tech-p (h tid) (and (member tid (house-techs h)) t))
+(defun house-can-embark-river-p (camp h)
+  (and (house-has-tech-p h :river-barges)
+       (some #'city-port-p (house-cities camp (house-id h)))))
+(defun house-can-embark-sea-p (camp h)
+  (and (house-has-tech-p h :war-junks)
+       (some #'city-port-p (house-cities camp (house-id h)))))
+(defun house-supply-range (camp h)
+  (+ 6
+     (if (house-has-tech-p h :terraced-granaries) 1 0)
+     (if (house-has-tech-p h :grand-canals) 2 0)
+     (if (house-has-tech-p h :dynastic-highways) 3 0)
+     (if (some #'city-granary-p (house-cities camp (house-id h))) 1 0)))
+
+(defun reveal-around (camp hid q r radius)
+  (let ((bit (ash 1 (mod hid 30))))
+    (dolist (hx (w:hex-ring-within (camp-map camp) q r radius))
+      (setf (w:hex-explored hx) (logior (w:hex-explored hx) bit)))))
+
+;;; ==================== PROCEDURAL OFFICER & WORLD SETUP ====================
+(defun spawn-officer (camp hid &key (age nil) (role :general))
+  (let* ((rng (camp-rng camp))
+         (sn (d:rng-pick rng d:*officer-surnames*))
+         (gn (d:rng-pick rng d:*officer-given-names*))
+         (t1 (d:rng-pick rng d:*officer-traits*))
+         (t2 (d:rng-pick rng d:*officer-traits*))
+         (traits (if (eq t1 t2) (list t1) (list t1 t2)))
+         (o (make-officer
+             :id (fresh-id camp)
+             :name (format nil "~a ~a" sn gn)
+             :house-id hid
+             :age (or age (d:rng-range rng 22 44))
+             :max-age (d:rng-range rng 58 74)
+             :cmd (+ (if (eq role :general) 68 48) (d:rng-range rng 0 24))
+             :val (+ (if (eq role :general) 66 42) (d:rng-range rng 0 26))
+             :gui (+ (if (eq role :astrologer) 74 48) (d:rng-range rng 0 22))
+             :stw (+ (if (eq role :governor) 72 46) (d:rng-range rng 0 24))
+             :loyalty (d:rng-range rng 64 92)
+             :ambition (d:rng-range rng 20 82)
+             :traits traits
+             :bust-seed (d:next-u32 rng))))
+    (push o (camp-officers camp))
+    o))
+
+(defun pick-city-name (camp)
+  (let* ((used (mapcar #'city-name (camp-cities camp)))
+         (avail (remove-if (lambda (n) (member n used :test #'string=))
+                           (coerce d:*city-names* 'list))))
+    (if avail
+        (d:rng-pick (camp-rng camp) avail)
+        (format nil "Commandery ~d" (1+ (length (camp-cities camp)))))))
+
+(defun claim-commandery (camp c)
+  "Assign a 2-hex commandery radius around city C."
+  (let ((wm (camp-map camp)) (hid (city-house-id c)))
+    (dolist (hx (w:hex-ring-within wm (city-q c) (city-r c) 2))
+      (when (and (not (eq (w:hex-terrain hx) :sea))
+                 (or (null (w:hex-owner hx)) (eql (w:hex-owner hx) hid)))
+        (setf (w:hex-owner hx) hid (w:hex-city-id hx) (city-id c))))
+    (let ((chx (w:hex-at wm (city-q c) (city-r c))))
+      (setf (w:hex-road-p chx) t (w:hex-owner chx) hid (w:hex-city-id chx) (city-id c)))
+    (when (some (lambda (p) (member (w:hex-terrain (w:hex-at wm (car p) (cdr p))) '(:river :sea)))
+                (w:hex-neighbors wm (city-q c) (city-r c)))
+      (setf (city-port-p c) t))
+    (reveal-around camp hid (city-q c) (city-r c) 4)))
+
+(defun refresh-supply-tethers (camp)
+  (let ((wm (camp-map camp)))
+    (dolist (a (camp-armies camp))
+      (let* ((h (find-house camp (army-house-id a)))
+             (cities (mapcar (lambda (c) (cons (city-q c) (city-r c)))
+                             (house-cities camp (house-id h))))
+             (blocked (loop for other in (camp-armies camp)
+                            unless (eql (army-house-id other) (house-id h))
+                              collect (cons (army-q other) (army-r other)))))
+        (if (null cities)
+            (setf (army-supply a) 100 (army-supply-path a) nil) ; Lone Settler before Capital founded
+            (multiple-value-bind (pct path)
+                (w:compute-supply-tether wm (house-id h) (army-q a) (army-r a) cities (camp-season camp)
+                                         :max-range (house-supply-range camp h)
+                                         :can-embark-river (house-can-embark-river-p camp h)
+                                         :blocked-coords blocked)
+              (setf (army-supply a) pct (army-supply-path a) path)))))))
+
+(defun make-campaign* (&key (seed 20261224))
+  "Create a fresh 48x32 DEFREIGN campaign with Classic Lone Settler Turn 1 Start and 5 procedural cultural rivals."
+  (let* ((rng (d:make-rng* seed))
+         (wm (w:make-world-map* seed))
+         (camp (make-campaign :seed seed :rng rng :map wm :year 1 :season :spring :turn 1
+                              :omen :clear-heavens))
+         (starts nil))
+    ;; Player House (id 1): Classic Lone Settler + Escort Banner on a fertile river valley!
+    (let* ((p-pos (w:find-good-start-hex wm starts :min-dist 10))
+           (ph (make-house :id (fresh-id camp) :name "House of the Jade Seal"
+                           :culture-id :river-bureaucrats :player-p t
+                           :techs '(:bronze-phalanx :terraced-granaries :commandery-seals)
+                           :active-tech :river-barges)))
+      (push p-pos starts)
+      (push ph (camp-houses camp))
+      ;; Lone Settler Expedition (ready to found Capital on Turn 1 or pick adjacent valley!)
+      (let ((settler (make-army :id (fresh-id camp) :name "Imperial Settlers"
+                                :house-id (house-id ph) :kind :settler
+                                :q (car p-pos) :r (cdr p-pos) :prev-q (car p-pos) :prev-r (cdr p-pos)
+                                :squads '(:bronze-spear) :formation :tortoise-shell)))
+        (push settler (camp-armies camp)))
+      ;; Starter Sovereign Guard Banner on adjacent passable hex
+      (let* ((nb (or (find-if (lambda (p) (w:hex-passable-p (w:hex-at wm (car p) (cdr p)) :spring))
+                              (w:hex-neighbors wm (car p-pos) (cdr p-pos)))
+                     p-pos))
+             (gen (spawn-officer camp (house-id ph) :age 31 :role :general))
+             (lt  (spawn-officer camp (house-id ph) :age 27 :role :astrologer))
+             (banner (make-army :id (fresh-id camp) :name "1st Jade Banner"
+                                :house-id (house-id ph) :kind :banner
+                                :q (car nb) :r (cdr nb) :prev-q (car nb) :prev-r (cdr nb)
+                                :general-id (officer-id gen) :lt1-id (officer-id lt)
+                                :squads '(:bronze-spear :bronze-spear :composite-bow :war-drummer)
+                                :formation :crane-wing :ritual :wind-fire)))
+        (setf (officer-name gen) "Lin Zhao" (officer-cmd gen) 84 (officer-val gen) 78 (officer-loyalty gen) 90 (officer-ambition gen) 25
+              (officer-army-id gen) (army-id banner)
+              (officer-name lt) "Xu Mei" (officer-gui lt) 88 (officer-loyalty lt) 86 (officer-ambition lt) 22
+              (officer-army-id lt) (army-id banner))
+        (push banner (camp-armies camp)))
+      (reveal-around camp (house-id ph) (car p-pos) (cdr p-pos) 5))
+
+    ;; 5 Procedural Cultural Rival Houses across the 48x32 continent
+    (let ((rival-specs '(("House Wei"    :steppe-horselords)
+                         ("House Lu"     :mountain-smiths)
+                         ("House Deng"   :marsh-starseers)
+                         ("House Song"   :river-bureaucrats)
+                         ("House Zhao"   :steppe-horselords))))
+      (dolist (spec rival-specs)
+        (let* ((rpos (w:find-good-start-hex wm starts :min-dist 9))
+               (rh (make-house :id (fresh-id camp) :name (first spec) :culture-id (second spec) :player-p nil
+                               :techs '(:bronze-phalanx :terraced-granaries :commandery-seals :spoke-chariots)
+                               :active-tech :iron-forging)))
+          (push rpos starts)
+          (push rh (camp-houses camp))
+          (let* ((gov (spawn-officer camp (house-id rh) :role :governor))
+                 (gen (spawn-officer camp (house-id rh) :role :general))
+                 (c (make-city :id (fresh-id camp) :name (pick-city-name camp) :house-id (house-id rh)
+                               :q (car rpos) :r (cdr rpos) :pop 4 :wall-level 1 :governor-id (officer-id gov)
+                               :mandate :fortify))
+                 (cdef (d:find-culture (second spec)))
+                 (arm (make-army :id (fresh-id camp) :name (format nil "~a Vanguard" (first spec))
+                                 :house-id (house-id rh) :kind :banner
+                                 :q (car rpos) :r (cdr rpos) :prev-q (car rpos) :prev-r (cdr rpos)
+                                 :general-id (officer-id gen)
+                                 :squads '(:bronze-spear :bronze-chariot :composite-bow :war-drummer)
+                                 :formation (d:culture-formation cdef))))
+            (setf (officer-city-id gov) (city-id c)
+                  (officer-army-id gen) (army-id arm))
+            (push c (camp-cities camp))
+            (push arm (camp-armies camp))
+            (claim-commandery camp c)))))
+    ;; Initial treaties: Peace with everyone
+    (dolist (h1 (camp-houses camp))
+      (dolist (h2 (camp-houses camp))
+        (unless (eql (house-id h1) (house-id h2))
+          (push (cons (house-id h2) :peace) (house-treaties h1)))))
+    (setf (camp-houses camp) (nreverse (camp-houses camp))
+          (camp-dispatch camp)
+          (list "Year 1 Spring: Your Settler Expedition stands on a fertile valley. Press A to found your Capital, or LT Radial to march first!"))
+    (refresh-supply-tethers camp)
+    camp))
+
+;;; ==================== PLAYER & GOVERNOR COMMANDS ====================
+(defun found-city (camp army-id)
+  "Consume a Settler Expedition army to found a new Commandery City."
+  (let ((a (find-army camp army-id)))
+    (when (and a (eq (army-kind a) :settler))
+      (let* ((hid (army-house-id a))
+             (q (army-q a)) (r (army-r a))
+             (hx (w:hex-at (camp-map camp) q r)))
+        (when (and (member (w:hex-terrain hx) '(:plain :forest :hill))
+                   (null (city-at camp q r)))
+          (let* ((first-city-p (null (house-cities camp hid)))
+                 (cname (if first-city-p "Jade Ford" (pick-city-name camp)))
+                 (c (make-city :id (fresh-id camp) :name cname :house-id hid
+                               :q q :r r :pop (if first-city-p 5 3) :wall-level 1
+                               :granary-p first-city-p)))
+            (push c (camp-cities camp))
+            (setf (camp-armies camp) (remove a (camp-armies camp)))
+            (claim-commandery camp c)
+            ;; Recruit an ambitious Border Governor on founding Capital so court drama begins immediately!
+            (when first-city-p
+              (let ((gov (spawn-officer camp hid :age 44 :role :governor)))
+                (setf (officer-name gov) "Shen Liang" (officer-stw gov) 84 (officer-loyalty gov) 54
+                      (officer-ambition gov) 76 (officer-city-id gov) (city-id c)
+                      (city-governor-id c) (officer-id gov) (city-mandate c) :fortify)))
+            (push (format nil "Founded Commandery City: ~a at (~d,~d)!" cname q r) (camp-dispatch camp))
+            (push (list :found-city (camp-turn camp) cname q r) (camp-history camp))
+            (refresh-supply-tethers camp)
+            c))))))
+
+(defun queue-city-build (camp city-id build-id &optional target-q target-r)
+  (let ((c (find-city camp city-id))
+        (bdef (d:find-build build-id)))
+    (when (and c bdef)
+      (setf (city-queue c) (append (city-queue c) (list (cons build-id (when target-q (cons target-q target-r))))))
+      t)))
+
+(defun appoint-governor (camp city-id officer-id mandate-id)
+  (let ((c (find-city camp city-id))
+        (o (find-officer camp officer-id)))
+    (when (and c o (eql (city-house-id c) (officer-house-id o)))
+      (when (city-governor-id c)
+        (let ((old (find-officer camp (city-governor-id c))))
+          (when old (setf (officer-city-id old) nil))))
+      (setf (city-governor-id c) officer-id
+            (city-mandate c) (d:mandate-id (d:find-mandate mandate-id))
+            (officer-city-id o) city-id)
+      t)))
+
+(defun bestow-stipend (camp officer-id)
+  (let* ((o (find-officer camp officer-id))
+         (h (and o (find-house camp (officer-house-id o)))))
+    (when (and o h (>= (house-coin h) 60))
+      (decf (house-coin h) 60)
+      (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 16)))
+      t)))
+
+(defun order-army-march (camp army-id tq tr)
+  (let ((a (find-army camp army-id)))
+    (when (and a (w:in-bounds-p (camp-map camp) tq tr))
+      (setf (army-target-q a) tq (army-target-r a) tr)
+      (push (list :march (camp-turn camp) army-id tq tr) (camp-history camp))
+      t)))
+
+(defun set-army-formation (camp army-id form-id)
+  (let ((a (find-army camp army-id)))
+    (when a (setf (army-formation a) (d:formation-id (d:find-formation form-id))) t)))
+
+(defun set-army-ritual (camp army-id rit-id)
+  (let ((a (find-army camp army-id)))
+    (when a (setf (army-ritual a) (d:ritual-id (d:find-ritual rit-id))) t)))
+
+(defun set-active-research (camp house-id tech-id)
+  (let ((h (find-house camp house-id))
+        (td (d:find-tech tech-id)))
+    (when (and h td (not (house-has-tech-p h tech-id)))
+      (when (or (eq (d:tech-tree td) :canon)
+                (member tech-id (house-discovered-archives h)))
+        (setf (house-active-tech h) tech-id)
+        t))))
+
+(defun set-treaty (camp hid-a hid-b status)
+  (let ((ha (find-house camp hid-a)) (hb (find-house camp hid-b)))
+    (when (and ha hb (not (eql hid-a hid-b)))
+      (let ((pa (assoc hid-b (house-treaties ha)))
+            (pb (assoc hid-a (house-treaties hb))))
+        (if pa (setf (cdr pa) status) (push (cons hid-b status) (house-treaties ha)))
+        (if pb (setf (cdr pb) status) (push (cons hid-a status) (house-treaties hb))))
+      t)))
+
+(defun recruit-regional-officer (camp city-id)
+  (let* ((c (find-city camp city-id))
+         (h (and c (find-house camp (city-house-id c)))))
+    (when (and c h (>= (house-coin h) 80))
+      (decf (house-coin h) 80)
+      (let ((o (spawn-officer camp (house-id h) :role (if (city-academy-p c) :astrologer :general))))
+        (push (format nil "Recruited ~a (CMD ~d · VAL ~d · GUI ~d · STW ~d) at ~a."
+                      (officer-name o) (officer-cmd o) (officer-val o) (officer-gui o) (officer-stw o) (city-name c))
+              (camp-dispatch camp))
+        o))))
+
+(defun resolve-captive (camp officer-id decision)
+  (let* ((o (find-officer camp officer-id))
+         (captor-id (and o (officer-captive-by o)))
+         (captor (and captor-id (find-house camp captor-id))))
+    (when (and o captor)
+      (ecase decision
+        (:recruit
+         (setf (officer-house-id o) captor-id (officer-captive-by o) nil (officer-loyalty o) 58)
+         (push (format nil "~a swore fealty to ~a!" (officer-name o) (house-name captor)) (camp-dispatch camp)))
+        (:ransom
+         (incf (house-coin captor) 180)
+         (setf (officer-captive-by o) nil)
+         (push (format nil "Ransomed ~a for +180 Coin." (officer-name o)) (camp-dispatch camp)))
+        (:imprison
+         (push (format nil "~a remains held in the citadel." (officer-name o)) (camp-dispatch camp)))
+        (:execute
+         (setf (camp-officers camp) (remove o (camp-officers camp)))
+         (dolist (fo (house-officers camp captor-id))
+           (decf (officer-loyalty fo) 3))
+         (push (format nil "Executed captive ~a. Humane officers lose -3 Loyalty." (officer-name o)) (camp-dispatch camp))))
+      t)))
+
+;;; ==================== GOVERNOR & AI AUTONOMY ====================
+(defun pick-tile-for-build (camp c build-id)
+  (let ((wm (camp-map camp)))
+    (find-if (lambda (hx)
+               (and (eql (w:hex-city-id hx) (city-id c))
+                    (not (and (= (w:hex-q hx) (city-q c)) (= (w:hex-r hx) (city-r c))))
+                    (null (w:hex-improvement hx))
+                    (case build-id
+                      (:terraced-farm (eq (w:hex-terrain hx) :plain))
+                      (:iron-mine (member (w:hex-terrain hx) '(:hill :mountain)))
+                      (:river-port (some (lambda (p) (member (w:hex-terrain (w:hex-at wm (car p) (cdr p))) '(:river :sea)))
+                                         (w:hex-neighbors wm (w:hex-q hx) (w:hex-r hx))))
+                      (t (member (w:hex-terrain hx) '(:plain :hill :forest))))))
+             (w:hex-ring-within wm (city-q c) (city-r c) 2))))
+
+(defun run-governor-mandate (camp c)
+  "Evaluate delegated Governor's S-expression Mandate policy when city queue is empty."
+  (when (and (city-governor-id c) (null (city-queue c)))
+    (let* ((h (find-house camp (city-house-id c)))
+           (enemy-near (some (lambda (a)
+                               (and (not (eql (army-house-id a) (house-id h)))
+                                    (<= (w:hex-distance (city-q c) (city-r c) (army-q a) (army-r a)) 4)))
+                             (camp-armies camp)))
+           (pick (ecase (city-mandate c)
+                   (:grow
+                    (cond ((< (house-grain h) 180) :terraced-farm)
+                          ((not (city-granary-p c)) :granary)
+                          ((not (city-academy-p c)) :academy)
+                          (t :stone-road)))
+                   (:fortify
+                    (cond ((< (house-grain h) 140) :terraced-farm)
+                          ((and (eq (camp-season camp) :autumn) (< (city-wall-level c) 2)) :citadel-walls)
+                          (enemy-near :levy-infantry)
+                          (t :watchtower)))
+                   (:supply-hub
+                    (cond ((not (city-port-p c)) :river-port)
+                          ((not (city-granary-p c)) :granary)
+                          (t :terraced-farm)))
+                   (:frontier-war
+                    (if enemy-near :levy-cavalry :levy-siege)))))
+      (let ((tile (when (member pick '(:terraced-farm :iron-mine :stone-road :river-port :watchtower :frontier-fort))
+                    (pick-tile-for-build camp c pick))))
+        (queue-city-build camp (city-id c) pick (and tile (w:hex-q tile)) (and tile (w:hex-r tile)))))))
+
+(defun run-rival-ai (camp h)
+  "Simple culture-flavored WeGo AI for rival houses."
+  (let ((rng (camp-rng camp))
+        (cdef (d:find-culture (house-culture-id h))))
+    (dolist (c (house-cities camp (house-id h)))
+      (run-governor-mandate camp c))
+    (dolist (a (house-armies camp (house-id h)))
+      (setf (army-formation a) (d:culture-formation cdef))
+      (when (or (null (army-target-q a)) (and (= (army-q a) (army-target-q a)) (= (army-r a) (army-target-r a))))
+        ;; Pick a nearby unexcavated monolith or enemy city if at war, else patrol
+        (let* ((monolith (find-if (lambda (hx) (and (eq (w:hex-deposit hx) :monolith)
+                                                    (eq (w:hex-ruin-state hx) :unexcavated)))
+                                  (w:hex-ring-within (camp-map camp) (army-q a) (army-r a) 7)))
+               (nbs (w:hex-neighbors (camp-map camp) (army-q a) (army-r a)))
+               (step (d:rng-pick rng nbs)))
+          (cond
+            (monolith (setf (army-target-q a) (w:hex-q monolith) (army-target-r a) (w:hex-r monolith)))
+            (step     (setf (army-target-q a) (car step) (army-target-r a) (cdr step)))))))))
+
+;;; ==================== WEGO TURN RESOLUTION ====================
+(defun excavate-monolith (camp a hx)
+  (let* ((h (find-house camp (army-house-id a)))
+         (rng (camp-rng camp))
+         (undisc (remove-if (lambda (td) (member (d:tech-id td) (house-discovered-archives h)))
+                            d:*archive-techs*))
+         (found-tech (and undisc (d:rng-pick rng undisc)))
+         (found-relic (d:rng-pick rng d:*relics*)))
+    (setf (w:hex-ruin-state hx) :excavated)
+    (when found-tech
+      (pushnew (d:tech-id found-tech) (house-discovered-archives h)))
+    (when found-relic
+      (pushnew (d:relic-id found-relic) (house-relics h))
+      (when (army-general-id a)
+        (let ((g (find-officer camp (army-general-id a))))
+          (when (and g (null (officer-relic g))) (setf (officer-relic g) (d:relic-id found-relic))))))
+    (when (house-player-p h)
+      (push (format nil "Monolith Excavated! Revealed Lost Archive: ~a · Recovered Relic: ~a!"
+                    (if found-tech (d:tech-name found-tech) "Ancient Lore")
+                    (if found-relic (d:relic-name found-relic) "Bronze Seal"))
+            (camp-dispatch camp)))))
+
+(defun make-clash-battle (camp att-a def-a def-c q r)
+  (let* ((hx (w:hex-at (camp-map camp) q r))
+         (ah (find-house camp (army-house-id att-a)))
+         (dh (find-house camp (if def-a (army-house-id def-a) (city-house-id def-c))))
+         (ag (and (army-general-id att-a) (find-officer camp (army-general-id att-a))))
+         (dg (and def-a (army-general-id def-a) (find-officer camp (army-general-id def-a))))
+         (arena (cond
+                  (def-c :siege)
+                  ((or (army-embarked-p att-a) (eq (w:hex-terrain hx) :sea)) :water)
+                  ((eq (w:hex-terrain hx) :river) :ford)
+                  (t :field)))
+         (def-sq (if def-a (army-squads def-a) '(:bronze-spear :bronze-spear :composite-bow))))
+    (b:make-battle*
+     :seed (d:next-u32 (camp-rng camp))
+     :arena arena :season (camp-season camp)
+     :att-name (army-name att-a) :def-name (if def-a (army-name def-a) (city-name def-c))
+     :att-color (d:culture-color (d:find-culture (house-culture-id ah)))
+     :def-color (d:culture-color (d:find-culture (house-culture-id dh)))
+     :att-formation (army-formation att-a) :def-formation (if def-a (army-formation def-a) :tortoise-shell)
+     :att-squads (or (army-squads att-a) '(:bronze-spear))
+     :def-squads def-sq
+     :att-cmd (if ag (officer-cmd ag) 60) :def-cmd (if dg (officer-cmd dg) 62)
+     :att-val (if ag (officer-val ag) 60) :def-val (if dg (officer-val dg) 60)
+     :att-gui (if ag (officer-gui ag) 58) :def-gui (if dg (officer-gui dg) 58)
+     :att-supply (army-supply att-a) :def-supply (if def-a (army-supply def-a) 100)
+     :att-ritual (army-ritual att-a) :def-ritual (and def-a (army-ritual def-a))
+     :wall-level (if def-c (city-wall-level def-c) 0))))
+
+(defun apply-battle-outcome (camp clash)
+  "Apply finished battle result to armies, cities, officer captives, and relics."
+  (let* ((bat (clash-battle clash))
+         (att (find-army camp (clash-att-army-id clash)))
+         (def (and (clash-def-army-id clash) (find-army camp (clash-def-army-id clash))))
+         (dc  (and (clash-city-id clash) (find-city camp (clash-city-id clash)))))
+    (unless (b:battle-done-p bat) (b:resolve-battle-instant bat))
+    (if (eq (b:battle-winner bat) :attacker)
+        (progn
+          (when att
+            (setf (army-squads att) (or (b:battle-surviving-squads bat :att) '(:bronze-spear))
+                  (army-q att) (clash-q clash) (army-r att) (clash-r clash)))
+          (when def
+            (when (and (b:battle-captured-p bat) (army-general-id def) att)
+              (let ((g (find-officer camp (army-general-id def))))
+                (when g
+                  (setf (officer-captive-by g) (army-house-id att) (officer-army-id g) nil)
+                  (push (format nil "Captured rival General ~a after routing ~a!" (officer-name g) (army-name def))
+                        (camp-dispatch camp)))))
+            (setf (camp-armies camp) (remove def (camp-armies camp))))
+          (when (and dc att)
+            (setf (city-house-id dc) (army-house-id att)
+                  (city-governor-id dc) nil
+                  (city-besieged-turns dc) 0)
+            (claim-commandery camp dc)
+            (push (format nil "~a captured the walled city of ~a!" (army-name att) (city-name dc)) (camp-dispatch camp))))
+        ;; Defender won
+        (progn
+          (when def (setf (army-squads def) (or (b:battle-surviving-squads bat :def) '(:bronze-spear))))
+          (when att
+            (setf (army-q att) (army-prev-q att) (army-r att) (army-prev-r att)
+                  (army-target-q att) nil (army-target-r att) nil
+                  (army-morale att) (max 25 (- (army-morale att) 30)))
+            (push (format nil "~a was repulsed at (~d,~d) and fell back." (army-name att) (clash-q clash) (clash-r clash))
+                  (camp-dispatch camp)))))
+    (setf (camp-pending-clashes camp) (remove clash (camp-pending-clashes camp)))
+    (refresh-supply-tethers camp)
+    bat))
+
+(defun complete-city-build (camp c item)
+  (let* ((bid (car item)) (coords (cdr item))
+         (h (find-house camp (city-house-id c)))
+         (wm (camp-map camp))
+         (hx (and coords (w:hex-at wm (car coords) (cdr coords)))))
+    (case bid
+      ((:terraced-farm :iron-mine :river-port :watchtower :frontier-fort)
+       (let ((target (or hx (pick-tile-for-build camp c bid))))
+         (when target
+           (setf (w:hex-improvement target) bid)
+           (when (eq bid :river-port) (setf (city-port-p c) t)))))
+      (:stone-road
+       (let ((target (or hx (pick-tile-for-build camp c bid))))
+         (when target (setf (w:hex-road-p target) t))))
+      (:granary (setf (city-granary-p c) t))
+      (:academy (setf (city-academy-p c) t))
+      (:citadel-walls (setf (city-wall-level c) (min 3 (1+ (city-wall-level c)))))
+      (:grand-wonder (setf (city-wonder-p c) t (city-wonder-turns c) 0))
+      (:settler-expedition
+       (push (make-army :id (fresh-id camp) :name "Settler Expedition" :house-id (house-id h) :kind :settler
+                        :q (city-q c) :r (city-r c) :prev-q (city-q c) :prev-r (city-r c)
+                        :squads '(:bronze-spear) :formation :tortoise-shell)
+             (camp-armies camp)))
+      ((:levy-infantry :levy-ranged :levy-cavalry :levy-siege :levy-ritualist)
+       (let* ((arm-kw (ecase bid
+                        (:levy-infantry :infantry) (:levy-ranged :ranged)
+                        (:levy-cavalry :cavalry) (:levy-siege :siege) (:levy-ritualist :ritualist)))
+              (udef (d:best-unit-for-arm arm-kw (house-techs h)))
+              (existing (find-if (lambda (a) (and (eql (army-house-id a) (house-id h))
+                                                  (eq (army-kind a) :banner)
+                                                  (< (length (army-squads a)) 6)
+                                                  (<= (w:hex-distance (city-q c) (city-r c) (army-q a) (army-r a)) 2)))
+                                 (camp-armies camp))))
+         (when udef
+           (if existing
+               (setf (army-squads existing) (append (army-squads existing) (list (d:unit-id udef))))
+               (let ((g (spawn-officer camp (house-id h) :role :general)))
+                 (push (make-army :id (fresh-id camp) :name (format nil "~a Banner" (city-name c))
+                                  :house-id (house-id h) :kind :banner
+                                  :q (city-q c) :r (city-r c) :prev-q (city-q c) :prev-r (city-r c)
+                                  :general-id (officer-id g) :squads (list (d:unit-id udef) :bronze-spear)
+                                  :formation (d:culture-formation (d:find-culture (house-culture-id h))))
+                       (camp-armies camp))))))))
+    (when (house-player-p h)
+      (push (format nil "~a completed ~a." (city-name c) (d:build-name (d:find-build bid)))
+            (camp-dispatch camp)))))
+
+(defun check-victories (camp)
+  (let* ((total-cities (max 1 (length (camp-cities camp))))
+         (ph (player-house camp))
+         (p-cities (length (house-cities camp (house-id ph))))
+         (vassal-cities (loop for h in (camp-houses camp)
+                              when (eq :vassal (cdr (assoc (house-id h) (house-treaties ph))))
+                                sum (length (house-cities camp (house-id h)))))
+         (thresh (if (house-has-tech-p ph :mandate-charter) 0.55f0 0.65f0)))
+    (cond
+      ((and (>= total-cities 4) (>= (/ (float (+ p-cities vassal-cities) 1f0) total-cities) thresh))
+       (setf (camp-victory camp) :hegemony
+             (camp-victory-reason camp) "Hegemony Victory: The realm bows beneath your Imperial Seal!"))
+      ((some (lambda (c) (and (eql (city-house-id c) (house-id ph)) (city-wonder-p c) (>= (city-wonder-turns c) 8)))
+             (camp-cities camp))
+       (setf (camp-victory camp) :mandate
+             (camp-victory-reason camp) "Mandate of Heaven: You held the Grand Imperial Wonder for 8 seasons!"))
+      ((house-has-tech-p ph :crown-of-silent-star)
+       (setf (camp-victory camp) :ascendancy
+             (camp-victory-reason camp) "Lost Archive Ascendancy: You united the Imperial Canon and the Crown of the Silent Star!"))
+      ((>= (camp-turn camp) 160)
+       (setf (camp-victory camp) :score
+             (camp-victory-reason camp) (format nil "Era Cap (Year 40): Dynastic Reign concluded with ~d Cities & ~d Techs."
+                                                p-cities (length (house-techs ph))))))))
+
+(defun end-turn-wego (camp)
+  "Execute one complete simultaneous WeGo seasonal turn."
+  ;; Resolve any leftover pending clashes before advancing
+  (dolist (cl (copy-list (camp-pending-clashes camp)))
+    (apply-battle-outcome camp cl))
+  (setf (camp-dispatch camp) nil)
+  (let ((wm (camp-map camp))
+        (season (camp-season camp))
+        (omen-def (d:find-omen (camp-omen camp))))
+    ;; 1. Run AI & delegated player Governors
+    (dolist (h (camp-houses camp))
+      (if (house-player-p h)
+          (dolist (c (house-cities camp (house-id h))) (run-governor-mandate camp c))
+          (run-rival-ai camp h)))
+
+    ;; 2. Simultaneous WeGo Army Movement & Collision Detection
+    (dolist (a (copy-list (camp-armies camp)))
+      (setf (army-prev-q a) (army-q a) (army-prev-r a) (army-r a))
+      (when (and (army-target-q a) (army-target-r a)
+                 (not (and (= (army-q a) (army-target-q a)) (= (army-r a) (army-target-r a)))))
+        (let* ((h (find-house camp (army-house-id a)))
+               (steps (if (eq season :spring) 1 2))
+               (eriv (house-can-embark-river-p camp h))
+               (esea (house-can-embark-sea-p camp h)))
+          (dotimes (i steps)
+            (let ((next (w:find-step-toward wm (army-q a) (army-r a) (army-target-q a) (army-target-r a)
+                                            season :can-embark-river eriv :can-embark-sea esea)))
+              (unless next (return))
+              (let* ((nq (car next)) (nr (cdr next))
+                     (other (army-at camp nq nr))
+                     (ecity (city-at camp nq nr)))
+                (cond
+                  ;; Hostile collision!
+                  ((or (and other (not (eql (army-house-id other) (house-id h))))
+                       (and ecity (not (eql (city-house-id ecity) (house-id h)))))
+                   (let* ((bat (make-clash-battle camp a other ecity nq nr))
+                          (cl (make-pending-clash :att-army-id (army-id a)
+                                                  :def-army-id (and other (army-id other))
+                                                  :city-id (and ecity (city-id ecity))
+                                                  :q nq :r nr :battle bat)))
+                     (if (or (house-player-p h)
+                             (and other (house-player-p (find-house camp (army-house-id other))))
+                             (and ecity (house-player-p (find-house camp (city-house-id ecity)))))
+                         (push cl (camp-pending-clashes camp))
+                         (apply-battle-outcome camp cl)))
+                   (return))
+                  ;; Clear move
+                  (t
+                   (setf (army-q a) nq (army-r a) nr)
+                   (let ((hx (w:hex-at wm nq nr)))
+                     (setf (army-embarked-p a) (member (w:hex-terrain hx) '(:river :sea)))
+                     (when (and (eq (w:hex-deposit hx) :monolith) (eq (w:hex-ruin-state hx) :unexcavated))
+                       (excavate-monolith camp a hx)))
+                   (reveal-around camp (house-id h) nq nr 3)
+                   (when (and (= nq (army-target-q a)) (= nr (army-target-r a)))
+                     (setf (army-target-q a) nil (army-target-r a) nil)
+                     (return))))))))))
+
+    ;; 3. Refresh Live Grain Supply Tethers & Winter/Unsupplied Attrition
+    (refresh-supply-tethers camp)
+    (dolist (a (camp-armies camp))
+      (if (zerop (army-supply a))
+          (let ((loss (if (eq season :winter) 15 9)))
+            (setf (army-morale a) (max 20 (- (army-morale a) loss)))
+            (when (house-player-p (find-house camp (army-house-id a)))
+              (push (format nil "SUPPLY CUT: ~a is starving (-~d Morale)!" (army-name a) loss) (camp-dispatch camp))))
+          (setf (army-morale a) (min 100 (+ (army-morale a) 6)))))
+
+    ;; 4. Economy, City Queues, Wonder Counter & Dual Tech Research
+    (dolist (h (camp-houses camp))
+      (let ((g 6) (s 6) (co 8) (lo 6))
+        (dolist (c (house-cities camp (house-id h)))
+          (when (city-wonder-p c) (incf (city-wonder-turns c)))
+          (let ((cprod (+ 10 (* 2 (city-pop c)))))
+            (dolist (hx (w:hex-ring-within wm (city-q c) (city-r c) 2))
+              (when (eql (w:hex-city-id hx) (city-id c))
+                (multiple-value-bind (hg hs hc hl) (w:hex-yields hx season)
+                  (incf g hg) (incf s hs) (incf co hc) (incf lo hl))))
+            (when (city-granary-p c) (incf g 6))
+            (when (city-academy-p c) (incf lo 5))
+            ;; Progress city build queue
+            (when (city-queue c)
+              (incf (city-prod-bank c) cprod)
+              (let* ((head (first (city-queue c)))
+                     (bdef (d:find-build (car head))))
+                (when (and bdef (>= (city-prod-bank c) (d:build-cost bdef)))
+                  (decf (city-prod-bank c) (d:build-cost bdef))
+                  (pop (city-queue c))
+                  (complete-city-build camp c head))))))
+        (incf (house-grain h) g) (incf (house-stone h) s)
+        (incf (house-coin h) co) (incf (house-lore h) lo)
+        ;; Advance Active Research (Canon or Lost Archive)
+        (when (house-active-tech h)
+          (let ((td (d:find-tech (house-active-tech h))))
+            (when td
+              (incf (house-tech-progress h) lo)
+              (when (>= (house-tech-progress h) (d:tech-cost td))
+                (decf (house-tech-progress h) (d:tech-cost td))
+                (pushnew (d:tech-id td) (house-techs h))
+                (when (house-player-p h)
+                  (push (format nil "Breakthrough! Completed ~a (~a)." (d:tech-name td) (d:tech-tree td))
+                        (camp-dispatch camp)))
+                ;; Auto-select next available Canon tech
+                (let ((next (find-if (lambda (nt)
+                                       (and (not (house-has-tech-p h (d:tech-id nt)))
+                                            (every (lambda (pr) (house-has-tech-p h pr)) (d:tech-prereqs nt))))
+                                     d:*canon-techs*)))
+                  (setf (house-active-tech h) (and next (d:tech-id next))))))))))
+
+    ;; 5. Mortal Officer Aging, Loyalty/Ambition Revolt Rumors & Protégés
+    (let ((new-year-p (eq season :winter)))
+      (dolist (o (copy-list (camp-officers camp)))
+        (when new-year-p (incf (officer-age o)))
+        ;; Omen & Relic loyalty/ambition drift
+        (when (and (> (officer-ambition o) 65) (minusp (d:omen-loyalty-mod omen-def)))
+          (setf (officer-loyalty o) (max 10 (+ (officer-loyalty o) (d:omen-loyalty-mod omen-def)))))
+        (when (officer-relic o)
+          (let ((rd (d:find-relic (officer-relic o))))
+            (when (and rd (plusp (d:relic-ambition-drift rd)))
+              (setf (officer-ambition o) (min 100 (+ (officer-ambition o) (d:relic-ambition-drift rd)))))))
+        ;; Governor revolt warning / secession
+        (when (and (officer-city-id o) (null (officer-captive-by o)))
+          (let ((c (find-city camp (officer-city-id o))))
+            (when (and c (> (officer-ambition o) 65) (< (officer-loyalty o) 55))
+              (if (< (officer-loyalty o) 28)
+                  ;; Actual revolt into a rival/rebel banner!
+                  (let ((rebel-h (find-if-not #'house-player-p (camp-houses camp))))
+                    (when (and rebel-h (not (eql (city-house-id c) (house-id rebel-h))))
+                      (setf (city-house-id c) (house-id rebel-h) (officer-house-id o) (house-id rebel-h)
+                            (officer-loyalty o) 72)
+                      (claim-commandery camp c)
+                      (push (format nil "REVOLT! Governor ~a defected with ~a to ~a!"
+                                    (officer-name o) (city-name c) (house-name rebel-h))
+                            (camp-dispatch camp))))
+                  (when (house-player-p (find-house camp (officer-house-id o)))
+                    (push (format nil "COURT RUMOR: Gov. ~a at ~a (Loyalty ~d, High Ambition) is restless! Bestow Stipend."
+                                  (officer-name o) (city-name c) (officer-loyalty o))
+                          (camp-dispatch camp)))))))
+        ;; Mortal retirement / protégé handoff
+        (when (>= (officer-age o) (officer-max-age o))
+          (let ((h (find-house camp (officer-house-id o))))
+            (when (and h (house-player-p h))
+              (let ((prot (spawn-officer camp (house-id h) :age 21 :role :general)))
+                (push (format nil "Veteran ~a passed on at age ~d, leaving protégé ~a to serve the throne."
+                              (officer-name o) (officer-age o) (officer-name prot))
+                      (camp-dispatch camp)))))
+          (setf (camp-officers camp) (remove o (camp-officers camp))))))
+
+    ;; 6. Advance Season, Year & Roll Next Celestial Omen
+    (incf (camp-turn camp))
+    (setf (camp-season camp) (d:next-season season))
+    (when (eq (camp-season camp) :spring) (incf (camp-year camp)))
+    (let* ((eligible (remove-if-not (lambda (om) (member (camp-season camp) (d:omen-seasons om))) d:*omens*))
+           (next-omen (if (d:rng-chance (camp-rng camp) 45) (d:rng-pick (camp-rng camp) eligible) (first d:*omens*))))
+      (setf (camp-omen camp) (d:omen-id next-omen))
+      (push (format nil "Year ~d ~a · Omen: ~a — ~a"
+                    (camp-year camp) (d:season-label (camp-season camp))
+                    (d:omen-name next-omen) (d:omen-dispatch next-omen))
+            (camp-dispatch camp)))
+    (when (eq (camp-season camp) :winter)
+      (push "WINTER FREEZE: Rivers have frozen solid—armies may cross ice hexes!" (camp-dispatch camp)))
+    (setf (camp-dispatch camp) (nreverse (camp-dispatch camp)))
+    (check-victories camp)
+    camp))
+
+;;; ==================== UI HELPERS (ACTIONABLE QUEUE & INSPECT X) ====================
+(defun actionable-items (camp)
+  "Ordered list of (q r kind id label) for LB/RB controller cycling."
+  (let ((pid (house-id (player-house camp))) (items nil))
+    (dolist (a (house-armies camp pid))
+      (when (or (eq (army-kind a) :settler) (null (army-target-q a)))
+        (push (list (army-q a) (army-r a) (army-kind a) (army-id a)
+                    (format nil "~a (~a)" (army-name a) (if (eq (army-kind a) :settler) "Found City" "Idle")))
+              items)))
+    (dolist (c (house-cities camp pid))
+      (when (or (null (city-queue c))
+                (and (city-governor-id c) (< (officer-loyalty (find-officer camp (city-governor-id c))) 55)))
+        (push (list (city-q c) (city-r c) :city (city-id c)
+                    (format nil "~a (~a)" (city-name c) (if (null (city-queue c)) "Empty Queue" "Gov Rumor!")))
+              items)))
+    (nreverse items)))
+
+(defun inspect-sexpr-for-hex (camp q r)
+  "Return (values title sexpr-string) for Press X Inspect on hex (Q,R)."
+  (let ((a (army-at camp q r))
+        (c (city-at camp q r))
+        (hx (w:hex-at (camp-map camp) q r)))
+    (cond
+      (a (let ((fdef (d:find-formation (army-formation a))))
+           (values (format nil "Formation Doctrine · ~a (~a)" (army-name a) (d:formation-name fdef))
+                   (d:formation-sexpr fdef))))
+      (c (let ((mdef (d:find-mandate (city-mandate c))))
+           (values (format nil "Governor Mandate · ~a (~a)" (city-name c) (d:mandate-name mdef))
+                   (d:mandate-sexpr mdef))))
+      ((and hx (eq (w:hex-deposit hx) :monolith))
+       (let ((rdef (first d:*relics*)))
+         (values (format nil "Ancient Monolith · ~a" (d:relic-name rdef))
+                 (d:relic-sexpr rdef))))
+      (t (let ((odef (d:find-omen (camp-omen camp))))
+           (values (format nil "Celestial Omen · ~a" (d:omen-name odef))
+                   (d:omen-sexpr odef)))))))
+
+;;; ==================== S-EXPRESSION SAVE & LOAD ====================
+(defun save-campaign (camp path)
+  "Persist campaign as a clean readable S-expression file."
+  (ensure-directories-exist path)
+  (with-open-file (out path :direction :output :if-exists :supersede :external-format :utf-8)
+    (with-standard-io-syntax
+      (let ((*print-pretty* t))
+        (prin1
+         (list :defreign-save 1
+               :seed (camp-seed camp) :rng-state (d:rng-state (camp-rng camp))
+               :year (camp-year camp) :season (camp-season camp) :turn (camp-turn camp)
+               :omen (camp-omen camp) :next-id (camp-next-id camp)
+               :houses (mapcar (lambda (h)
+                                 (list :id (house-id h) :name (house-name h) :culture (house-culture-id h)
+                                       :player (house-player-p h) :grain (house-grain h) :stone (house-stone h)
+                                       :coin (house-coin h) :lore (house-lore h) :techs (house-techs h)
+                                       :active (house-active-tech h) :progress (house-tech-progress h)
+                                       :archives (house-discovered-archives h) :treaties (house-treaties h)
+                                       :relics (house-relics h)))
+                               (camp-houses camp))
+               :cities (mapcar (lambda (c)
+                                 (list :id (city-id c) :name (city-name c) :house (city-house-id c)
+                                       :q (city-q c) :r (city-r c) :pop (city-pop c) :wall (city-wall-level c)
+                                       :granary (city-granary-p c) :academy (city-academy-p c) :port (city-port-p c)
+                                       :wonder (city-wonder-p c) :wturns (city-wonder-turns c)
+                                       :gov (city-governor-id c) :mandate (city-mandate c) :queue (city-queue c)
+                                       :bank (city-prod-bank c)))
+                               (camp-cities camp))
+               :armies (mapcar (lambda (a)
+                                 (list :id (army-id a) :name (army-name a) :house (army-house-id a)
+                                       :kind (army-kind a) :q (army-q a) :r (army-r a)
+                                       :tq (army-target-q a) :tr (army-target-r a)
+                                       :gen (army-general-id a) :lt1 (army-lt1-id a) :lt2 (army-lt2-id a)
+                                       :squads (army-squads a) :form (army-formation a) :rit (army-ritual a)
+                                       :morale (army-morale a) :embarked (army-embarked-p a)))
+                               (camp-armies camp))
+               :officers (mapcar (lambda (o)
+                                   (list :id (officer-id o) :name (officer-name o) :house (officer-house-id o)
+                                         :age (officer-age o) :max-age (officer-max-age o)
+                                         :cmd (officer-cmd o) :val (officer-val o) :gui (officer-gui o) :stw (officer-stw o)
+                                         :loyalty (officer-loyalty o) :amb (officer-ambition o) :traits (officer-traits o)
+                                         :relic (officer-relic o) :city (officer-city-id o) :army (officer-army-id o)
+                                         :captive (officer-captive-by o) :bust (officer-bust-seed o)))
+                                 (camp-officers camp)))
+         out))))
+  path)
+
+(defun load-campaign (path)
+  "Reload a DEFREIGN S-expression save file."
+  (let* ((form (with-open-file (in path :direction :input :external-format :utf-8)
+                 (with-standard-io-syntax (read in))))
+         (pl (cddr form))
+         (seed (getf pl :seed))
+         (wm (w:make-world-map* seed))
+         (rng (d:make-rng* seed)))
+    (setf (d:rng-state rng) (getf pl :rng-state))
+    (let ((camp (make-campaign
+                 :seed seed :rng rng :map wm
+                 :year (getf pl :year) :season (getf pl :season) :turn (getf pl :turn)
+                 :omen (getf pl :omen) :next-id (getf pl :next-id)
+                 :houses (mapcar (lambda (h)
+                                   (make-house :id (getf h :id) :name (getf h :name) :culture-id (getf h :culture)
+                                               :player-p (getf h :player) :grain (getf h :grain) :stone (getf h :stone)
+                                               :coin (getf h :coin) :lore (getf h :lore) :techs (getf h :techs)
+                                               :active-tech (getf h :active) :tech-progress (getf h :progress)
+                                               :discovered-archives (getf h :archives) :treaties (getf h :treaties)
+                                               :relics (getf h :relics)))
+                                 (getf pl :houses))
+                 :cities (mapcar (lambda (c)
+                                   (make-city :id (getf c :id) :name (getf c :name) :house-id (getf c :house)
+                                              :q (getf c :q) :r (getf c :r) :pop (getf c :pop) :wall-level (getf c :wall)
+                                              :granary-p (getf c :granary) :academy-p (getf c :academy) :port-p (getf c :port)
+                                              :wonder-p (getf c :wonder) :wonder-turns (getf c :wturns)
+                                              :governor-id (getf c :gov) :mandate (getf c :mandate)
+                                              :queue (getf c :queue) :prod-bank (getf c :bank)))
+                                 (getf pl :cities))
+                 :armies (mapcar (lambda (a)
+                                   (make-army :id (getf a :id) :name (getf a :name) :house-id (getf a :house)
+                                              :kind (getf a :kind) :q (getf a :q) :r (getf a :r)
+                                              :prev-q (getf a :q) :prev-r (getf a :r)
+                                              :target-q (getf a :tq) :target-r (getf a :tr)
+                                              :general-id (getf a :gen) :lt1-id (getf a :lt1) :lt2-id (getf a :lt2)
+                                              :squads (getf a :squads) :formation (getf a :form) :ritual (getf a :rit)
+                                              :morale (getf a :morale) :embarked-p (getf a :embarked)))
+                                 (getf pl :armies))
+                 :officers (mapcar (lambda (o)
+                                     (make-officer :id (getf o :id) :name (getf o :name) :house-id (getf o :house)
+                                                   :age (getf o :age) :max-age (getf o :max-age)
+                                                   :cmd (getf o :cmd) :val (getf o :val) :gui (getf o :gui) :stw (getf o :stw)
+                                                   :loyalty (getf o :loyalty) :ambition (getf o :amb) :traits (getf o :traits)
+                                                   :relic (getf o :relic) :city-id (getf o :city) :army-id (getf o :army)
+                                                   :captive-by (getf o :captive) :bust-seed (getf o :bust)))
+                                   (getf pl :officers)))))
+      (dolist (c (camp-cities camp)) (claim-commandery camp c))
+      (refresh-supply-tethers camp)
+      camp)))

@@ -1,0 +1,115 @@
+;;;; Headless rules, determinism, save/load, and true-PS1 3D render test suite for DEFREIGN.
+(require :asdf)
+(asdf:load-asd (truename "defreign.asd"))
+(asdf:load-system "defreign")
+
+(defpackage :defreign.tests
+  (:use :cl)
+  (:local-nicknames (:d :defreign.data) (:w :defreign.world) (:b :defreign.battle)
+                    (:s :defreign.sim) (:r :defreign.raster) (:sc :defreign.scene)))
+(in-package :defreign.tests)
+
+(defvar *passed* 0)
+(defmacro check (label form)
+  `(progn
+     (assert ,form () "FAILED: ~a" ,label)
+     (incf *passed*)
+     (format t "  [ok] ~a~%" ,label)))
+
+(format t "~&=== DEFREIGN Headless Rules & True-PS1 3D Test Suite ===~%")
+
+;; 1. S-expression data catalog integrity
+(check "56 Imperial Canon techs (4 eras x 4 lanes)" (= (length d:*canon-techs*) 56))
+(check "4 Canon lanes each have 14 techs"
+       (every (lambda (l) (= (length (d:canon-techs-by-lane l)) 14)) '(:martial :civic :statecraft :omen)))
+(check "9 Procedural Lost Archive techs present" (= (length d:*archive-techs*) 9))
+(check "6 Iconic Formations with S-expr definitions"
+       (and (= (length d:*formations*) 6) (every (lambda (f) (plusp (length (d:formation-sexpr f)))) d:*formations*)))
+(check "4 Procedural Cultures present" (= (length d:*cultures*) 4))
+(check "4 Governor Mandates with S-expr definitions" (= (length d:*mandates*) 4))
+
+;; 2. 48x32 Procedural Hex World + Lone Settler Turn 1 Start
+(let* ((camp (s:make-campaign* :seed 20261224))
+       (wm (s:camp-map camp))
+       (ph (s:player-house camp)))
+  (check "World map is 48x32" (and (= (w:wmap-w wm) 48) (= (w:wmap-h wm) 32)))
+  (check "Player starts with Classic Lone Settler (0 cities on Turn 1)"
+         (and (null (s:house-cities camp (s:house-id ph)))
+              (some (lambda (a) (eq (s:army-kind a) :settler)) (s:house-armies camp (s:house-id ph)))))
+  (check "5 Procedural Cultural Rival Houses spawned" (= (length (s:camp-houses camp)) 6))
+  (check "Ancient Monoliths placed on continent"
+         (plusp (loop for hx across (w:wmap-hexes wm) count (eq (w:hex-deposit hx) :monolith))))
+
+  ;; 3. Found Capital City & Governor Mandate + Revolt Rumor
+  (let* ((settler (find :settler (s:house-armies camp (s:house-id ph)) :key #'s:army-kind))
+         (cap (s:found-city camp (s:army-id settler))))
+    (check "Lone Settler founds Capital (Jade Ford)" (and cap (string= (s:city-name cap) "Jade Ford")))
+    (check "Capital spawns ambitious Governor Shen Liang"
+           (and (s:city-governor-id cap)
+                (string= (s:officer-name (s:find-officer camp (s:city-governor-id cap))) "Shen Liang")))
+    (s:queue-city-build camp (s:city-id cap) :terraced-farm)
+    (check "Direct Commandery tile build queued" (= (length (s:city-queue cap)) 1))
+
+    ;; 4. Live Grain Supply Tether & Winter Frozen River passability
+    (let ((banner (find :banner (s:house-armies camp (s:house-id ph)) :key #'s:army-kind)))
+      (check "Starter Banner Army has live Grain Supply Tether" (= (s:army-supply banner) 100))
+      (let ((river-hx (loop for hx across (w:wmap-hexes wm) when (eq (w:hex-terrain hx) :river) return hx)))
+        (when river-hx
+          (check "Unbridged river impassable in Summer without barges"
+                 (not (w:hex-passable-p river-hx :summer :can-embark-river nil)))
+          (check "River freezes crossable in Winter"
+                 (w:hex-passable-p river-hx :winter :can-embark-river nil))
+          (check "Port Embarkation allows crossing rivers in Summer"
+                 (w:hex-passable-p river-hx :summer :can-embark-river t)))))
+
+    ;; 5. Run 4 WeGo Seasons (full year cycle Spring->Summer->Autumn->Winter->Year 2 Spring)
+    (dotimes (i 4) (s:end-turn-wego camp))
+    (check "4 WeGo seasons advance campaign to Year 2 Spring"
+           (and (= (s:camp-year camp) 2) (eq (s:camp-season camp) :spring)))
+    (check "Dual Tech research progresses on Lore income"
+           (or (plusp (s:house-tech-progress ph)) (> (length (s:house-techs ph)) 3)))
+
+    ;; 6. S-expression Save & Reload Roundtrip
+    (let ((save-path "build/test-save.lisp"))
+      (s:save-campaign camp save-path)
+      (let ((reloaded (s:load-campaign save-path)))
+        (check "S-expr save/load preserves Year, Season, Cities & Officers"
+               (and (= (s:camp-year reloaded) (s:camp-year camp))
+                    (eq (s:camp-season reloaded) (s:camp-season camp))
+                    (= (length (s:camp-cities reloaded)) (length (s:camp-cities camp)))
+                    (= (length (s:camp-officers reloaded)) (length (s:camp-officers camp))))))))
+
+  ;; 7. Bit-Identical Watch vs Instant Skip Prep-Only Auto-Battler
+  (let ((b-watch (b:make-battle* :seed 777 :arena :ford :att-formation :crane-wing :def-formation :iron-wedge :att-ritual :wind-fire))
+        (b-skip  (b:make-battle* :seed 777 :arena :ford :att-formation :crane-wing :def-formation :iron-wedge :att-ritual :wind-fire)))
+    (loop until (b:battle-done-p b-watch) do (b:step-battle b-watch))
+    (b:resolve-battle-instant b-skip)
+    (check "Auto-Battler Watch and Instant Skip are bit-identical"
+           (and (eq (b:battle-winner b-watch) (b:battle-winner b-skip))
+                (= (b:battle-tick b-watch) (b:battle-tick b-skip))
+                (= (b:battle-att-morale b-watch) (b:battle-att-morale b-skip))
+                (= (b:battle-def-morale b-watch) (b:battle-def-morale b-skip))
+                (eq (b:battle-captured-p b-watch) (b:battle-captured-p b-skip)))))
+
+  ;; Siege Arena Gatehouse test
+  (let ((b-siege (b:make-battle* :seed 888 :arena :siege :wall-level 2 :att-squads '(:bronze-spear :timber-ram :timber-ram :composite-bow :war-drummer))))
+    (b:resolve-battle-instant b-siege)
+    (check "Siege Arena damages gatehouse and resolves cleanly"
+           (and (b:battle-done-p b-siege) (< (b:battle-gate-hp b-siege) (b:battle-gate-max-hp b-siege)))))
+
+  ;; 8. True-PS1 3D Software Renderer Smoke Tests (Overland + Battle + 3D Officer Bust!)
+  (let ((surf (r:make-surface* 480 270 :snap-p t))
+        (bsurf (r:make-surface* 112 124 :snap-p t))
+        (bat (b:make-battle* :seed 999 :arena :ford))
+        (off (first (s:camp-officers camp))))
+    (sc:render-overland-3d surf camp 20 14 :lens :supply)
+    (check "480x270 PS1 3D Overland renders rich 15-bit terrain & sprites"
+           (> (length (remove-duplicates (subseq (r:surface-pixels surf) 40000 80000))) 16))
+    (sc:render-battle-3d surf bat 0.5f0)
+    (check "480x270 PS1 3D Auto-Battler Arena renders cleanly"
+           (> (length (remove-duplicates (subseq (r:surface-pixels surf) 40000 80000))) 16))
+    (sc:render-officer-bust-3d bsurf off :yaw 0.3f0)
+    (check "112x124 Procedural PS1 3D Officer Bust renders cleanly"
+           (> (length (remove-duplicates (r:surface-pixels bsurf))) 10))))
+
+(format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

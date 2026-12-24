@@ -1,0 +1,130 @@
+#!/usr/bin/env -S sbcl --script
+;;;; Open DEFREIGN as a window of the Generix desktop that is already running.
+;;;; Run it again after changing the code: the desktop picks up the new version.
+(require :sb-bsd-sockets)
+(require :sb-posix)
+(require :asdf)
+
+(defvar *root* (directory-namestring (truename *load-truename*)))
+(defvar *files* '("src/data" "src/world" "src/battle" "src/sim"
+                  "src/raster" "src/scene"
+                  "client/pad" "client/window"))
+
+(defun fail (control &rest args)
+  (format *error-output* "~&~?~%" control args)
+  (sb-ext:exit :code 1 :abort t))
+(defun getenv (name) (let ((v (sb-ext:posix-getenv name))) (and v (string/= v "") v)))
+(defun source-text (form)
+  (with-standard-io-syntax
+    (let ((*print-readably* nil)) (prin1-to-string form))))
+
+(defvar *socket*
+  (or (getenv "GENERIX_MCP_SOCKET")
+      (format nil "~a/generix/generix-mcp.sock"
+              (or (getenv "XDG_RUNTIME_DIR") (format nil "/run/user/~d" (sb-posix:getuid))))))
+
+(defun json-string (text)
+  (with-output-to-string (out)
+    (write-char #\" out)
+    (loop for c across text
+          do (case c
+               ((#\" #\\) (write-char #\\ out) (write-char c out))
+               (#\Newline (write-string "\\n" out))
+               (t (write-char c out))))
+    (write-char #\" out)))
+
+(defun ask (tool arguments)
+  (let ((socket (make-instance 'sb-bsd-sockets:local-socket :type :stream)))
+    (unwind-protect
+         (progn
+           (handler-case (sb-bsd-sockets:socket-connect socket *socket*)
+             (error () (fail "No Generix desktop is listening at ~a." *socket*)))
+           (let ((stream (sb-bsd-sockets:socket-make-stream socket :input t :output t :external-format :utf-8 :timeout 70)))
+             (format stream "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":~a,\"arguments\":~a}}~%"
+                     (json-string tool) arguments)
+             (finish-output stream)
+             (read-line stream)))
+      (sb-bsd-sockets:socket-close socket))))
+
+(defun in-desktop (form)
+  "Evaluate FORM on the desktop. It must return :DEFREIGN-OK."
+  (let ((reply (ask "wb_eval_lisp" (format nil "{\"target\":\"live\",\"timeout_ms\":60000,\"package\":\"CL-USER\",\"code\":~a}"
+                                           (json-string (source-text form))))))
+    (unless (search ":DEFREIGN-OK" reply) (fail "The desktop could not do that:~%~a" reply))))
+
+(defun desktop-program ()
+  (let* ((reply (ask "sys_status" "{}")) (at (search "server_pid" reply))
+         (from (and at (position-if #'digit-char-p reply :start at))))
+    (unless from (fail "The desktop did not say which process it is:~%~a" reply))
+    (sb-posix:readlink (format nil "/proc/~d/exe" (parse-integer reply :start from :junk-allowed t)))))
+
+(defun compiling (out)
+  `(progn
+     (dolist (file ',*files*)
+       (let ((log (make-string-output-stream))
+             (fasl (format nil "~a~a.fasl" ,out (substitute #\- #\/ file))))
+         (ensure-directories-exist fasl)
+         (let ((*standard-output* log) (*error-output* log))
+           (multiple-value-bind (made warned failed)
+               (compile-file (format nil "~a~a.lisp" ,*root* file) :output-file fasl)
+             (declare (ignore warned))
+             (when (or failed (null made))
+               (let ((txt (get-output-stream-string log)))
+                 (with-open-file (ef (format nil "~abuild/compile.log" ,*root*) :direction :output :if-exists :supersede)
+                   (write-string txt ef))
+                 (error "~a.lisp did not compile. See build/compile.log" file)))
+             (load fasl)))))
+     :defreign-ok))
+
+(defun compile-beside (program form)
+  (let* ((text (source-text (list :eval 1 (source-text form) "CL-USER" nil)))
+         (worker (sb-ext:run-program program '("--worker") :wait nil :input :stream :output :stream
+                                                           :error nil :external-format :utf-8))
+         (in (sb-ext:process-input worker)) (out (sb-ext:process-output worker)))
+    (format in "~6,'0X~a" (length text) text)
+    (close in)
+    (let ((reply (with-output-to-string (s) (loop for line = (read-line out nil) while line do (write-line line s)))))
+      (sb-ext:process-wait worker)
+      (unless (search ":DEFREIGN-OK" reply) (fail "~a" reply)))))
+
+(let* ((program (desktop-program))
+       (changed (reduce #'max *files* :key (lambda (f) (file-write-date (format nil "~a~a.lisp" *root* f)))))
+       (version (format nil "~36r-~36r" (sxhash (format nil "~a ~a" program (file-write-date program))) changed))
+       (out (format nil "~abuild/live/~a/" *root* version))
+       (done (format nil "~adone" out)))
+  (unless (probe-file done)
+    (format t "Compiling DEFREIGN...~%")
+    (finish-output)
+    (if (search "generix-desktop" program)
+        (compile-beside program (compiling out))
+        (in-desktop (compiling out)))
+    (with-open-file (s done :direction :output :if-exists :supersede) (write-line version s)))
+  (in-desktop
+   `(let ((loaded (get :defreign :live-version)))
+      (unless (equal loaded ,out)
+        (when (find-package "DEFREIGN.GENERIX")
+          (let ((find (find-symbol "REIGN-WINDOW" "DEFREIGN.GENERIX")))
+            (loop for window = (and find (fboundp find) (funcall find (symbol-value (find-symbol "*ACTIVE-SESSION*" "GENERIX.SESSION"))))
+                  while window
+                  do (funcall (find-symbol "CLOSE-WINDOW-WITHOUT-PARKING" "GENERIX.SESSION")
+                              (funcall (find-symbol "WINDOW-ENTRY" "GENERIX.WINDOWS") window)))))
+        (funcall (find-symbol "UNREGISTER-SESSION-POLLER" "GENERIX.SESSION") :defreign)
+        (funcall (find-symbol "UNREGISTER-SESSION-HIGH-RATE-HOOK" "GENERIX.SESSION") :defreign)
+        (dolist (name '("DEFREIGN.GENERIX" "DEFREIGN.PAD" "DEFREIGN.SCENE" "DEFREIGN.RASTER"
+                        "DEFREIGN.SIM" "DEFREIGN.BATTLE" "DEFREIGN.WORLD" "DEFREIGN.DATA"))
+          (let ((package (find-package name)))
+            (when package
+              (dolist (table '("*COMMANDS*" "*APPLICATIONS*"))
+                (let ((table (symbol-value (find-symbol table "GENERIX.PROTOCOL"))))
+                  (loop for key in (loop for key being the hash-keys of table collect key)
+                        when (eq package (symbol-package key)) do (remhash key table))))
+              (handler-bind ((error (lambda (e) (let ((r (find-restart 'continue e))) (when r (invoke-restart r))))))
+                (delete-package package)))))
+        (setf (get :defreign :live-version) nil)
+        (asdf:load-asd ,(format nil "~adefreign.asd" *root*))
+        (dolist (file ',*files*) (load (format nil "~a~a.fasl" ,out (substitute #\- #\/ file))))
+        (setf (get :defreign :live-version) ,out))
+      (unless (funcall (find-symbol "INVOKE-COMMAND" "GENERIX.PROTOCOL") (find-symbol "OPEN-DEFREIGN" "DEFREIGN.GENERIX") nil)
+        (error "The desktop did not open a DEFREIGN window."))
+      :defreign-ok))
+  (format t "DEFREIGN is open on your desktop.~%"))
