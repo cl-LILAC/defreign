@@ -1,8 +1,9 @@
-;;;; Direction A (Ink, Jade & Lacquer) true-PS1 3D scene builders for DEFREIGN:
-;;;;  1. Overland 48x32 hex diorama (extruded hexes, frozen winter rivers, barges,
-;;;;     walled cities, monoliths, banner armies, WeGo march arrows, RT lenses)
-;;;;  2. Full 3D prep-only Auto-Battler arena (Ford / Siege / Water / Field)
-;;;;  3. Procedural low-poly PS1 3D Officer Bust portrait renderer (aging hair/armor!)
+;;;; Direction A (Ink, Jade & Lacquer) early-PS2 3D scene builders for DEFREIGN (M2):
+;;;;  1. Rich 48x32 overland hex diorama: craggy ink-wash mountain peaks, layered pine
+;;;;     groves, arched stone bridges, terraced paddies, multi-tier walled commandery
+;;;;     cities, distinct 5-arm army miniatures & barges, seasonal weather particles
+;;;;  2. Full 3D auto-battler arenas (Stone Ford, Walled City Storm, River-Sea Barge, Field)
+;;;;  3. Sculpted multi-part low-poly early-PS2 3D Officer Bust portrait renderer
 (defpackage :defreign.scene
   (:use :cl)
   (:local-nicknames (:d :defreign.data) (:w :defreign.world) (:b :defreign.battle)
@@ -14,25 +15,25 @@
    :render-officer-bust-3d))
 (in-package :defreign.scene)
 
-;;; ==================== 64x64 PROCEDURAL MINERAL & LACQUER TEXTURES ====================
+;;; ==================== 64x64 PROCEDURAL MINERAL, ROCK, ROOF & LACQUER TEXTURES ====================
 (defun tex-hash (x y) (logand 255 (* (logxor (* x 73) (* y 151) (* (+ x y) 37)) 17)))
 
 (defparameter *tex-plain*
-  (r:make-texture (lambda (x y) (+ 114 (ash (tex-hash (ash x -2) (ash y -2)) -3) (if (= (mod (+ x y) 16) 0) -10 0))) :id 0))
+  (r:make-texture (lambda (x y) (+ 116 (ash (tex-hash (ash x -2) (ash y -2)) -3) (if (= (mod (+ x y) 16) 0) -8 0))) :id 0))
 (defparameter *tex-wheat*
-  (r:make-texture (lambda (x y) (+ 106 (if (zerop (logand y 4)) 28 -14) (ash (tex-hash (ash x -1) (ash y -2)) -4))) :id 1))
+  (r:make-texture (lambda (x y) (+ 108 (if (zerop (logand y 4)) 28 -14) (ash (tex-hash (ash x -1) (ash y -2)) -4))) :id 1))
 (defparameter *tex-stone*
   (r:make-texture (lambda (x y)
                     (let* ((row (ash y -3))
                            (seam-y (zerop (logand y 7)))
                            (seam-x (zerop (logand (+ x (* (logand row 1) 8)) 15))))
-                      (if (or seam-y seam-x) 74 (+ 118 (ash (tex-hash (ash x -3) row) -4))))) :id 2))
+                      (if (or seam-y seam-x) 78 (+ 120 (ash (tex-hash (ash x -3) row) -4))))) :id 2))
 (defparameter *tex-water*
-  (r:make-texture (lambda (x y) (+ 112 (round (* 16 (sin (+ (* x 0.25) (* y 0.12))))) (if (= (logand (+ x (* y 2)) 15) 0) 20 0))) :id 3))
+  (r:make-texture (lambda (x y) (+ 114 (round (* 16 (sin (+ (* x 0.25) (* y 0.12))))) (if (= (logand (+ x (* y 2)) 15) 0) 20 0))) :id 3))
 (defparameter *tex-ice*
-  (r:make-texture (lambda (x y) (if (or (= (mod (+ x y) 19) 0) (= (mod (- x (* 2 y)) 23) 0)) 178 134)) :id 4))
+  (r:make-texture (lambda (x y) (if (or (= (mod (+ x y) 19) 0) (= (mod (- x (* 2 y)) 23) 0)) 180 136)) :id 4))
 (defparameter *tex-wood*
-  (r:make-texture (lambda (x y) (+ 108 (if (zerop (logand y 3)) -18 10) (ash (tex-hash (ash x -3) (ash y -1)) -5))) :id 5))
+  (r:make-texture (lambda (x y) (+ 110 (if (zerop (logand y 3)) -18 10) (ash (tex-hash (ash x -3) (ash y -1)) -5))) :id 5))
 (defparameter *tex-cloth*
   (r:make-texture (lambda (x y) (+ 124 (if (or (< x 4) (> x 59) (< y 4) (> y 59)) 22 0) (if (zerop (logand (+ x y) 7)) -8 4))) :id 6))
 (defparameter *tex-mist*
@@ -40,7 +41,15 @@
                     (let* ((dx (- x 31.5)) (dy (- y 31.5)) (dist (sqrt (+ (* dx dx) (* dy dy)))))
                       (if (> dist 28) 0 (round (* 150 (- 1.0 (/ dist 29.0))))))) :id 7))
 (defparameter *tex-skin*
-  (r:make-texture (lambda (x y) (+ 122 (ash (tex-hash (ash x -2) (ash y -2)) -5))) :id 8))
+  (r:make-texture (lambda (x y) (+ 124 (ash (tex-hash (ash x -2) (ash y -2)) -5))) :id 8))
+(defparameter *tex-rock*
+  (r:make-texture (lambda (x y) (+ 102 (ash (tex-hash (ash (+ x y) -3) (ash y -2)) -3) (if (< y 14) 24 0))) :id 9))
+(defparameter *tex-roof*
+  (r:make-texture (lambda (x y) (if (< (mod y 8) 2) 86 (if (< (mod x 6) 2) 144 114))) :id 10))
+(defparameter *tex-foliage*
+  (r:make-texture (lambda (x y) (+ 106 (ash (tex-hash (ash x -2) (ash y -2)) -3))) :id 11))
+(defparameter *tex-grass*
+  (r:make-texture (lambda (x y) (+ 116 (ash (tex-hash (ash x -2) (ash y -2)) -3))) :id 12))
 
 ;;; ==================== HEX WORLD GEOMETRY ====================
 (defconstant +hex-rad+ 110f0)
@@ -53,7 +62,6 @@
     (values wx wy)))
 
 (defun world-xy-to-hex (wm wx wy)
-  "Map continuous 3D world (WX,WY) to the nearest in-bounds hex (Q,R)."
   (let* ((dx (* +hex-rad+ 1.73205f0))
          (dy (* +hex-rad+ 1.50f0))
          (r0 (max 0 (min (1- (w:wmap-h wm)) (round wy dy))))
@@ -67,71 +75,175 @@
     (values best-q best-r)))
 
 (defun hex-top-z (hx)
-  (* (float (w:hex-elev hx) 1f0) 44f0))
+  (* (float (w:hex-elev hx) 1f0) 46f0))
 
 (defun terrain-rgb (terrain season)
   (case terrain
-    (:sea    (if (eq season :winter) (values 118 164 176) (values 60 120 124)))
-    (:river  (if (eq season :winter) (values 176 218 226) (values 82 156 146)))
+    (:sea    (if (eq season :winter) (values 124 172 186) (values 56 126 132)))
+    (:river  (if (eq season :winter) (values 186 226 236) (values 78 164 152)))
     (:plain  (ecase season
-               (:spring (values 124 146 102)) (:summer (values 136 156 104))
-               (:autumn (values 186 156 98))  (:winter (values 166 178 172))))
+               (:spring (values 142 162 110)) (:summer (values 152 168 108))
+               (:autumn (values 198 166 102)) (:winter (values 176 188 184))))
     (:forest (ecase season
-               (:spring (values 72 114 88))   (:summer (values 64 108 80))
-               (:autumn (values 144 96 58))   (:winter (values 86 112 104))))
+               (:spring (values 68 118 88))   (:summer (values 58 110 78))
+               (:autumn (values 150 96 54))   (:winter (values 82 114 106))))
     (:hill   (ecase season
-               (:spring (values 112 126 96))  (:summer (values 120 132 96))
-               (:autumn (values 152 132 92))  (:winter (values 140 150 148))))
-    (:mountain (if (eq season :winter) (values 196 204 206) (values 122 124 114)))
-    (t (values 140 136 116))))
+               (:spring (values 128 134 94))  (:summer (values 138 138 92))
+               (:autumn (values 166 134 86))  (:winter (values 150 156 152))))
+    (:mountain (if (eq season :winter) (values 176 188 194) (values 116 122 114)))
+    (t (values 146 140 116))))
 
-;;; ==================== 1. OVERLAND 3D HEX DIORAMA ====================
-(defun draw-city-3d (surf wx wy z0 c camp)
+;;; ==================== EARLY-PS2 SCULPTED PROPS ====================
+(defun draw-tree-3d (surf x y z0 scale season)
+  (let* ((sr (case season (:autumn 174) (:winter 74) (t 56)))
+         (sg (case season (:autumn 102) (:winter 112) (t 108)))
+         (sb (case season (:autumn 48)  (:winter 102) (t 74))))
+    ;; Cedar trunk
+    (r:draw-box surf *tex-wood* x y z0 (* 6f0 scale) (* 6f0 scale) (* 18f0 scale) 96 72 52)
+    ;; Two stacked 4-sided pine canopy tiers
+    (r:draw-cone surf *tex-foliage* x y (+ z0 (* 14f0 scale)) (* 22f0 scale) (* 34f0 scale) sr sg sb)
+    (r:draw-cone surf *tex-foliage* x y (+ z0 (* 34f0 scale)) (* 16f0 scale) (* 30f0 scale)
+                 (min 255 (+ sr (if (eq season :winter) 72 16)))
+                 (min 255 (+ sg (if (eq season :winter) 66 16)))
+                 (min 255 (+ sb (if (eq season :winter) 66 10))))))
+
+(defun draw-mountain-3d (surf wx wy z0 season hq hr)
+  "Craggy ink-wash faceted mountain peak + shoulder ridges (no brick texture!)."
+  (let* ((mr (if (eq season :winter) 168 118))
+         (mg (if (eq season :winter) 178 122))
+         (mb (if (eq season :winter) 184 114))
+         (snow-p (member season '(:winter :autumn)))
+         (ox (if (evenp (+ hq hr)) 22f0 -22f0)))
+    ;; Main central peak
+    (r:draw-cone surf *tex-rock* wx wy z0 86f0 132f0 mr mg mb)
+    ;; Snow / mist cap on upper peak
+    (when snow-p
+      (r:draw-cone surf *tex-ice* wx wy (+ z0 86f0) 32f0 48f0 226 232 230))
+    ;; Flanking jagged shoulder crags
+    (r:draw-cone surf *tex-rock* (+ wx ox) (+ wy 24f0) z0 52f0 84f0 (- mr 14) (- mg 12) (- mb 10))
+    (r:draw-cone surf *tex-rock* (- wx (* 0.8f0 ox)) (- wy 26f0) z0 46f0 70f0 (- mr 20) (- mg 18) (- mb 14))))
+
+(defun draw-city-3d (surf wx wy z0 c camp anim-phase)
+  "Multi-tier walled antiquity commandery city with gatehouse, curved tile roofs & structures."
   (let* ((h (s:find-house camp (s:city-house-id c)))
          (col (d:culture-color (d:find-culture (s:house-culture-id h))))
          (cr (first col)) (cg (second col)) (cb (third col))
-         (wh (+ 26f0 (* 12f0 (float (s:city-wall-level c) 1f0)))))
-    ;; Outer stone rampart block
-    (r:draw-box surf *tex-stone* wx wy z0 94f0 86f0 wh 186 178 158)
-    ;; Inner timber keep & curved dark-tile roof
-    (r:draw-box surf *tex-wood* wx wy (+ z0 wh) 48f0 44f0 32f0 144 126 102)
-    (r:draw-cone surf *tex-stone* wx wy (+ z0 wh 32f0) 42f0 34f0 74 78 82)
-    ;; Corner watchtowers
-    (dolist (off '((-38f0 . -34f0) (38f0 . -34f0) (-38f0 . 34f0) (38f0 . 34f0)))
-      (r:draw-box surf *tex-stone* (+ wx (car off)) (+ wy (cdr off)) (+ z0 wh) 16f0 16f0 18f0 170 164 148))
-    ;; Grand Wonder pagoda spire if built!
+         (wh (+ 24f0 (* 11f0 (float (s:city-wall-level c) 1f0))))
+         (wave (* 4f0 (sin (+ (* anim-phase 5f0) (* 0.01f0 wx))))))
+    ;; Terraced stone plinth + curtain wall perimeter
+    (r:draw-box surf *tex-stone* wx wy z0 112f0 102f0 8f0 156 148 132)
+    (r:draw-box surf *tex-stone* wx (- wy 42f0) (+ z0 8f0) 104f0 12f0 wh 190 182 162)
+    (r:draw-box surf *tex-stone* wx (+ wy 42f0) (+ z0 8f0) 104f0 12f0 wh 190 182 162)
+    (r:draw-box surf *tex-stone* (- wx 46f0) wy (+ z0 8f0) 12f0 94f0 wh 184 176 156)
+    (r:draw-box surf *tex-stone* (+ wx 46f0) wy (+ z0 8f0) 12f0 94f0 wh 184 176 156)
+    ;; Southern Gatehouse with arched timber doors & curved dark-tile pagoda roof
+    (r:draw-box surf *tex-wood* wx (+ wy 46f0) (+ z0 8f0) 24f0 10f0 22f0 98 70 46)
+    (r:draw-box surf *tex-wood* wx (+ wy 42f0) (+ z0 8f0 wh) 34f0 18f0 16f0 154 134 106)
+    (r:draw-cone surf *tex-roof* wx (+ wy 42f0) (+ z0 24f0 wh) 28f0 18f0 64 70 76)
+    ;; 4 Corner Bastion Watchtowers with dark ceramic caps
+    (dolist (off '((-46f0 . -42f0) (46f0 . -42f0) (-46f0 . 42f0) (46f0 . 42f0)))
+      (r:draw-box surf *tex-stone* (+ wx (car off)) (+ wy (cdr off)) (+ z0 8f0) 20f0 20f0 (+ wh 14f0) 178 170 152)
+      (r:with-z-bias (surf -18f0)
+        (r:draw-cone surf *tex-roof* (+ wx (car off)) (+ wy (cdr off)) (+ z0 22f0 wh) 16f0 13f0 68 74 80)))
+    ;; Inner Commandery Citadel Keep (two-story timber + flared curved ceramic roof)
+    (r:draw-box surf *tex-wood* wx (- wy 6f0) (+ z0 8f0) 44f0 38f0 32f0 164 146 118)
+    (r:with-z-bias (surf -20f0)
+      (r:draw-cone surf *tex-roof* wx (- wy 6f0) (+ z0 40f0) 38f0 20f0 62 68 74))
+    (r:with-z-bias (surf -26f0)
+      (r:draw-box surf *tex-cloth* wx (- wy 6f0) (+ z0 50f0) 24f0 20f0 16f0 cr cg cb)
+      (r:draw-cone surf *tex-roof* wx (- wy 6f0) (+ z0 66f0) 24f0 16f0 56 62 68))
+    ;; Inner Granary & Academy buildings
+    (when (s:city-granary-p c)
+      (r:draw-box surf *tex-wood* (- wx 24f0) (+ wy 16f0) (+ z0 8f0) 22f0 18f0 18f0 186 156 102)
+      (r:with-z-bias (surf -18f0)
+        (r:draw-cone surf *tex-roof* (- wx 24f0) (+ wy 16f0) (+ z0 26f0) 18f0 12f0 94 74 56)))
+    (when (s:city-academy-p c)
+      (r:draw-box surf *tex-cloth* (+ wx 24f0) (+ wy 16f0) (+ z0 8f0) 22f0 18f0 20f0 84 134 122)
+      (r:with-z-bias (surf -18f0)
+        (r:draw-cone surf *tex-roof* (+ wx 24f0) (+ wy 16f0) (+ z0 28f0) 18f0 14f0 58 76 74)))
+    ;; Mandate Grand Wonder gilded pagoda spire!
     (when (s:city-wonder-p c)
-      (r:draw-cone surf *tex-cloth* wx wy (+ z0 wh 64f0) 24f0 48f0 226 184 86))
-    ;; Fluttering faction banner
-    (r:draw-box surf *tex-wood* (+ wx 34f0) (+ wy 12f0) (+ z0 wh) 4f0 4f0 58f0 120 96 70)
-    (r:draw-box surf *tex-cloth* (+ wx 48f0) (+ wy 12f0) (+ z0 wh 34f0) 26f0 4f0 22f0 cr cg cb)))
+      (r:with-z-bias (surf -32f0)
+        (r:draw-cone surf *tex-cloth* wx (- wy 6f0) (+ z0 82f0) 22f0 52f0 236 192 92)))
+    ;; Tall fluttering faction war-standard
+    (r:with-z-bias (surf -30f0)
+      (r:draw-box surf *tex-wood* (+ wx 34f0) (- wy 24f0) (+ z0 8f0 wh) 4f0 4f0 64f0 122 96 68)
+      (r:draw-box surf *tex-cloth* (+ wx 50f0) (- wy 24f0) (+ z0 42f0 wh wave) 30f0 4f0 22f0 cr cg cb))))
 
 (defun draw-army-3d (surf wx wy z0 a camp anim-phase)
+  "Sculpted low-poly Banner Army showing real squad types, fluttering standard & warm torches."
   (let* ((h (s:find-house camp (s:army-house-id a)))
          (col (d:culture-color (d:find-culture (s:house-culture-id h))))
          (cr (first col)) (cg (second col)) (cb (third col))
          (bob (* 3.5f0 (sin (+ (* anim-phase 6f0) (* 0.01f0 wx))))))
     (cond
-      ;; Embarked River Barge / War-Junk!
+      ;; Embarked River Barge / War-Junk with rigged square sail!
       ((s:army-embarked-p a)
-       (r:draw-box surf *tex-wood* wx wy (+ z0 4f0 bob) 66f0 30f0 14f0 128 96 66)
-       (r:draw-box surf *tex-wood* wx wy (+ z0 18f0 bob) 4f0 4f0 52f0 110 86 60)
-       (r:draw-box surf *tex-cloth* (+ wx 8f0) wy (+ z0 30f0 bob) 6f0 36f0 34f0 220 206 176)
-       (r:draw-box surf *tex-cloth* wx wy (+ z0 56f0 bob) 22f0 4f0 14f0 cr cg cb))
-      ;; Settler Expedition (covered wagon + escort)
+       (r:draw-box surf *tex-wood* wx wy (+ z0 4f0 bob) 74f0 32f0 14f0 128 94 62)
+       (r:draw-box surf *tex-wood* (- wx 34f0) wy (+ z0 10f0 bob) 16f0 22f0 12f0 112 82 54)
+       (r:draw-box surf *tex-wood* (+ wx 34f0) wy (+ z0 10f0 bob) 16f0 22f0 12f0 112 82 54)
+       (r:draw-box surf *tex-wood* wx wy (+ z0 18f0 bob) 4f0 4f0 58f0 104 78 52)
+       (r:draw-box surf *tex-cloth* (+ wx 8f0) wy (+ z0 30f0 bob) 6f0 44f0 38f0 228 216 188)
+       (r:draw-box surf *tex-cloth* wx wy (+ z0 62f0 bob) 26f0 4f0 14f0 cr cg cb))
+      ;; Settler Expedition (covered canvas wain + escort + lantern)
       ((eq (s:army-kind a) :settler)
-       (r:draw-box surf *tex-wood* wx wy (+ z0 2f0) 44f0 26f0 16f0 132 104 74)
-       (r:draw-box surf *tex-cloth* wx wy (+ z0 18f0) 38f0 24f0 20f0 228 214 184)
-       (r:draw-box surf *tex-cloth* (+ wx 26f0) wy (+ z0 24f0) 18f0 4f0 16f0 cr cg cb))
-      ;; Banner Army (3 chunky low-poly soldier miniatures + tall cloth standard)
+       (r:draw-box surf *tex-wood* wx wy (+ z0 2f0) 52f0 28f0 14f0 124 94 64)
+       (r:draw-box surf *tex-cloth* wx wy (+ z0 16f0) 46f0 26f0 24f0 232 220 194)
+       (r:draw-cone surf *tex-cloth* wx wy (+ z0 40f0) 22f0 10f0 218 204 176)
+       (r:draw-box surf *tex-cloth* (+ wx 32f0) (+ wy 10f0) z0 10f0 10f0 22f0 cr cg cb)
+       (r:draw-box surf *tex-skin*  (+ wx 32f0) (+ wy 10f0) (+ z0 22f0) 8f0 8f0 8f0 220 190 156))
+      ;; Banner Army (distinct squad silhouettes + raised spears + tall banner + flickering torch)
       (t
-       (dolist (off '((-20f0 . -10f0) (16f0 . -12f0) (-4f0 . 16f0)))
-         (r:draw-box surf *tex-cloth* (+ wx (car off)) (+ wy (cdr off)) z0 14f0 14f0 26f0 cr cg cb)
-         (r:draw-box surf *tex-skin*  (+ wx (car off)) (+ wy (cdr off)) (+ z0 26f0) 10f0 10f0 10f0 218 190 158))
-       ;; Tall command standard
-       (r:draw-box surf *tex-wood* wx wy z0 5f0 5f0 74f0 120 96 72)
-       (r:draw-box surf *tex-cloth* (+ wx 16f0) wy (+ z0 46f0 bob) 28f0 5f0 24f0 cr cg cb)))))
+       (let ((sq (s:army-squads a))
+             (offs '((-24f0 . -14f0) (22f0 . -14f0) (-18f0 . 18f0) (20f0 . 16f0))))
+         (loop for uid in sq for off in offs
+               for ud = (or (d:find-unit uid) (first d:*unit-defs*))
+               for sx = (+ wx (car off)) for sy = (+ wy (cdr off)) do
+           (case (d:unit-arm ud)
+             (:cavalry
+              (r:draw-box surf *tex-wood*  sx sy z0 24f0 10f0 14f0 132 98 68)
+              (r:draw-box surf *tex-cloth* sx sy (+ z0 14f0) 10f0 10f0 16f0 cr cg cb)
+              (r:draw-box surf *tex-skin*  sx sy (+ z0 30f0) 7f0 7f0 7f0 218 188 154))
+             (:siege
+              (r:draw-box surf *tex-wood* sx sy z0 26f0 16f0 20f0 130 96 64)
+              (r:draw-cone surf *tex-roof* sx sy (+ z0 20f0) 16f0 10f0 84 68 52))
+             (:ritualist
+              (r:draw-box surf *tex-cloth* sx sy z0 12f0 12f0 26f0 72 136 122)
+              (r:draw-cone surf *tex-cloth* sx sy (+ z0 26f0) 9f0 12f0 46 54 56))
+             (t
+              (r:draw-box surf *tex-cloth* sx sy z0 13f0 13f0 24f0 cr cg cb)
+              (r:draw-box surf *tex-skin*  sx sy (+ z0 24f0) 9f0 9f0 9f0 220 190 156)
+              ;; Shield + upright spear
+              (r:draw-box surf *tex-stone* (+ sx 7f0) sy (+ z0 6f0) 4f0 11f0 16f0 176 154 112)
+              (r:draw-box surf *tex-wood*  (- sx 7f0) sy (+ z0 4f0) 2f0 2f0 42f0 146 120 84)))))
+       ;; Tall command standard + warm flickering torch sprite
+       (r:draw-box surf *tex-wood* wx wy z0 5f0 5f0 82f0 118 92 66)
+       (r:draw-box surf *tex-cloth* (+ wx 18f0) wy (+ z0 52f0 bob) 32f0 5f0 24f0 cr cg cb)
+       (r:sprite surf *tex-mist* (- wx 16f0) (+ wy 22f0) (+ z0 24f0) 26f0 248 182 78 :mode :add :alpha 180)))))
 
+(defun draw-seasonal-weather (surf cx cy season anim-phase)
+  "Lightweight 3D atmospheric weather particles (spring rain, autumn leaves, winter snow)."
+  (case season
+    (:spring
+     (dotimes (i 16)
+       (let* ((px (+ cx (- (mod (* (+ i 3) 271) 1400) 700)))
+              (py (+ cy (- (mod (* (+ i 7) 193) 1200) 600)))
+              (pz (- 420f0 (mod (+ (* i 43) (* anim-phase 260f0)) 380f0))))
+         (r:streak surf *tex-ice* px py pz (+ px 14f0) py (- pz 36f0) 3f0 2f0 184 218 214 :mode :mix :alpha 110))))
+    (:autumn
+     (dotimes (i 16)
+       (let* ((px (+ cx (- (mod (+ (* i 239) (round (* anim-phase 95f0))) 1400) 700)))
+              (py (+ cy (- (mod (* (+ i 5) 181) 1200) 600)))
+              (pz (- 360f0 (mod (+ (* i 37) (* anim-phase 70f0)) 320f0))))
+         (r:sprite surf *tex-cloth* px py pz 14f0 218 134 58 :mode :mix :alpha 175))))
+    (:winter
+     (dotimes (i 22)
+       (let* ((px (+ cx (- (mod (+ (* i 211) (round (* anim-phase 55f0))) 1500) 750)))
+              (py (+ cy (- (mod (* (+ i 11) 173) 1200) 600)))
+              (pz (- 400f0 (mod (+ (* i 31) (* anim-phase 85f0)) 360f0))))
+         (r:sprite surf *tex-mist* px py pz 16f0 236 246 252 :mode :mix :alpha 185))))))
+
+;;; ==================== 1. OVERLAND 3D HEX DIORAMA ====================
 (defun render-overland-3d (surf camp cur-q cur-r &key cam-x cam-y (orbit 0.55f0) (tilt 0.72f0) (zoom 1.0f0) (lens :clean) (wego-t 0f0) (anim-phase 0f0))
   "Render early-PS2 3D hex diorama with decoupled continuous 3D camera (CAM-X, CAM-Y, ORBIT, TILT, ZOOM)."
   (let* ((wm (s:camp-map camp))
@@ -139,16 +251,14 @@
          (ph (s:player-house camp))
          (pbit (ash 1 (mod (s:house-id ph) 30)))
          (gpu-p (r:surface-gpu-mode-p surf)))
-    ;; Warm parchment-celadon valley distance fog (pushed back for crisp early-PS2 draw distance!)
     (multiple-value-bind (fr fg fb)
         (ecase season
-          (:spring (values 184 196 180))
-          (:summer (values 202 200 176))
-          (:autumn (values 210 198 168))
-          (:winter (values 194 212 216)))
+          (:spring (values 186 198 182))
+          (:summer (values 204 200 174))
+          (:autumn (values 212 196 164))
+          (:winter (values 194 212 218)))
       (r:clear-surface surf fr fg fb)
-      (r:set-fog surf fr fg fb (* (if gpu-p 2100f0 1350f0) zoom) (* (if gpu-p 2600f0 1850f0) zoom)))
-    ;; Continuous free-roaming 3D diorama camera (decoupled from hex grid!)
+      (r:set-fog surf fr fg fb (* (if gpu-p 2250f0 1350f0) zoom) (* (if gpu-p 2800f0 1850f0) zoom)))
     (multiple-value-bind (hx0 hy0) (hex-world-xy cur-q cur-r)
       (let* ((cx (float (or cam-x hx0) 1f0))
              (cy (float (or cam-y hy0) 1f0))
@@ -157,156 +267,227 @@
              (ex (+ cx (* dist (sin (float orbit 1f0)))))
              (ey (+ cy (* dist (cos (float orbit 1f0))))))
         (r:look-at surf ex ey ez cx cy 38f0 :width 1.15f0)
-        ;; Draw neighborhood centered on camera world focus (larger radius on GPU!)
         (multiple-value-bind (cq cr) (world-xy-to-hex wm cx cy)
           (let* ((rq (if gpu-p (min 12 (round (* 9.5f0 zoom))) 6))
                  (rr (if gpu-p (min 10 (round (* 8.0f0 zoom))) 5))
                  (q0 (max 0 (- cq rq))) (q1 (min (1- (w:wmap-w wm)) (+ cq rq)))
                  (r0 (max 0 (- cr rr))) (r1 (min (1- (w:wmap-h wm)) (+ cr rr))))
-      (loop for hr from r0 to r1 do
-        (loop for hq from q0 to q1 do
-          (let* ((hx (w:hex-at wm hq hr))
-                 (explored (logtest pbit (w:hex-explored hx)))
-                 (z1 (hex-top-z hx)))
-            (multiple-value-bind (wx wy) (hex-world-xy hq hr)
-              (multiple-value-bind (tr tg tb) (terrain-rgb (w:hex-terrain hx) season)
-                ;; Apply Tactical Lenses (RT)
-                (when (and (eq lens :fog) (not explored))
-                  (setf tr (ash tr -1) tg (ash tg -1) tb (ash tb -1)))
-                (when (and (eq lens :loyalty) (w:hex-owner hx))
-                  (let* ((c (and (w:hex-city-id hx) (s:find-city camp (w:hex-city-id hx))))
-                         (gov (and c (s:city-governor-id c) (s:find-officer camp (s:city-governor-id c)))))
-                    (cond
-                      ((and gov (< (s:officer-loyalty gov) 58)) (setf tr 220 tg 105 tb 64))
-                      ((eql (w:hex-owner hx) (s:house-id ph))   (setf tr 92  tg 176 tb 134))
-                      (t                                         (setf tr 92  tg 118 tb 176)))))
-                (when (and (= hq cur-q) (= hr cur-r))
-                  (setf tr (min 255 (+ tr 38)) tg (min 255 (+ tg 32)) tb (min 255 (+ tb 14))))
-                (let ((top-tex (cond
-                                 ((eq (w:hex-improvement hx) :terraced-farm) *tex-wheat*)
-                                 ((and (member (w:hex-terrain hx) '(:river :sea)) (eq season :winter)) *tex-ice*)
-                                 ((member (w:hex-terrain hx) '(:river :sea)) *tex-water*)
-                                 ((eq (w:hex-terrain hx) :mountain) *tex-stone*)
-                                 (t *tex-plain*))))
-                  (r:draw-hex-column surf top-tex *tex-stone* wx wy -36f0 z1 (* +hex-rad+ 0.98f0) tr tg tb))
+            (loop for hr from r0 to r1 do
+              (loop for hq from q0 to q1 do
+                (let* ((hx (w:hex-at wm hq hr))
+                       (explored (logtest pbit (w:hex-explored hx)))
+                       (z1 (hex-top-z hx)))
+                  (multiple-value-bind (wx wy) (hex-world-xy hq hr)
+                    (multiple-value-bind (tr tg tb) (terrain-rgb (w:hex-terrain hx) season)
+                      (when (and (eq lens :fog) (not explored))
+                        (setf tr (ash tr -1) tg (ash tg -1) tb (ash tb -1)))
+                      (when (and (eq lens :loyalty) (w:hex-owner hx))
+                        (let* ((c (and (w:hex-city-id hx) (s:find-city camp (w:hex-city-id hx))))
+                               (gov (and c (s:city-governor-id c) (s:find-officer camp (s:city-governor-id c)))))
+                          (cond
+                            ((and gov (< (s:officer-loyalty gov) 58)) (setf tr 224 tg 98  tb 58))
+                            ((eql (w:hex-owner hx) (s:house-id ph))   (setf tr 88  tg 182 tb 136))
+                            (t                                         (setf tr 86  tg 118 tb 184)))))
+                      ;; Subtle hand-painted tonal variation across overland tiles
+                      (when (member (w:hex-terrain hx) '(:plain :forest :hill))
+                        (let ((dv (- (mod (+ (* hq 17) (* hr 31)) 17) 8)))
+                          (setf tr (max 0 (min 255 (+ tr dv)))
+                                tg (max 0 (min 255 (+ tg dv)))
+                                tb (max 0 (min 255 (+ tb (ash dv -1)))))))
+                      (when (and (= hq cur-q) (= hr cur-r))
+                        (setf tr (min 255 (+ tr 36)) tg (min 255 (+ tg 30)) tb (min 255 (+ tb 14))))
+                      (let ((top-tex (cond
+                                       ((eq (w:hex-improvement hx) :terraced-farm) *tex-wheat*)
+                                       ((and (member (w:hex-terrain hx) '(:river :sea)) (eq season :winter)) *tex-ice*)
+                                       ((member (w:hex-terrain hx) '(:river :sea)) *tex-water*)
+                                       ((eq (w:hex-terrain hx) :mountain) *tex-rock*)
+                                       (t *tex-plain*)))
+                            (side-tex (if (member (w:hex-terrain hx) '(:hill :mountain)) *tex-rock* *tex-stone*)))
+                        (r:with-z-bias (surf 90f0)
+                          (r:draw-hex-column surf top-tex side-tex wx wy -36f0 z1 (* +hex-rad+ 0.985f0) tr tg tb
+                                             :side-r 68 :side-g 72 :side-b 66)))
 
-                ;; Roads & Bridges
-                (when (or (w:hex-road-p hx) (w:hex-bridge-p hx))
-                  (r:draw-box surf *tex-wood* wx wy (+ z1 1f0) 115f0 24f0 (if (w:hex-bridge-p hx) 12f0 4f0)
-                              (if (w:hex-bridge-p hx) 136 172) (if (w:hex-bridge-p hx) 104 156) (if (w:hex-bridge-p hx) 74 128)))
+                      ;; Arched bridges & cobbled roads (biased cleanly above hex tops)
+                      (when (or (w:hex-road-p hx) (w:hex-bridge-p hx))
+                        (r:with-z-bias (surf 42f0)
+                          (if (w:hex-bridge-p hx)
+                              (progn
+                                (r:draw-box surf *tex-stone* wx wy (+ z1 6f0) 128f0 34f0 12f0 184 176 156)
+                                (r:draw-box surf *tex-stone* wx (- wy 15f0) (+ z1 18f0) 126f0 5f0 9f0 166 158 140)
+                                (r:draw-box surf *tex-stone* wx (+ wy 15f0) (+ z1 18f0) 126f0 5f0 9f0 166 158 140))
+                              (r:draw-box surf *tex-stone* wx wy (+ z1 1f0) 118f0 22f0 3f0 172 162 138))))
 
-                ;; 4-sided low-poly cone pine trees
-                (when (and (eq (w:hex-terrain hx) :forest) (null (s:city-at camp hq hr)))
-                  (let ((pr (if (eq season :autumn) 152 62)) (pg (if (eq season :autumn) 92 104)) (pb (if (eq season :autumn) 48 76)))
-                    (r:draw-cone surf *tex-plain* (- wx 28f0) (- wy 14f0) z1 22f0 56f0 pr pg pb)
-                    (r:draw-cone surf *tex-plain* (+ wx 24f0) (+ wy 16f0) z1 26f0 68f0 pr pg pb)
-                    (r:draw-cone surf *tex-plain* (- wx 4f0) (+ wy 22f0) z1 18f0 48f0 pr pg pb)))
+                      ;; Multi-tier pine groves
+                      (when (and (eq (w:hex-terrain hx) :forest) (null (s:city-at camp hq hr)))
+                        (draw-tree-3d surf (- wx 30f0) (- wy 14f0) z1 0.95f0 season)
+                        (draw-tree-3d surf (+ wx 26f0) (+ wy 14f0) z1 1.15f0 season)
+                        (draw-tree-3d surf (- wx 4f0)  (+ wy 24f0) z1 0.85f0 season))
 
-                ;; Mountain peak pyramid
-                (when (eq (w:hex-terrain hx) :mountain)
-                  (r:draw-cone surf *tex-stone* wx wy z1 76f0 120f0 132 134 126))
+                      ;; Craggy ink-wash mountain peaks (zero bricks!)
+                      (when (eq (w:hex-terrain hx) :mountain)
+                        (draw-mountain-3d surf wx wy z1 season hq hr))
 
-                ;; Direct tile improvements (Watchtower, Fort, Port, Mine)
-                (case (w:hex-improvement hx)
-                  (:watchtower
-                   (r:draw-box surf *tex-wood* wx wy z1 24f0 24f0 54f0 144 114 82)
-                   (r:draw-cone surf *tex-stone* wx wy (+ z1 54f0) 24f0 20f0 84 88 92))
-                  (:frontier-fort
-                   (r:draw-box surf *tex-stone* wx wy z1 64f0 64f0 32f0 176 168 152))
-                  (:river-port
-                   (r:draw-box surf *tex-wood* wx wy (+ z1 4f0) 60f0 36f0 12f0 138 108 78))
-                  (:iron-mine
-                   (r:draw-box surf *tex-stone* wx wy z1 38f0 34f0 26f0 116 112 108)))
+                      ;; Commandery tile improvements
+                      (case (w:hex-improvement hx)
+                        (:watchtower
+                         (r:draw-box surf *tex-stone* wx wy z1 28f0 28f0 20f0 176 168 150)
+                         (r:draw-box surf *tex-wood* wx wy (+ z1 20f0) 22f0 22f0 38f0 144 114 82)
+                         (r:draw-cone surf *tex-roof* wx wy (+ z1 58f0) 26f0 20f0 64 70 76))
+                        (:frontier-fort
+                         (r:draw-box surf *tex-stone* wx wy z1 72f0 72f0 30f0 182 174 156)
+                         (r:draw-cone surf *tex-roof* wx wy (+ z1 30f0) 34f0 22f0 64 70 76))
+                        (:river-port
+                         (r:draw-box surf *tex-wood* wx wy (+ z1 4f0) 70f0 40f0 10f0 136 104 72)
+                         (r:draw-box surf *tex-wood* (+ wx 18f0) wy (+ z1 14f0) 26f0 20f0 18f0 156 126 92)
+                         (r:draw-cone surf *tex-roof* (+ wx 18f0) wy (+ z1 32f0) 20f0 12f0 66 72 78))
+                        (:iron-mine
+                         (r:draw-box surf *tex-rock* wx wy z1 44f0 36f0 26f0 116 112 108)
+                         (r:draw-box surf *tex-wood* wx (+ wy 16f0) z1 18f0 8f0 18f0 112 84 56)))
 
-                ;; Strategic deposits & Ancient Monoliths (uncanny celadon mist!)
-                (case (w:hex-deposit hx)
-                  (:monolith
-                   (r:draw-box surf *tex-stone* wx wy z1 24f0 24f0 74f0 132 140 138)
-                   (when (eq (w:hex-ruin-state hx) :unexcavated)
-                     (r:sprite surf *tex-mist* (+ wx (* 18f0 (sin (* anim-phase 2f0))))
-                               (+ wy (* 18f0 (cos (* anim-phase 2f0)))) (+ z1 48f0) 88f0 162 222 210 :mode :mix :alpha 180)))
-                  (:iron (r:draw-cone surf *tex-stone* (+ wx 22f0) wy z1 18f0 26f0 118 122 132))
-                  (:ley-stone (r:draw-cone surf *tex-ice* wx wy z1 16f0 36f0 112 204 198)))
+                      ;; Strategic deposits & Ancient Monoliths
+                      (case (w:hex-deposit hx)
+                        (:monolith
+                         (r:draw-box surf *tex-rock* wx wy z1 34f0 34f0 10f0 122 128 126)
+                         (r:draw-box surf *tex-rock* wx wy (+ z1 10f0) 22f0 22f0 74f0 138 148 146)
+                         (r:draw-cone surf *tex-rock* wx wy (+ z1 84f0) 15f0 16f0 148 158 156)
+                         (when (eq (w:hex-ruin-state hx) :unexcavated)
+                           (r:sprite surf *tex-mist* (+ wx (* 20f0 (sin (* anim-phase 2f0))))
+                                     (+ wy (* 20f0 (cos (* anim-phase 2f0)))) (+ z1 54f0) 94f0 158 228 214 :mode :mix :alpha 185)))
+                        (:iron (r:draw-cone surf *tex-rock* (+ wx 22f0) wy z1 22f0 30f0 114 120 132))
+                        (:horses (r:draw-box surf *tex-wood* wx wy z1 36f0 22f0 12f0 158 122 82))
+                        (:salt-silk (r:draw-cone surf *tex-ice* wx wy z1 22f0 24f0 228 222 204))
+                        (:ley-stone (r:draw-cone surf *tex-ice* wx wy z1 18f0 42f0 108 214 204)))
 
-                ;; Cursor golden beacon ring
-                (when (and (= hq cur-q) (= hr cur-r))
-                  (r:draw-box surf *tex-cloth* wx wy (+ z1 3f0) 96f0 6f0 8f0 242 204 98)
-                  (r:draw-box surf *tex-cloth* wx wy (+ z1 3f0) 6f0 96f0 8f0 242 204 98)))))))
+                      ;; Crisp golden magnetic reticle ring around focused hex
+                      (when (and (= hq cur-q) (= hr cur-r))
+                        (r:with-z-bias (surf 35f0)
+                          (let ((rad (* +hex-rad+ 0.94f0)) (rz (+ z1 5f0)))
+                            (dotimes (ei 6)
+                              (let* ((ej (mod (1+ ei) 6))
+                                     (a0 (* (/ pi 180.0) (- (* 60 ei) 30)))
+                                     (a1 (* (/ pi 180.0) (- (* 60 ej) 30))))
+                                (r:draw-line-3d surf *tex-cloth*
+                                                (+ wx (* rad (float (cos a0) 1f0))) (+ wy (* rad (float (sin a0) 1f0))) rz
+                                                (+ wx (* rad (float (cos a1) 1f0))) (+ wy (* rad (float (sin a1) 1f0))) rz
+                                                9f0 246 208 98)))))))))))
 
-      ;; Cities
-      (dolist (c (s:camp-cities camp))
-        (when (and (<= q0 (s:city-q c) q1) (<= r0 (s:city-r c) r1))
-          (multiple-value-bind (wx wy) (hex-world-xy (s:city-q c) (s:city-r c))
-            (draw-city-3d surf wx wy (hex-top-z (w:hex-at wm (s:city-q c) (s:city-r c))) c camp))))
+            ;; Walled Cities
+            (dolist (c (s:camp-cities camp))
+              (when (and (<= q0 (s:city-q c) q1) (<= r0 (s:city-r c) r1))
+                (multiple-value-bind (wx wy) (hex-world-xy (s:city-q c) (s:city-r c))
+                  (draw-city-3d surf wx wy (hex-top-z (w:hex-at wm (s:city-q c) (s:city-r c))) c camp anim-phase))))
 
-      ;; RT Supply Tether 3D glowing conduits
-      (when (eq lens :supply)
-        (dolist (a (s:camp-armies camp))
-          (when (and (<= q0 (s:army-q a) q1) (<= r0 (s:army-r a) r1))
-            (let ((path (s:army-supply-path a)))
-              (if path
-                  (loop for (p0 p1) on path while p1 do
-                    (multiple-value-bind (x0 y0) (hex-world-xy (car p0) (cdr p0))
-                      (multiple-value-bind (x1 y1) (hex-world-xy (car p1) (cdr p1))
-                        (let ((sup (s:army-supply a)))
-                          (r:draw-line-3d surf *tex-cloth* x0 y0 66f0 x1 y1 66f0 14f0
-                                          (if (>= sup 80) 90 232) (if (>= sup 80) 216 184) (if (>= sup 80) 168 78))))))
-                  ;; Starving red beacon over cut-off army!
-                  (multiple-value-bind (ax ay) (hex-world-xy (s:army-q a) (s:army-r a))
-                    (r:sprite surf *tex-mist* ax ay 110f0 90f0 236 74 58 :mode :mix :alpha 210)))))))
+            ;; RT Supply Tether 3D glowing conduits + directional pulse beads
+            (when (eq lens :supply)
+              (dolist (a (s:camp-armies camp))
+                (when (and (<= q0 (s:army-q a) q1) (<= r0 (s:army-r a) r1))
+                  (let ((path (s:army-supply-path a)))
+                    (if path
+                        (loop for (p0 p1) on path while p1 do
+                          (multiple-value-bind (x0 y0) (hex-world-xy (car p0) (cdr p0))
+                            (multiple-value-bind (x1 y1) (hex-world-xy (car p1) (cdr p1))
+                              (let ((sup (s:army-supply a)))
+                                (r:draw-line-3d surf *tex-cloth* x0 y0 70f0 x1 y1 70f0 16f0
+                                                (if (>= sup 80) 92 238) (if (>= sup 80) 226 184) (if (>= sup 80) 174 74))))))
+                        (multiple-value-bind (ax ay) (hex-world-xy (s:army-q a) (s:army-r a))
+                          (r:sprite surf *tex-mist* ax ay 115f0 96f0 240 72 56 :mode :mix :alpha 215)))))))
 
-      ;; Planned WeGo march vectors & Armies (with WeGo interpolation!)
-      (dolist (a (s:camp-armies camp))
-        (let* ((aq (s:army-q a)) (ar (s:army-r a)))
-          (when (and (<= (- q0 2) aq (+ q1 2)) (<= (- r0 2) ar (+ r1 2)))
-            (multiple-value-bind (x0 y0) (hex-world-xy (s:army-prev-q a) (s:army-prev-r a))
-              (multiple-value-bind (x1 y1) (hex-world-xy aq ar)
-                (let* ((u (if (plusp wego-t) (min 1f0 wego-t) 1f0))
-                       (wx (+ x0 (* (- x1 x0) u)))
-                       (wy (+ y0 (* (- y1 y0) u)))
-                       (z0 (hex-top-z (w:hex-at wm aq ar))))
-                  ;; Dashed march order preview
-                  (when (and (s:army-target-q a) (s:army-target-r a) (zerop wego-t))
-                    (multiple-value-bind (tx ty) (hex-world-xy (s:army-target-q a) (s:army-target-r a))
-                      (r:draw-line-3d surf *tex-cloth* wx wy (+ z0 36f0) tx ty (+ z0 36f0) 10f0 242 204 98)))
-                  (draw-army-3d surf wx wy z0 a camp anim-phase)))))))))))))
+            ;; Planned WeGo march vectors & Banner Armies
+            (dolist (a (s:camp-armies camp))
+              (let* ((aq (s:army-q a)) (ar (s:army-r a)))
+                (when (and (<= (- q0 2) aq (+ q1 2)) (<= (- r0 2) ar (+ r1 2)))
+                  (multiple-value-bind (x0 y0) (hex-world-xy (s:army-prev-q a) (s:army-prev-r a))
+                    (multiple-value-bind (x1 y1) (hex-world-xy aq ar)
+                      (let* ((u (if (plusp wego-t) (min 1f0 wego-t) 1f0))
+                             (wx (+ x0 (* (- x1 x0) u)))
+                             (wy (+ y0 (* (- y1 y0) u)))
+                             (z0 (hex-top-z (w:hex-at wm aq ar))))
+                        (when (and (s:army-target-q a) (s:army-target-r a) (zerop wego-t))
+                          (multiple-value-bind (tx ty) (hex-world-xy (s:army-target-q a) (s:army-target-r a))
+                            (r:draw-line-3d surf *tex-cloth* wx wy (+ z0 42f0) tx ty (+ z0 42f0) 12f0 246 208 98)))
+                        (draw-army-3d surf wx wy z0 a camp anim-phase)))))))
+
+            ;; Seasonal 3D atmospheric weather particles
+            (draw-seasonal-weather surf cx cy season anim-phase)))))))
 
 ;;; ==================== 2. FULL 3D PREP-ONLY AUTO-BATTLER ARENA ====================
+(defun draw-tiled-quad (surf tex x0 y0 x1 y1 z nx ny r g b &key (road-band nil))
+  "Subdivide large battle ground/water quads into crisp tiles so painter's Z-sort never slices units."
+  (let ((dx (/ (- (float x1 1f0) (float x0 1f0)) (float nx 1f0)))
+        (dy (/ (- (float y1 1f0) (float y0 1f0)) (float ny 1f0))))
+    (dotimes (iy ny)
+      (dotimes (ix nx)
+        (let* ((ax (+ x0 (* ix dx))) (bx (+ ax dx))
+               (ay (+ y0 (* iy dy))) (by (+ ay dy))
+               (cy (* 0.5f0 (+ ay by)))
+               (on-road (and road-band (< (abs cy) 62f0)))
+               (dv (- (mod (+ (* ix 19) (* iy 29)) 13) 6))
+               (tr (max 0 (min 255 (+ (if on-road (+ r 14) r) dv))))
+               (tg (max 0 (min 255 (+ (if on-road (+ g 8)  g) dv))))
+               (tb (max 0 (min 255 (+ (if on-road (- b 8)  b) (ash dv -1))))))
+          (r:draw-quad surf (if on-road *tex-stone* tex) ax ay z bx ay z bx by z ax by z tr tg tb))))))
+
 (defun render-battle-3d (surf bat anim-phase)
-  "Render a genuine true-PS1 3D tactical battle arena for BAT."
-  (r:clear-surface surf 206 198 174)
-  (r:set-fog surf 206 198 174 700f0 1200f0)
-  (r:look-at surf -40f0 560f0 380f0 0f0 0f0 16f0 :width 1.12f0)
-  (let ((arena (b:battle-arena bat)))
-    ;; Ground banks / river / water
+  "Render early-PS2 3D tactical battle arena framed by terraced valley banks & distant hills."
+  (r:clear-surface surf 206 196 170)
+  (r:set-fog surf 206 196 170 760f0 1400f0)
+  (r:look-at surf -30f0 560f0 360f0 0f0 -10f0 24f0 :width 1.12f0)
+  (let ((arena (b:battle-arena bat)) (season (b:battle-season bat)))
+    ;; Distant horizon hills & pines (always behind arena ground)
+    (r:with-z-bias (surf 2600f0)
+      (r:draw-cone surf *tex-rock* -340 -310 0 140 165 128 130 116)
+      (r:draw-cone surf *tex-rock*  -90 -340 0 160 190 132 134 120)
+      (r:draw-cone surf *tex-rock*  220 -330 0 155 175 124 128 116)
+      (draw-tree-3d surf -350 -205 0 1.2f0 season)
+      (draw-tree-3d surf -295 -225 0 1.0f0 season)
+      (draw-tree-3d surf  325 -210 0 1.15f0 season))
     (case arena
       (:water
-       (r:draw-quad surf *tex-water* -420 -260 0 420 -260 0 420 260 0 -420 260 0 74 148 140)
-       (r:draw-box surf *tex-wood* -135 0 2 210 260 12 132 102 72)
-       (r:draw-box surf *tex-wood*  135 0 2 210 260 12 126 96 68))
+       (r:with-z-bias (surf 1400f0)
+         (draw-tiled-quad surf *tex-water* -480 -300 480 300 0 8 6 72 152 144))
+       (r:with-z-bias (surf 600f0)
+         (r:draw-box surf *tex-wood* -140 0 2 220 260 14 132 100 68)
+         (r:draw-box surf *tex-wood*  140 0 2 220 260 14 124 94 64)
+         ;; Boarding ramps connecting barges
+         (r:draw-box surf *tex-wood* 0 -55 12 72 34 6 146 114 78)
+         (r:draw-box surf *tex-wood* 0  55 12 72 34 6 146 114 78)))
       (:ford
-       (r:draw-quad surf *tex-plain* -420 -260 0 -60 -260 0 -60 260 0 -420 260 0 176 150 104)
-       (r:draw-quad surf *tex-plain*   60 -260 0 420 -260 0 420 260 0   60 260 0 176 150 104)
-       (r:draw-quad surf *tex-water*  -60 -260 -12 60 -260 -12 60 260 -12 -60 260 -12 78 152 142)
-       ;; Stone arched bridge
-       (r:draw-box surf *tex-stone* 0 0 -4 140 120 14 184 176 158)
-       (r:draw-box surf *tex-stone* 0 -58 10 140 8 14 160 152 136)
-       (r:draw-box surf *tex-stone* 0  58 10 140 8 14 160 152 136))
+       (r:with-z-bias (surf 1400f0)
+         (draw-tiled-quad surf *tex-grass* -480 -300 -64 300 0 4 6 156 152 104 :road-band t)
+         (draw-tiled-quad surf *tex-grass*   64 -300 480 300 0 4 6 156 152 104 :road-band t)
+         (draw-tiled-quad surf (if (eq season :winter) *tex-ice* *tex-water*) -54 -300 54 300 -16 2 8
+                          (if (eq season :winter) 186 76) (if (eq season :winter) 226 156) (if (eq season :winter) 236 146)))
+       ;; Sloped earthen river banks + Stone arched bridge (above water, below marching units!)
+       (r:with-z-bias (surf 600f0)
+         (r:draw-quad surf *tex-rock* -64 -300 0 -52 -300 -18 -52 300 -18 -64 300 0 116 102 74)
+         (r:draw-quad surf *tex-rock*  64 -300 0  52 -300 -18  52 300 -18  64 300 0 116 102 74)
+         (r:draw-box surf *tex-stone* 0 0 -6 148 122 18 188 180 160)
+         (r:draw-box surf *tex-stone* 0 -58 12 146 10 16 168 160 142)
+         (r:draw-box surf *tex-stone* 0  58 12 146 10 16 168 160 142))
+       ;; Watchtower gatehouse behind left flank
+       (r:draw-box surf *tex-stone* -320 -130 0 44 120 56 184 176 156)
+       (r:with-z-bias (surf -28f0)
+         (r:draw-cone surf *tex-roof* -320 -130 56 46 32 62 68 74)))
       (:siege
-       (r:draw-quad surf *tex-plain* -420 -260 0 420 -260 0 420 260 0 -420 260 0 172 146 102)
-       ;; Walled Citadel Rampart & Destructible Timber Gate
-       (r:draw-box surf *tex-stone* 65 -140 0 44 190 66 184 176 158)
-       (r:draw-box surf *tex-stone* 65  140 0 44 190 66 184 176 158)
-       (r:draw-box surf *tex-stone* 65 -55 0 54 38 86 174 166 148)
-       (r:draw-box surf *tex-stone* 65  55 0 54 38 86 174 166 148)
+       (r:with-z-bias (surf 1400f0)
+         (draw-tiled-quad surf *tex-grass* -480 -300 480 300 0 8 6 156 148 102 :road-band t))
+       ;; Walled Citadel Rampart, Corner Towers, Curved Gatehouse Roof & Destructible Gate
+       (r:draw-box surf *tex-stone* 42 -150 0 46 196 68 186 178 158)
+       (r:draw-box surf *tex-stone* 42  150 0 46 196 68 186 178 158)
+       (r:draw-box surf *tex-stone* 42 -58 0 58 42 94 176 168 150)
+       (r:draw-box surf *tex-stone* 42  58 0 58 42 94 176 168 150)
+       (r:draw-box surf *tex-wood* 42 0 64 50 96 28 148 122 92)
+       (r:with-z-bias (surf -28f0)
+         (r:draw-cone surf *tex-roof* 42 -58 94 38 26 62 68 74)
+         (r:draw-cone surf *tex-roof* 42  58 94 38 26 62 68 74)
+         (r:draw-cone surf *tex-roof* 42 0 92 58 34 58 64 70))
        (when (> (b:battle-gate-hp bat) 0f0)
-         (r:draw-box surf *tex-wood* 65 0 0 28 84 56 122 88 58)))
+         (r:draw-box surf *tex-wood* 42 0 0 28 84 62 118 82 52)))
       (t
-       (r:draw-quad surf *tex-plain* -420 -260 0 420 -260 0 420 260 0 -420 260 0 174 150 102)
-       (r:draw-cone surf *tex-plain* -290 -180 0 32 70 72 104 76)
-       (r:draw-cone surf *tex-plain*  290 -170 0 36 78 72 104 76)))
+       (r:with-z-bias (surf 1400f0)
+         (draw-tiled-quad surf *tex-grass* -480 -300 480 300 0 8 6 158 152 104 :road-band t))))
 
-    ;; Low-poly 3D Squad Blocks
+    ;; Sculpted 3D Squad Blocks
     (dolist (u (b:battle-squads bat))
       (when (> (b:bsquad-hp u) 0f0)
         (let* ((col (if (eq (b:bsquad-side u) :att) (b:battle-att-color bat) (b:battle-def-color bat)))
@@ -314,81 +495,148 @@
                (ux (b:bsquad-x u)) (uy (b:bsquad-y u))
                (cnt (max 1 (min 4 (ceiling (* 4f0 (/ (b:bsquad-hp u) (b:bsquad-max-hp u))))))))
           (dotimes (i cnt)
-            (let ((ox (+ ux (* (if (evenp i) -12f0 12f0) 1f0)))
-                  (oy (+ uy (* (if (< i 2) -10f0 10f0) 1f0))))
+            (let ((ox (+ ux (if (evenp i) -13f0 13f0)))
+                  (oy (+ uy (if (< i 2) -11f0 11f0))))
               (case (b:bsquad-arm u)
                 (:cavalry
-                 (r:draw-box surf *tex-wood*  ox oy 0 22 10 14 134 104 76)
-                 (r:draw-box surf *tex-cloth* ox oy 14 10 10 18 cr cg cb))
+                 (r:draw-box surf *tex-wood*  ox oy 0 24 10 14 134 100 70)
+                 (r:draw-box surf *tex-cloth* ox oy 14 10 10 18 cr cg cb)
+                 (r:draw-box surf *tex-skin*  ox oy 32 7 7 7 218 188 154))
                 (:siege
-                 (r:draw-box surf *tex-wood*  ox oy 0 28 18 22 136 102 68))
+                 (r:draw-box surf *tex-wood*  ox oy 0 32 20 22 132 96 64)
+                 (r:draw-cone surf *tex-roof* ox oy 22 18 10 86 68 50))
                 (:ritualist
-                 (r:draw-box surf *tex-cloth* ox oy 0 14 14 28 74 128 118)
-                 (r:draw-cone surf *tex-cloth* ox oy 28 10 14 48 54 56))
+                 (r:draw-box surf *tex-cloth* ox oy 0 14 14 28 70 134 120)
+                 (r:draw-cone surf *tex-cloth* ox oy 28 11 16 46 52 54))
                 (t
-                 (r:draw-box surf *tex-cloth* ox oy 0 11 11 22 cr cg cb)
-                 (r:draw-box surf *tex-skin*  ox oy 22 8 8 8 218 190 158)))))
-          ;; Squad banner
-          (r:draw-box surf *tex-wood* ux uy 0 3 3 48 110 88 64)
-          (r:draw-box surf *tex-cloth* (+ ux 10f0) uy 32 18 3 14 cr cg cb))))
+                 (r:draw-box surf *tex-cloth* ox oy 0 12 12 22 cr cg cb)
+                 (r:draw-box surf *tex-skin*  ox oy 22 8 8 8 220 190 156)
+                 (r:draw-box surf *tex-stone* (+ ox 7f0) oy 5 4 10 14 176 154 112)))))
+          (r:draw-box surf *tex-wood* ux uy 0 3 3 52 110 86 62)
+          (r:draw-box surf *tex-cloth* (+ ux 11f0) uy 34 20 3 15 cr cg cb))))
 
-    ;; Ritual mist ribbons when triggered!
+    ;; Ritual mist ribbons when triggered
     (when (or (b:battle-att-ritual-fired bat) (b:battle-def-ritual-fired bat))
-      (dotimes (k 5)
-        (let ((mx (+ -80f0 (* 40f0 k) (* 18f0 (sin (+ (* anim-phase 3f0) k)))))
-              (my (* 36f0 (cos (+ (* anim-phase 2.4f0) k)))))
-          (r:sprite surf *tex-mist* mx my (+ 34f0 (* 8f0 k)) 92f0 164 232 218 :mode :mix :alpha 165))))
+      (dotimes (k 6)
+        (let ((mx (+ -90f0 (* 36f0 k) (* 20f0 (sin (+ (* anim-phase 3f0) k)))))
+              (my (* 38f0 (cos (+ (* anim-phase 2.4f0) k)))))
+          (r:sprite surf *tex-mist* mx my (+ 36f0 (* 7f0 k)) 98f0 162 234 218 :mode :mix :alpha 165))))
 
-    ;; Flaming arrows / siege projectiles
+    ;; Flaming arrow arcs / siege volleys
     (dolist (p (b:battle-projectiles bat))
       (let ((px (b:bproj-x p)) (py (b:bproj-y p)))
-        (r:streak surf *tex-cloth* px py 36f0 (- px (* 2.4f0 (b:bproj-vx p))) (- py (* 2.4f0 (b:bproj-vy p))) 32f0
-                  (if (b:bproj-fire-p p) 9f0 4f0) 2f0
-                  (if (b:bproj-fire-p p) 252 240) (if (b:bproj-fire-p p) 168 232) (if (b:bproj-fire-p p) 64 204))))))
+        (r:streak surf *tex-cloth* px py 38f0 (- px (* 2.6f0 (b:bproj-vx p))) (- py (* 2.6f0 (b:bproj-vy p))) 33f0
+                  (if (b:bproj-fire-p p) 10f0 4f0) 2f0
+                  (if (b:bproj-fire-p p) 254 242) (if (b:bproj-fire-p p) 172 234) (if (b:bproj-fire-p p) 62 206))))))
 
-;;; ==================== 3. PROCEDURAL LOW-POLY PS1 3D OFFICER BUST ====================
+;;; ==================== 3. SCULPTED EARLY-PS2 3D OFFICER BUST ====================
+(defun draw-tapered-prism (surf tex cx cy z0 z1 w0 d0 w1 d1 r g b)
+  "Draw a tapered 4-sided frustum — key primitive for sculpted jaws, cheekbones, helmets & robes."
+  (let ((hx0 (* 0.5f0 w0)) (hy0 (* 0.5f0 d0))
+        (hx1 (* 0.5f0 w1)) (hy1 (* 0.5f0 d1)))
+    ;; Front (+Y, warmest light)
+    (r:draw-quad surf tex (- cx hx0) (+ cy hy0) z0 (+ cx hx0) (+ cy hy0) z0
+                 (+ cx hx1) (+ cy hy1) z1 (- cx hx1) (+ cy hy1) z1
+                 (min 255 (+ r 14)) (min 255 (+ g 12)) (min 255 (+ b 10)))
+    ;; Right (+X)
+    (r:draw-quad surf tex (+ cx hx0) (+ cy hy0) z0 (+ cx hx0) (- cy hy0) z0
+                 (+ cx hx1) (- cy hy1) z1 (+ cx hx1) (+ cy hy1) z1
+                 (max 0 (- r 24)) (max 0 (- g 24)) (max 0 (- b 22)))
+    ;; Left (-X, key rim light)
+    (r:draw-quad surf tex (- cx hx0) (- cy hy0) z0 (- cx hx0) (+ cy hy0) z0
+                 (- cx hx1) (+ cy hy1) z1 (- cx hx1) (- cy hy1) z1
+                 (max 0 (- r 10)) (max 0 (- g 10)) (max 0 (- b 8)))
+    ;; Back (-Y)
+    (r:draw-quad surf tex (+ cx hx0) (- cy hy0) z0 (- cx hx0) (- cy hy0) z0
+                 (- cx hx1) (- cy hy1) z1 (+ cx hx1) (- cy hy1) z1
+                 (max 0 (- r 42)) (max 0 (- g 42)) (max 0 (- b 38)))
+    ;; Top cap
+    (r:draw-quad surf tex (- cx hx1) (- cy hy1) z1 (+ cx hx1) (- cy hy1) z1
+                 (+ cx hx1) (+ cy hy1) z1 (- cx hx1) (+ cy hy1) z1
+                 (min 255 (+ r 20)) (min 255 (+ g 18)) (min 255 (+ b 14)))))
+
 (defun render-officer-bust-3d (surf off &key (yaw 0.28f0))
-  "Render a genuine low-poly PS1 3D Officer Bust (~100 tris) with aging hair/beard and role attire."
-  (r:clear-surface surf 20 27 26)
-  (r:set-fog surf 20 27 26 420f0 600f0)
-  (let* ((ex (* 220f0 (sin yaw)))
-         (ey (* 220f0 (cos yaw))))
-    (r:look-at surf ex ey 88f0 0f0 0f0 74f0 :width 0.85f0))
+  "Render a sculpted ~160-tri early-PS2 low-poly 3D Officer Bust (Vagrant Story / MGS1 anatomy)."
+  (r:clear-surface surf 18 26 25)
+  (r:set-fog surf 18 26 25 380f0 560f0)
+  (let* ((ex (* 215f0 (sin (float yaw 1f0))))
+         (ey (* 215f0 (cos (float yaw 1f0)))))
+    (r:look-at surf ex ey 94f0 0f0 0f0 80f0 :width 0.82f0))
   (let* ((seed (s:officer-bust-seed off))
          (age  (s:officer-age off))
          (aging-p (>= age 44))
-         (hair-r (if aging-p 174 44)) (hair-g (if aging-p 176 42)) (hair-b (if aging-p 170 40))
+         (low-loy (< (s:officer-loyalty off) 55))
+         (hr (if aging-p 178 40)) (hg (if aging-p 180 38)) (hb (if aging-p 174 36))
          (is-astro (or (> (s:officer-gui off) (s:officer-cmd off)) (member :wind-caller (s:officer-traits off))))
          (is-gov   (not (null (s:officer-city-id off))))
-         (robe-r (cond (is-astro 72)  (is-gov 142) (t 176)))
-         (robe-g (cond (is-astro 128) (is-gov 112) (t 64)))
-         (robe-b (cond (is-astro 118) (is-gov 58)  (t 52))))
-    ;; Shoulders & Collar (chunky lamellar / lacquer robes)
-    (r:draw-box surf *tex-cloth* 0 0 10 92 48 38 robe-r robe-g robe-b)
-    (r:draw-box surf *tex-stone* -38 0 26 24 44 26 (if is-gov 188 130) (if is-gov 152 126) (if is-gov 74 122))
-    (r:draw-box surf *tex-stone*  38 0 26 24 44 26 (if is-gov 188 130) (if is-gov 152 126) (if is-gov 74 122))
-    ;; Neck & Faceted PS1 Head
-    (r:draw-box surf *tex-skin* 0 0 46 24 24 14 198 166 134)
-    (r:draw-box surf *tex-skin* 0 2 58 44 44 48 214 182 148)
-    ;; Nose ridge & brow shadow
-    (r:draw-box surf *tex-skin* 0 24 72 8 10 14 224 192 158)
-    (r:draw-box surf *tex-cloth* -11 23 84 11 4 4 hair-r hair-g hair-b)
-    (r:draw-box surf *tex-cloth*  11 23 84 11 4 4 hair-r hair-g hair-b)
-    ;; Beard (for older or seeded officers)
-    (when (or aging-p (zerop (mod seed 2)))
-      (r:draw-box surf *tex-cloth* 0 20 50 32 14 18 hair-r hair-g hair-b))
-    ;; Headgear by role!
+         (rr (cond (is-astro 72)  (is-gov 78)  (t 168)))
+         (rg (cond (is-astro 132) (is-gov 70)  (t 54)))
+         (rb (cond (is-astro 118) (is-gov 62)  (t 44)))
+         (tr (cond (is-astro 142) (is-gov 216) (t 132)))
+         (tg (cond (is-astro 196) (is-gov 178) (t 134)))
+         (tb (cond (is-astro 182) (is-gov 84)  (t 138))))
+    ;; Subtle celadon studio haze behind shoulders
+    (r:sprite surf *tex-mist* 0f0 -42f0 74f0 165f0 64 110 104 :mode :mix :alpha 110)
+
+    ;; 1. Sculpted Torso, Lamellar Chestplate & Sloped Pauldrons
+    (draw-tapered-prism surf *tex-cloth* 0f0 -4f0 8f0 46f0 94f0 46f0 72f0 38f0 rr rg rb)
+    ;; Crossed lapel / gold-trim collar V
+    (draw-tapered-prism surf *tex-cloth* 0f0 16f0 18f0 48f0 42f0 12f0 28f0 14f0 tr tg tb)
+    ;; Flared shoulder pauldrons (layered iron or gold-trimmed robes)
+    (draw-tapered-prism surf (if is-astro *tex-cloth* *tex-rock*) -44f0 -2f0 22f0 48f0 28f0 44f0 18f0 32f0 tr tg tb)
+    (draw-tapered-prism surf (if is-astro *tex-cloth* *tex-rock*)  44f0 -2f0 22f0 48f0 28f0 44f0 18f0 32f0 tr tg tb)
+
+    ;; 2. Neck + Sculpted Tapered Jaw, Cheekbones & Cranium
+    (draw-tapered-prism surf *tex-skin* 0f0 0f0 44f0 62f0 26f0 24f0 22f0 22f0 188 154 124)
+    ;; Lower jaw / chin (tapers inward at bottom!)
+    (draw-tapered-prism surf *tex-skin* 0f0 4f0 56f0 76f0 26f0 28f0 42f0 40f0 206 172 138)
+    ;; Upper face / cheekbones to brow
+    (draw-tapered-prism surf *tex-skin* 0f0 2f0 76f0 102f0 42f0 40f0 44f0 44f0 218 184 148)
+    ;; Cranium taper
+    (draw-tapered-prism surf *tex-cloth* 0f0 -2f0 100f0 114f0 44f0 44f0 34f0 34f0 hr hg hb)
+    ;; Ears
+    (r:draw-box surf *tex-skin* -23f0 2f0 74f0 6f0 10f0 14f0 184 150 118)
+    (r:draw-box surf *tex-skin*  23f0 2f0 74f0 6f0 10f0 14f0 184 150 118)
+
+    ;; 3. Sculpted Facial Features (Nose bridge, brow ridge, eyes, lips/mouth)
+    (draw-tapered-prism surf *tex-skin* 0f0 22f0 74f0 89f0 9f0 10f0 6f0 6f0 228 194 158) ; nose bridge
+    ;; Brow shadow ridge (angrier/deeper if low loyalty)
+    (r:draw-box surf *tex-cloth* -10f0 23f0 (if low-loy 90f0 92f0) 12f0 4f0 4f0 hr hg hb)
+    (r:draw-box surf *tex-cloth*  10f0 23f0 (if low-loy 90f0 92f0) 12f0 4f0 4f0 hr hg hb)
+    ;; Eyes (recessed sclera + dark pupils)
+    (r:draw-box surf *tex-ice*   -10f0 22f0 84f0 9f0 2f0 4f0 224 218 206)
+    (r:draw-box surf *tex-ice*    10f0 22f0 84f0 9f0 2f0 4f0 224 218 206)
+    (r:draw-box surf *tex-cloth* -10f0 23f0 84f0 4f0 2f0 4f0 32 30 28)
+    (r:draw-box surf *tex-cloth*  10f0 23f0 84f0 4f0 2f0 4f0 32 30 28)
+    ;; Mouth line
+    (r:draw-box surf *tex-skin* 0f0 21f0 67f0 12f0 3f0 3f0 156 112 96)
+
+    ;; 4. Sculpted Tapering Beard (for aging officers or seeded styles)
+    (when (or aging-p is-gov (zerop (mod seed 2)))
+      (draw-tapered-prism surf *tex-cloth* 0f0 18f0 44f0 68f0 14f0 10f0 34f0 16f0 hr hg hb)
+      ;; Mustache wings
+      (r:draw-box surf *tex-cloth* -8f0 22f0 69f0 10f0 4f0 4f0 hr hg hb)
+      (r:draw-box surf *tex-cloth*  8f0 22f0 69f0 10f0 4f0 4f0 hr hg hb))
+
+    ;; 5. Role-Distinct Headgear (Iron Helmet + Sweeping Plume | Tall Lacquer Cap | Gold Court Crown)
     (cond
       (is-astro
-       ;; Tall faceted lacquer scholar cap
-       (r:draw-box surf *tex-cloth* 0 0 102 42 42 30 48 52 54)
-       (r:sprite surf *tex-mist* 36 12 88 52 156 218 206 :mode :mix :alpha 140))
+       ;; Tall faceted dark lacquer scholar cap (guan) + drifting incense wisp
+       (draw-tapered-prism surf *tex-roof* 0f0 -1f0 102f0 138f0 46f0 44f0 38f0 36f0 54 60 62)
+       (r:draw-box surf *tex-cloth* 0f0 0f0 102f0 48f0 46f0 6f0 92 152 138)
+       (r:sprite surf *tex-mist* 36f0 8f0 92f0 48f0 154 222 208 :mode :mix :alpha 145))
       (is-gov
-       ;; Hair crown + gold court hairpin
-       (r:draw-box surf *tex-cloth* 0 -2 100 46 46 16 hair-r hair-g hair-b)
-       (r:draw-box surf *tex-cloth* 0 0 112 24 20 12 214 176 82))
+       ;; Swept hair + gilded lacquer court crown + hairpin
+       (draw-tapered-prism surf *tex-cloth* 0f0 -3f0 102f0 118f0 48f0 46f0 32f0 32f0 hr hg hb)
+       (draw-tapered-prism surf *tex-cloth* 0f0 -4f0 114f0 132f0 22f0 20f0 18f0 18f0 218 178 82)
+       (r:draw-box surf *tex-cloth* 0f0 -4f0 122f0 44f0 4f0 4f0 232 194 94))
       (t
-       ;; Iron lamellar helmet + vermilion lacquer plume
-       (r:draw-box surf *tex-stone* 0 0 98 50 50 22 134 136 138)
-       (r:draw-cone surf *tex-stone* 0 0 118 28 16 144 146 148)
-       (r:draw-box surf *tex-cloth* 0 -6 126 10 26 24 204 62 46)))))
+       ;; Sculpted iron lamellar helmet dome + side cheek guards (shikoro) + curved vermilion crest!
+       (draw-tapered-prism surf *tex-rock* 0f0 -1f0 98f0 116f0 52f0 50f0 42f0 40f0 136 140 144)
+       (r:draw-cone surf *tex-rock* 0f0 -1f0 116f0 30f0 18f0 146 150 154)
+       ;; Brow visor + side cheek guards
+       (r:draw-box surf *tex-rock* 0f0 22f0 97f0 48f0 8f0 6f0 156 158 162)
+       (r:draw-box surf *tex-rock* -25f0 -2f0 74f0 8f0 28f0 26f0 122 126 130)
+       (r:draw-box surf *tex-rock*  25f0 -2f0 74f0 8f0 28f0 26f0 122 126 130)
+       ;; Sweeping crimson lacquer helmet plume
+       (draw-tapered-prism surf *tex-cloth* 0f0 -8f0 126f0 152f0 8f0 28f0 6f0 38f0 206 58 44)))))

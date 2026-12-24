@@ -9,6 +9,7 @@
   (:export
    :surface :make-surface* :surface-w :surface-h :surface-pixels :surface-snap-p
    :surface-gpu-mode-p :surface-tri-count :surface-sorted-verts :surface-clear-rgb :surface-fog
+   :surface-z-bias :with-z-bias
    :sort-gpu-triangles
    :clear-surface :look-at :set-fog :project :pack-15bit
    :texture :make-texture :texture-id
@@ -44,6 +45,7 @@
   (cut (make-array (* +stride+ +most+) :element-type 'f :initial-element 0f0) :type floats)
   (count 0 :type fixnum)
   (snap-p t :type boolean)
+  (z-bias 0f0 :type f)
   ;; GPU triangle batch buffers (allocated lazily when gpu-mode-p is enabled)
   (gpu-mode-p nil :type boolean)
   (tri-count 0 :type fixnum)
@@ -139,6 +141,13 @@
       (values (+ (/ (surface-w s) 2f0) (/ (* (surface-focal s) (+ (* dx (aref v 6)) (* dy (aref v 7)))) depth))
               (- (surface-centre s) (/ (* (surface-focal s) (+ (* dx (aref v 9)) (* dy (aref v 10)) (* dz (aref v 11)))) depth))
               depth))))
+
+(defmacro with-z-bias ((s bias) &body body)
+  (let ((sv (gensym "SURF")) (old (gensym "OLD")))
+    `(let* ((,sv ,s) (,old (surface-z-bias ,sv)))
+       (unwind-protect
+           (progn (setf (surface-z-bias ,sv) (float ,bias 1f0)) ,@body)
+         (setf (surface-z-bias ,sv) ,old)))))
 
 (defmacro with-corners ((s) &body body) `(progn (setf (surface-count ,s) 0) ,@body))
 
@@ -274,8 +283,10 @@
              (tf (float tex-id 1f0))
              (mf (cond ((eq mode :add) 2f0) ((eq mode :mix) 1f0) (t 0f0)))
              (za (aref c (+ ai 2))) (zb (aref c (+ bi 2))) (zc (aref c (+ ci 2)))
-             ;; View-space centroid depth (smaller = closer; bias nudges sprites/overlays closer)
-             (cz (- (* 0.33333334f0 (+ za zb zc)) (* 0.00025f0 (float bias 1f0))))
+             ;; View-space centroid depth (smaller = closer; bias nudges sprites/overlays closer;
+             ;; surface-z-bias enforces clean painter's-algorithm layering without hardware Z-buffer)
+             (cz (+ (- (* 0.33333334f0 (+ za zb zc)) (* 0.00025f0 (float bias 1f0)))
+                    (surface-z-bias s)))
              (base (* idx 3 +gpu-vfloats+)))
         (declare (type fixnum base) (type f inv-w inv-h af tf mf za zb zc cz))
         (setf (aref td idx) cz
