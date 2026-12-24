@@ -9,7 +9,8 @@
   (:local-nicknames (:d :defreign.data) (:w :defreign.world) (:b :defreign.battle)
                     (:s :defreign.sim) (:r :defreign.raster) (:sc :defreign.scene)
                     (:p :defreign.pad) (:win :generix.windows) (:session :generix.session) (:wm :generix.tier1))
-  (:export :open-defreign :reign-window :moving-p))
+  (:export :open-defreign :reign-window :moving-p
+           :live-state :drive :set-camera :measure-idle-bytes :load-demo-battle :reset-campaign))
 (in-package :defreign.generix)
 
 ;;; Ink, Jade & Lacquer readable mid-retro HUD palette (RGBA)
@@ -612,3 +613,85 @@
 
 (session:register-session-poller :defreign 'poll)
 (session:register-session-high-rate-hook :defreign 'moving-p)
+
+;;; ==================== NATIVE PLAYTEST & VISUAL OBSERVATION API ====================
+(defun active-reign-view ()
+  (let ((w (reign-window session:*active-session*)))
+    (and w (view (win:native-window-app w)))))
+
+(defun live-state ()
+  "Return a structured S-expression snapshot of the live DEFREIGN window for playtest observation."
+  (let ((v (active-reign-view)))
+    (when v
+      (let* ((camp (camp v)) (ph (s:player-house camp)))
+        (list :mode (view-mode v)
+              :cursor (list (cur-q v) (cur-r v))
+              :camera (list :orbit (orbit v) :tilt (tilt v))
+              :lens (current-lens v)
+              :year (s:camp-year camp) :season (s:camp-season camp) :turn (s:camp-turn camp)
+              :omen (s:camp-omen camp)
+              :yields (list :grain (s:house-grain ph) :stone (s:house-stone ph)
+                            :coin (s:house-coin ph) :lore (s:house-lore ph))
+              :cities (length (s:house-cities camp (s:house-id ph)))
+              :armies (length (s:house-armies camp (s:house-id ph)))
+              :officers (length (s:house-officers camp (s:house-id ph)))
+              :pending-clashes (length (s:camp-pending-clashes camp))
+              :status (status-line v))))))
+
+(defun drive (&rest actions)
+  "Drive the live DEFREIGN window with controller/keyboard actions (:a :b :x :y :lt :rt :lb :rb :start ...)."
+  (let ((v (active-reign-view)))
+    (when v
+      (dolist (act actions) (handle-action v act))
+      (setf (dirty-3d v) t)
+      (ui-invalidate v)
+      (live-state))))
+
+(defun set-camera (&key q r orbit tilt lens mode)
+  "Position cursor, camera, lens, or mode directly on the live DEFREIGN window for visual inspection."
+  (let ((v (active-reign-view)))
+    (when v
+      (when q (setf (cur-q v) q))
+      (when r (setf (cur-r v) r))
+      (when orbit (setf (orbit v) (float orbit 1f0)))
+      (when tilt (setf (tilt v) (float tilt 1f0)))
+      (when lens
+        (let ((idx (position lens *lenses*)))
+          (when idx (setf (lens-idx v) idx))))
+      (when mode (setf (view-mode v) mode))
+      (setf (dirty-3d v) t)
+      (ui-invalidate v)
+      (live-state))))
+
+(defun reset-campaign (&optional (seed 20261224))
+  (let ((v (active-reign-view)))
+    (when v
+      (setf (camp v) (s:make-campaign* :seed seed)
+            (view-mode v) :overland
+            (active-clash v) nil
+            (bust-for v) nil
+            (dirty-3d v) t)
+      (snap-to-player-start v)
+      (ui-invalidate v)
+      (live-state))))
+
+(defun load-demo-battle (&key (arena :ford) (steps 72))
+  "Open a live 3D auto-battle mid-clash for visual inspection & playtesting."
+  (let ((v (active-reign-view)))
+    (when v
+      (let* ((bat (b:make-battle* :seed 777 :arena arena :att-formation :crane-wing
+                                  :def-formation :iron-wedge :att-ritual :wind-fire
+                                  :wall-level (if (eq arena :siege) 2 0)))
+             (cl (s::make-pending-clash :att-army-id 0 :def-army-id 0 :q (cur-q v) :r (cur-r v) :battle bat)))
+        (dotimes (i steps) (b:step-battle bat))
+        (setf (active-clash v) cl (view-mode v) :battle (dirty-3d v) t)
+        (ui-invalidate v)
+        (live-state)))))
+
+(defun measure-idle-bytes (&optional (polls 500))
+  "Measure bytes consed over POLLS steady-state idle poll ticks."
+  (let ((s session:*active-session*))
+    (poll s) ; warm up
+    (let ((b0 (sb-ext:get-bytes-consed)))
+      (dotimes (i polls) (poll s))
+      (- (sb-ext:get-bytes-consed) b0))))

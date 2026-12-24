@@ -15,7 +15,8 @@
   :depends-on ("defreign/core")
   :serial t
   :components ((:file "src/raster")
-               (:file "src/scene")))
+               (:file "src/scene")
+               (:file "src/harness")))
 
 (asdf:defsystem "defreign/generix"
   :description "Generix desktop window, readable mid-retro Ink/Jade/Lacquer HUD, and evdev gamepad client"

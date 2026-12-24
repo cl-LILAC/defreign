@@ -110,6 +110,13 @@
            (> (length (remove-duplicates (subseq (r:surface-pixels surf) 40000 80000))) 16))
     (sc:render-officer-bust-3d bsurf off :yaw 0.3f0)
     (check "112x124 Procedural PS1 3D Officer Bust renders cleanly"
-           (> (length (remove-duplicates (r:surface-pixels bsurf))) 10))))
+           (> (length (remove-duplicates (r:surface-pixels bsurf))) 10)))
+
+  ;; 9. Native Playtest Bot & Harness Observation Smoke Test
+  (let ((rep (defreign.harness:run-bot-campaign :seed 20261224 :max-turns 40)))
+    (check "Automated playtest bot founds cities, researches techs & completes cleanly"
+           (and (>= (getf rep :player-cities) 1)
+                (>= (getf rep :techs) 4)
+                (or (>= (getf rep :turn) 40) (not (null (getf rep :victory))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
