@@ -161,6 +161,26 @@
 
 (defun put (c x y rgba text) (canvas-draw-text c text x y rgba :font :mono))
 
+(defun wrap-text (text max-chars)
+  "Word-wrap TEXT into a list of lines each at most MAX-CHARS wide."
+  (if (<= (length text) max-chars)
+      (list text)
+      (let ((lines nil) (cur "") (n (length text)) (i 0))
+        (loop while (< i n) do
+          (let* ((sp (position #\Space text :start i))
+                 (end (or sp n))
+                 (word (subseq text i end)))
+            (cond
+              ((zerop (length cur)) (setf cur word))
+              ((<= (+ (length cur) 1 (length word)) max-chars)
+               (setf cur (concatenate 'string cur " " word)))
+              (t
+               (push cur lines)
+               (setf cur word)))
+            (setf i (if sp (1+ sp) n))))
+        (when (plusp (length cur)) (push cur lines))
+        (nreverse lines))))
+
 (defun paint-bar (c x y w h pct fill)
   (canvas-fill-rect c x y w h #x0d1211ff)
   (canvas-fill-rect c (+ x 1) (+ y 1) (max 0 (min (- w 2) (floor (* (- w 2) pct) 100))) (- h 2) fill))
@@ -382,13 +402,21 @@
          (put c (+ bx 18) (+ by 82) +jade+ "Zero mid-battle RTS micro — pure prep-only 3D auto-battler spectacle.")
          (put c (+ bx 18) (+ by 122) +gold+ "[A / Space] Watch 3D Auto-Battle      [X] Instant Skip (Bit-Identical)")))
       (:dispatch
-       (let* ((bw (min (- w 80) 700)) (bh (min (- h 120) 340))
-              (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2))))
+       (canvas-fill-rect c x y w h +veil+)
+       (let* ((bw (min (- w 60) 760)) (bh (min (- h 110) 360))
+              (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2)))
+              (cw (max 8 (measure-text "M" :font :mono)))
+              (max-ch (max 40 (floor (- bw 44) cw)))
+              (ry (+ by 48)))
          (lacquer-box c bx by bw bh +bg+)
          (put c (+ bx 18) (+ by 16) +gold+ (format nil "COURT DISPATCH · Year ~d ~a" (s:camp-year camp) (d:season-label (s:camp-season camp))))
-         (loop for msg in (s:camp-dispatch camp) for ry from (+ by 48) by 24
-               while (< ry (+ by bh -44))
-               do (put c (+ bx 20) ry (if (or (search "REVOLT" msg) (search "RUMOR" msg) (search "SUPPLY CUT" msg)) +bad+ +ink+) msg))
+         (dolist (msg (s:camp-dispatch camp))
+           (let ((col (if (or (search "REVOLT" msg) (search "RUMOR" msg) (search "SUPPLY CUT" msg)) +bad+ +ink+)))
+             (dolist (ln (wrap-text msg max-ch))
+               (when (< ry (+ by bh -44))
+                 (put c (+ bx 20) ry col ln)
+                 (incf ry 22)))
+             (incf ry 6)))
          (put c (+ bx 18) (+ by bh -30) +gold+ "[A / Space / Enter] Begin Council Phase"))))))
 
 (defun paint (v c x y w h)
@@ -414,6 +442,46 @@
         (setf (dirty-3d v) nil)))
 
     (blit-nearest c (stage3d v) (surf3d v) x y w h)
+
+    ;; Floating 3D-Projected Crisp World Nameplates for Visible Cities & Armies!
+    (when (and (eq (view-mode v) :overland) (surf3d v))
+      (let* ((surf (surf3d v))
+             (wm (s:camp-map camp))
+             (sx (/ (float w 1f0) (float +vp-w+ 1f0)))
+             (sy (/ (float h 1f0) (float +vp-h+ 1f0)))
+             (drawer-x (- (+ x w) (min 340 (floor (* w 34) 100)) 16)))
+        (flet ((draw-tag (wx wy z label stripe-col text-col)
+                 (multiple-value-bind (px py depth) (r:project surf wx wy z)
+                   (when (and px py (> depth 220f0) (< depth 2400f0))
+                     (let* ((tx (+ x (round (* px sx))))
+                            (ty (+ y (round (* py sy))))
+                            (tw (+ 22 (measure-text label :font :mono)))
+                            (bx (- tx (floor tw 2)))
+                            (by (- ty 18)))
+                       (when (and (> bx (+ x 10)) (< (+ bx tw) drawer-x)
+                                  (> by (+ y 50)) (< by (- (+ y h) 58)))
+                         (canvas-fill-rect c bx by tw 21 #x0e1413ec)
+                         (canvas-fill-rect c bx by 5 21 stripe-col)
+                         (canvas-fill-rect c bx by tw 1 +border+)
+                         (canvas-fill-rect c bx (+ by 20) tw 1 +border+)
+                         (put c (+ bx 10) (+ by 3) text-col label)))))))
+          (dolist (ct (s:camp-cities camp))
+            (multiple-value-bind (wx wy) (sc:hex-world-xy (s:city-q ct) (s:city-r ct))
+              (let* ((gov (and (s:city-governor-id ct) (s:find-officer camp (s:city-governor-id ct))))
+                     (risk (and gov (< (s:officer-loyalty gov) 55)))
+                     (mine (eql (s:city-house-id ct) (s:house-id ph))))
+                (draw-tag wx wy (+ (sc:hex-top-z (w:hex-at wm (s:city-q ct) (s:city-r ct))) 118f0)
+                          (format nil "~a · Lv~d~a" (s:city-name ct) (s:city-wall-level ct) (if risk " [!]" ""))
+                          (cond (risk +bad+) (mine +lacquer+) (t +rival+))
+                          +ink+))))
+          (dolist (a (s:camp-armies camp))
+            (multiple-value-bind (wx wy) (sc:hex-world-xy (s:army-q a) (s:army-r a))
+              (let* ((mine (eql (s:army-house-id a) (s:house-id ph)))
+                     (starv (zerop (s:army-supply a))))
+                (draw-tag wx wy (+ (sc:hex-top-z (w:hex-at wm (s:army-q a) (s:army-r a))) 98f0)
+                          (format nil "~a (~d)~a" (s:army-name a) (length (s:army-squads a)) (if starv " CUT" ""))
+                          (cond (starv +bad+) (mine +gold+) (t +rival+))
+                          (if starv +bad+ +ink+))))))))
 
     ;; Top Readable Mid-Retro Ink/Jade/Lacquer Bar
     (lacquer-box c (+ x 8) (+ y 8) (- w 16) 36 +bg+)
@@ -444,10 +512,17 @@
 
     ;; Bottom Readable Controller Bar + Status
     (lacquer-box c (+ x 8) (- (+ y h) 44) (- w 16) 36 +bg+)
-    (let* ((hints "[Q] Queue  [L] Radial  [R] Lens  [X] Lisp  [Y] Ledger  [Enter] WeGo")
-           (hw (max 560 (+ 44 (measure-text hints :font :mono))))
+    (let* ((in-bat (and (eq (view-mode v) :battle) (active-clash v)))
+           (hints (if in-bat
+                      "[E/RB] Speed 1x/2x/4x   [Space/X] Instant Skip (Bit-Identical)"
+                      "[Q] Queue  [L] Radial  [R] Lens  [X] Lisp  [Y] Ledger  [Enter] WeGo"))
+           (hw (max 520 (+ 44 (measure-text hints :font :mono))))
            (max-st (max 16 (floor (- w hw 38) (max 8 (measure-text "M" :font :mono)))))
-           (st (status-line v))
+           (st (if in-bat
+                   (let ((bat (s:clash-battle (active-clash v))))
+                     (format nil "3D Auto-Battle · ~a Arena · Watch & Skip bit-identical"
+                             (string-capitalize (symbol-name (b:battle-arena bat)))))
+                   (status-line v)))
            (st-fit (if (> (length st) max-st) (format nil "~a..." (subseq st 0 (max 4 (- max-st 3)))) st)))
       (put c (+ x 18) (- (+ y h) 34) +gold+ st-fit)
       (put c (- (+ x w) hw) (- (+ y h) 34) +muted+ hints))

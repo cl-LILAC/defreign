@@ -1,13 +1,82 @@
 #!/usr/bin/env python3
 """Publish DEFREIGN 48-Hour Autonomous Visual Progress Journal to Switchyard."""
-import argparse, base64, datetime, html, json, pathlib, subprocess
+import argparse, base64, ctypes, datetime, html, json, pathlib, struct, subprocess, zlib
 
 JOURNAL_DIR = pathlib.Path.home() / "Repos/lilac/generix-games/concepts/defreign/journal"
 LEDGER_JSON = JOURNAL_DIR / "entries.json"
 OUT_HTML = JOURNAL_DIR / "index.html"
 
+def png_to_webp_bytes(png_path: pathlib.Path, max_w: int = 960, quality: float = 80.0) -> bytes:
+    """Decode RGBA/RGB PNG purely with stdlib zlib, downsample cleanly, and WebP-encode via libwebp."""
+    data = png_path.read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    pos = 8
+    w = h = bd = ct = 0
+    idat = bytearray()
+    while pos < len(data):
+        ln, ctype = struct.unpack(">I4s", data[pos:pos+8])
+        chunk = data[pos+8:pos+8+ln]
+        pos += 12 + ln
+        if ctype == b"IHDR":
+            w, h, bd, ct = struct.unpack(">IIBB", chunk[:10])
+        elif ctype == b"IDAT":
+            idat.extend(chunk)
+        elif ctype == b"IEND":
+            break
+    bpp = 4 if ct == 6 else (3 if ct == 2 else 4)
+    raw = zlib.decompress(bytes(idat))
+    stride = w * bpp
+    recon = bytearray(h * stride)
+    for y in range(h):
+        ft = raw[y * (stride + 1)]
+        row_in = raw[y * (stride + 1) + 1 : (y + 1) * (stride + 1)]
+        row_out = y * stride
+        for i in range(stride):
+            x = row_in[i]
+            a = recon[row_out + i - bpp] if i >= bpp else 0
+            b = recon[row_out - stride + i] if y > 0 else 0
+            c = recon[row_out - stride + i - bpp] if (y > 0 and i >= bpp) else 0
+            if ft == 0: v = x
+            elif ft == 1: v = (x + a) & 255
+            elif ft == 2: v = (x + b) & 255
+            elif ft == 3: v = (x + ((a + b) >> 1)) & 255
+            else:
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                v = (x + pr) & 255
+            recon[row_out + i] = v
+    # Downsample by integer/box step if wider than max_w
+    scale = max(1, w // max_w)
+    tw, th = w // scale, h // scale
+    rgb = bytearray(tw * th * 3)
+    di = 0
+    for y in range(th):
+        sy = y * scale * stride
+        for x in range(tw):
+            so = sy + x * scale * bpp
+            rgb[di] = recon[so]; rgb[di+1] = recon[so+1]; rgb[di+2] = recon[so+2]
+            di += 3
+    webp = ctypes.CDLL("/usr/lib/libwebp.so.7")
+    webp.WebPEncodeRGB.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_float, ctypes.POINTER(ctypes.c_void_p)]
+    webp.WebPEncodeRGB.restype = ctypes.c_size_t
+    webp.WebPFree.argtypes = [ctypes.c_void_p]
+    ptr = ctypes.c_void_p()
+    sz = webp.WebPEncodeRGB(bytes(rgb), tw, th, tw * 3, ctypes.c_float(quality), ctypes.byref(ptr))
+    out = ctypes.string_at(ptr.value, sz)
+    webp.WebPFree(ptr)
+    return out
+
 def encode_image(p: pathlib.Path) -> str:
     ext = p.suffix.lower().lstrip(".")
+    if ext == "png" and p.stat().st_size > 180_000:
+        cache = p.with_suffix(".journal.webp")
+        if cache.exists() and cache.stat().st_mtime >= p.stat().st_mtime:
+            wbytes = cache.read_bytes()
+        else:
+            wbytes = png_to_webp_bytes(p)
+            cache.write_bytes(wbytes)
+        return f"data:image/webp;base64,{base64.b64encode(wbytes).decode('ascii')}"
     mime = "image/webp" if ext == "webp" else ("image/png" if ext == "png" else "image/jpeg")
     return f"data:{mime};base64,{base64.b64encode(p.read_bytes()).decode('ascii')}"
 
@@ -107,7 +176,7 @@ def main():
     shots = []
     for s in args.shot:
         lbl, p = s.split("::", 1)
-        shots.append({"label": lbl, "path": str(pathlib.Path(p).expanduser().resolve())})
+        shots.append({"label": lbl.strip(), "path": str(pathlib.Path(p.strip()).expanduser().resolve())})
 
     # Replace same milestone id if re-running, else append
     entry = {

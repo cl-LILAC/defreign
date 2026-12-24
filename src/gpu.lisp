@@ -124,8 +124,31 @@ void main() {
     alpha = clamp(v_col.a * fall * fall, 0.0, 1.0);
   } else if (tid == 8) {
     // Sculpted skin / lamellar bust shading
-    float n = hash21(floor(puv * 0.5)) * 0.07;
+    float n = hash21(floor(puv * 0.5)) * 0.06;
     tex = 0.96 + n;
+  } else if (tid == 9) {
+    // Craggy ink-wash mountain slate rock with diagonal strata & snow-mist ridges
+    float diag = floor((puv.x * 0.65 + puv.y * 0.35) / 5.0);
+    float strata = hash21(vec2(diag, floor(puv.y / 10.0)));
+    float ridge = (puv.y < 14.0) ? 1.18 : 1.0;
+    float crack = (mod(puv.x * 0.7 + puv.y, 13.0) < 1.0) ? 0.76 : 1.0;
+    tex = (0.80 + strata * 0.28) * ridge * crack;
+  } else if (tid == 10) {
+    // Scalloped dark ceramic curved roof tiles
+    bool rib = mod(puv.x, 6.0) < 1.5;
+    bool tier = mod(puv.y, 8.0) < 1.5;
+    tex = tier ? 0.72 : (rib ? 1.14 : 0.90);
+  } else if (tid == 11) {
+    // Ink-brush pine & autumn foliage clusters
+    float c1 = hash21(floor(puv * 0.35));
+    float c2 = hash21(floor((puv + 3.0) * 0.5));
+    tex = 0.80 + c1 * 0.24 + c2 * 0.10;
+  } else if (tid == 12) {
+    // Seamless meadow grass & packed earth (for subdivided 3D battle arenas)
+    float n = hash21(floor(puv * 0.25));
+    float tuft = hash21(floor(puv * 0.5)) * 0.10;
+    float blade = (mod(puv.x + floor(n * 7.0), 7.0) < 1.0 && mod(puv.y, 5.0) < 2.0) ? 0.90 : 1.0;
+    tex = (0.88 + n * 0.14 + tuft) * blade;
   }
 
   vec3 lit = clamp(v_col.rgb * tex, 0.0, 1.0);
