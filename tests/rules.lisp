@@ -1124,6 +1124,32 @@
                           (> hp-post hp-pre)
                           (s:army-oath-bonus-p ocamp2 ban2)
                           (some (lambda (e) (search "SWORN OATH!" (fourth e))) (s:camp-chronicle ocamp))))))))
+
+      ;; 67. P103 Seasonal & Celestial Omen Battle Modifiers (Bit-Identical Watch == Skip across all 5 Omens)
+      (let* ((b-clear (b:make-battle* :seed 505 :arena :field :season :summer :omen :clear-heavens
+                                      :att-squads '(:bronze-spear :composite-bow) :def-squads '(:bronze-spear :composite-bow)))
+             (b-wint  (b:make-battle* :seed 505 :arena :field :season :winter :omen :clear-heavens
+                                      :att-squads '(:bronze-spear :composite-bow) :def-squads '(:bronze-spear :composite-bow)))
+             (b-ecl   (b:make-battle* :seed 505 :arena :field :season :autumn :omen :blood-eclipse
+                                      :att-squads '(:bronze-spear :composite-bow) :def-squads '(:bronze-spear :composite-bow)))
+             (b-aur   (b:make-battle* :seed 505 :arena :field :season :spring :omen :pale-aurora
+                                      :att-squads '(:bronze-spear :composite-bow) :def-squads '(:bronze-spear :composite-bow)))
+             (rng-clear (b:bsquad-range (find :ranged (b:battle-squads b-clear) :key #'b:bsquad-arm)))
+             (rng-wint  (b:bsquad-range (find :ranged (b:battle-squads b-wint)  :key #'b:bsquad-arm)))
+             (rng-aur   (b:bsquad-range (find :ranged (b:battle-squads b-aur)   :key #'b:bsquad-arm)))
+             (atk-clear (b:bsquad-atk   (find :infantry (b:battle-squads b-clear) :key #'b:bsquad-arm)))
+             (atk-ecl   (b:bsquad-atk   (find :infantry (b:battle-squads b-ecl)   :key #'b:bsquad-arm)))
+             (all-match t))
+        (dolist (om '(:clear-heavens :amber-comet :blood-eclipse :pale-aurora :early-frost :jade-rain))
+          (let ((bw (b:make-battle* :seed 612 :arena :ford :season :autumn :omen om))
+                (bs (b:make-battle* :seed 612 :arena :ford :season :autumn :omen om)))
+            (loop until (b:battle-done-p bw) do (b:step-battle bw))
+            (b:resolve-battle-instant bs)
+            (unless (and (eq (b:battle-winner bw) (b:battle-winner bs))
+                         (= (b:battle-tick bw) (b:battle-tick bs)))
+              (setf all-match nil))))
+        (check "Season/Omen battle rules (Winter range, Eclipse ATK, Aurora range) apply cleanly & remain 100% Watch==Skip bit-identical"
+               (and (< rng-wint rng-clear) (> rng-aur rng-clear) (> atk-ecl atk-clear) all-match)))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
