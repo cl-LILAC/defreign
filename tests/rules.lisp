@@ -1187,6 +1187,40 @@
                         (zerop (s:city-wonder-turns rc))
                         (null (s:camp-victory wcamp))
                         (some (lambda (e) (search "WONDER SEIZED!" (fourth e))) (s:camp-chronicle wcamp)))))))
+
+      ;; 69. P115 War Indemnity Plunder, Fallen Dynasty Vault Relic Absorption & Maritime Port Blockade
+      (let* ((pcamp (s:make-campaign* :seed 115115 :player-culture :river-bureaucrats))
+             (ph (s:player-house pcamp))
+             (pid (s:house-id ph))
+             (st (find :settler (s:house-armies pcamp pid) :key #'s:army-kind))
+             (cap (s:found-city pcamp (s:army-id st)))
+             (ban (find :banner (s:house-armies pcamp pid) :key #'s:army-kind))
+             (rc (find-if-not (lambda (c) (eql (s:city-house-id c) pid)) (s:camp-cities pcamp)))
+             (rh (s:find-house pcamp (s:city-house-id rc)))
+             (rid (d:relic-id (first d:*relics*)))
+             (coin-pre (s:house-coin ph)))
+        (pushnew rid (s:house-relics rh))
+        (setf (s:city-port-p cap) t)
+        ;; Check Maritime Port Blockade when hostile embarked Banner approaches within 2 hexes
+        (let* ((ra (find-if (lambda (a) (and (not (eql (s:army-house-id a) pid)) (eq (s:army-kind a) :banner)))
+                            (s:camp-armies pcamp)))
+               (blk-before (s:city-port-blockaded-p pcamp cap)))
+          (setf (s:army-q ra) (min 47 (1+ (s:city-q cap))) (s:army-r ra) (s:city-r cap) (s:army-embarked-p ra) t)
+          (let* ((blk-after (s:city-port-blockaded-p pcamp cap))
+                 ;; Capture Rival's only city -> War Indemnity + Fallen Dynasty Spoils + Vault Relic absorbed!
+                 (bat-f (b:make-battle* :seed 77 :arena :siege
+                                        :att-squads '(:bastion-pike :bastion-pike :bombard :bombard)
+                                        :def-squads '(:bronze-spear)))
+                 (cl (s::make-pending-clash :att-army-id (s:army-id ban) :def-army-id nil :city-id (s:city-id rc)
+                                            :q (s:city-q rc) :r (s:city-r rc) :battle bat-f)))
+            (push cl (s:camp-pending-clashes pcamp))
+            (s:apply-battle-outcome pcamp cl)
+            (check "Capturing final Rival city awards War Indemnity + Fallen Dynasty spoils/Relics; hostile war-junks blockade Ports"
+                   (and (not blk-before)
+                        blk-after
+                        (>= (- (s:house-coin ph) coin-pre) 155)
+                        (member rid (s:house-relics ph))
+                        (some (lambda (e) (search "DYNASTY FALLEN!" (fourth e))) (s:camp-chronicle pcamp)))))))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
