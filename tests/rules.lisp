@@ -776,8 +776,8 @@
             (let ((res (s:resolve-dilemma dcamp ch)))
               (unless (and (stringp res) (null (s:camp-dilemma dcamp)))
                 (setf all-ok nil)))))
-        (check "All 38 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
-               (and (= (length s::*court-dilemmas*) 38) all-ok)))
+        (check "All 40 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
+               (and (= (length s::*court-dilemmas*) 40) all-ok)))
 
       ;; 51. P60 Cartographic 48x32 Continent Scroll Map PPM Export
       (let* ((wcamp (s:make-campaign* :seed 20261224))
@@ -2942,5 +2942,31 @@
                       (= cd-saved 12)
                       (some (lambda (e) (search "IMPERIAL FOUNDRY MOBILIZED" (fourth e)))
                             (s:camp-chronicle camp)))))))))
+
+;; 175. P296 40 Imperial Court Dilemmas (Red Cliffs Fire-Ship Strategist & Imperial Foundry Charter)
+(let* ((camp (s:make-campaign* :seed 29601 :player-culture :river-bureaucrats))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (fdil (find :red-cliffs-strategist s::*court-dilemmas* :key (lambda (x) (getf x :id))))
+       (idil (find :imperial-foundry-charter s::*court-dilemmas* :key (lambda (x) (getf x :id)))))
+  (let* ((set (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+         (cap (s:found-city camp (s:army-id set)))
+         (ban (find :banner (s:house-armies camp pid) :key #'s:army-kind)))
+    (setf (s:house-coin ph) 250 (s:house-stone ph) 20 (s:house-lore ph) 10
+          (s:city-port-p cap) nil (s:city-prod-bank cap) 0
+          (s:army-morale ban) 72)
+    (setf (s:camp-dilemma camp) fdil)
+    (let ((m1 (s:resolve-dilemma camp :a)))
+      (setf (s:camp-dilemma camp) idil)
+      (let ((m2 (s:resolve-dilemma camp :a)))
+        (check "Red Cliffs Strategist (Cap Port/+30L/:river-rat) & Imperial Foundry Charter (+85S/+25P/+10 Mor) work cleanly"
+               (and fdil idil
+                    (search "RED CLIFFS DOCTRINE" m1)
+                    (s:city-port-p cap)
+                    (= (s:house-lore ph) 40)
+                    (search "IMPERIAL BLAST FURNACES" m2)
+                    (= (s:house-stone ph) 105)
+                    (= (s:city-prod-bank cap) 25)
+                    (= (s:army-morale ban) 82)))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

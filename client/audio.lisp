@@ -59,7 +59,7 @@
         (write-le16 buf (+ 44 (* i 2)) s)))))
 
 (defparameter *all-cues*
-  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil :highway :decree :market :veteran :marriage :spy :ambush :title :network :banquet :metropolis :mastery :sap :rally :beacon :nemesis :convoy :jubilee :exam :guard))
+  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil :highway :decree :market :veteran :marriage :spy :ambush :title :network :banquet :metropolis :mastery :sap :rally :beacon :nemesis :convoy :jubilee :exam :guard :fireship :foundry))
 
 (defun synthesize-cue-wav (cue)
   "Synthesize a procedural antiquity SFX cue to 16-bit mono PCM WAV bytes."
@@ -111,7 +111,9 @@
                 (:convoy    0.60f0)
                 (:jubilee   0.76f0)
                 (:exam      0.68f0)
-                (:guard     0.74f0)))
+                (:guard     0.74f0)
+                (:fireship  0.72f0)
+                (:foundry   0.68f0)))
          (n (round (* dur *sample-rate*)))
          (samples (make-array n :element-type 'single-float :initial-element 0f0))
          (twopi (* 2.0d0 pi))
@@ -565,7 +567,25 @@
                          (env (* (min 1.0d0 (* lt 100.0d0)) (exp (* -4.2d0 lt))))
                          (horn (* env (+ (sin (* twopi nf lt)) (* 0.46d0 (sin (* twopi (* 2.0d0 nf) lt)))
                                          (* 0.20d0 (sin (* twopi (* 3.0d0 nf) lt)))))))
-                    (* 0.28d0 (+ drum horn)))))))
+                    (* 0.28d0 (+ drum horn))))
+                 (:fireship
+                  ;; Red Cliffs Fire-Ship Ambush: sweeping fire-whoosh + deep bronze naval gong (130.8 Hz) + crackling embers!
+                  (let* ((whoosh (* 0.45d0 (sin (* pi (min 1.0d0 (/ ti 0.65d0))))
+                                    (+ (sin (* twopi (+ 140.0d0 (* 220.0d0 ti)) ti))
+                                       (* 0.50d0 (sin (* twopi 830.0d0 ti)))
+                                       (* 0.35d0 (sin (* twopi 1610.0d0 ti))))))
+                         (gong (* 0.52d0 (exp (* -2.8d0 ti))
+                                  (+ (sin (* twopi 130.8d0 ti)) (* 0.45d0 (sin (* twopi 261.6d0 ti)))))))
+                    (* 0.26d0 (+ whoosh gong))))
+                 (:foundry
+                  ;; Imperial Arsenal & Foundry Mobilization: triple iron hammer-on-anvil clangs + warm forge resonance!
+                  (let* ((ht (mod ti 0.22d0))
+                         (env (* (min 1.0d0 (* ht 240.0d0)) (exp (* -12.5d0 ht))))
+                         (clang (* env (+ (sin (* twopi 740.0d0 ht))
+                                          (* 0.55d0 (sin (* twopi 1480.0d0 ht)))
+                                          (* 0.30d0 (sin (* twopi 2390.0d0 ht))))))
+                         (bellows (* 0.28d0 (exp (* -2.2d0 ti)) (sin (* twopi 110.0d0 ti)))))
+                    (* 0.28d0 (+ clang bellows)))))))
         (setf (aref samples i) (float val 1f0))))
     (encode-pcm16-wav samples)))
 
