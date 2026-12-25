@@ -67,6 +67,7 @@
    (active-clash :initform nil :accessor active-clash)
    (battle-report :initform nil :accessor battle-report)
    (battle-speed :initform 1 :accessor battle-speed)
+   (battle-paused-p :initform nil :accessor battle-paused-p)
    (battle-orbit :initform 0f0 :accessor battle-orbit)
    (battle-zoom  :initform 1f0 :accessor battle-zoom)
    (march-from-id :initform nil :accessor march-from-id)
@@ -1349,7 +1350,7 @@
 (defun paint (v c x y w h)
   (ensure-render-backend v)
   (let* ((camp (camp v)) (ph (s:player-house camp)))
-    (when (or (dirty-3d v) (plusp (wego-anim v)) (eq (view-mode v) :battle))
+    (when (or (dirty-3d v) (plusp (wego-anim v)) (and (eq (view-mode v) :battle) (not (battle-paused-p v))))
       (let ((t0 (get-internal-real-time)))
         (if (and (member (view-mode v) '(:battle :clash-prompt)) (active-clash v))
             (sc:render-battle-3d (surf3d v) (s:clash-battle (active-clash v)) (anim-phase v)
@@ -1489,10 +1490,11 @@
     (if (and (eq (view-mode v) :battle) (active-clash v))
         (let ((bat (s:clash-battle (active-clash v))))
           (lacquer-box c (+ x 12) (+ y 52) (- w 24) 52 +bg+)
-          (put c (+ x 24) (+ y 62) +gold+ (format nil "~a (~d%)  vs  ~a (~d%)   [Speed ~dx · Space/X Skip]"
-                                                  (b:battle-att-name bat) (round (b:battle-att-morale bat))
-                                                  (b:battle-def-name bat) (round (b:battle-def-morale bat))
-                                                  (battle-speed v)))
+          (put c (+ x 24) (+ y 62) +gold+
+               (format nil "~a (~d%)  vs  ~a (~d%)   [~a · Space Pause · X Skip]"
+                       (b:battle-att-name bat) (round (b:battle-att-morale bat))
+                       (b:battle-def-name bat) (round (b:battle-def-morale bat))
+                       (if (battle-paused-p v) "PAUSED" (format nil "Speed ~dx" (battle-speed v)))))
           (let ((low-a (< (b:battle-att-morale bat) 35f0))
                 (low-d (< (b:battle-def-morale bat) 35f0)))
             (paint-bar c (+ x 24) (+ y 84) (floor (- w 80) 2) 10 (round (b:battle-att-morale bat)) (if low-a +bad+ +ok+))
@@ -1547,7 +1549,7 @@
     (let* ((in-bat (and (eq (view-mode v) :battle) (active-clash v)))
            (in-place (eq (view-mode v) :place-tile))
            (hints (cond
-                    (in-bat "[E] Speed 1x/2x/4x · [Left/Right] Orbit · [Z/C] Zoom · [Space/X] Skip")
+                    (in-bat "[Space] Pause · [E] Speed · [Left/Right] Orbit · [Z/C] Zoom · [X] Skip")
                     (in-place "[Q/E] Build Type   [WASD] Pick Hex   [A] Confirm   [B] Cancel")
                     (t "[Q] Queue  [L] Radial  [R] Lens  [X] Lisp  [Y] Ledger  [Enter] WeGo")))
            (cw (max 8 (measure-text "M" :font :mono)))
@@ -1608,12 +1610,16 @@
        (when (active-clash v)
          (let ((bat (s:clash-battle (active-clash v))))
            (case act
-             ((:x :a :start)
+             (:a
+              (setf (battle-paused-p v) (not (battle-paused-p v)) (dirty-3d v) t)
+              (au:play-sfx :click))
+             ((:x :start)
               (b:resolve-battle-instant bat)
               (let ((rep (s:build-battle-report camp (active-clash v))))
                 (s:apply-battle-outcome camp (active-clash v))
-                (au:play-sfx (if (eq (getf rep :winner) :attacker) :found :breach))
+                (au:play-sfx (if (eq (getf rep :winner) :attacker) :victory :breach))
                 (setf (battle-report v) rep
+                      (battle-paused-p v) nil
                       (active-clash v) nil
                       (view-mode v) :battle-result
                       (dirty-3d v) t)))
@@ -1655,7 +1661,7 @@
                   (when aa (setf (s:army-ritual aa) nxt)))
                 (au:play-sfx :click)
                 (setf (dirty-3d v) t))))
-           (:a (au:play-sfx :horn) (setf (view-mode v) :battle (dirty-3d v) t))
+           (:a (au:play-sfx :horn) (setf (battle-paused-p v) nil (view-mode v) :battle (dirty-3d v) t))
            (:x (when cl
                  (b:resolve-battle-instant (s:clash-battle cl))
                  (let ((rep (s:build-battle-report camp cl)))
@@ -2215,7 +2221,7 @@
   (multiple-value-bind (v kb) (live-view session)
     (and v kb
          (or (plusp (wego-anim v))
-             (eq (view-mode v) :battle)
+             (and (eq (view-mode v) :battle) (not (battle-paused-p v)))
              (and (eq (view-mode v) :ledger) (= (ledger-tab v) 5) (replay-playing-p v))
              (not (zerop (p:pads-mask (pads v))))
              (plusp (hash-table-count (held-keys v)))
@@ -2298,7 +2304,7 @@
         (setf (dirty-3d v) t)
         (ui-invalidate v))
       ;; Live 3D Auto-Battler playback (with synchronized Duel, Ritual, Volley & Gate-Breach audio!)
-      (when (and (eq (view-mode v) :battle) (active-clash v))
+      (when (and (eq (view-mode v) :battle) (active-clash v) (not (battle-paused-p v)))
         (let* ((bat (s:clash-battle (active-clash v)))
                (was-duel (b:battle-duel-state bat))
                (was-gate (> (b:battle-gate-hp bat) 0f0))
@@ -2421,7 +2427,7 @@
                 (b:battle-duel-x bat) 0f0 (b:battle-duel-y bat) 0f0
                 (b:battle-duel-att-hp bat) 78f0 (b:battle-duel-def-hp bat) 64f0)
           (push "OFFICER DUEL! Lin Zhao (VAL 86) challenges Wei Chong (VAL 82)!" (b:battle-log bat)))
-        (setf (active-clash v) cl (battle-orbit v) 0f0 (battle-zoom v) 1f0 (view-mode v) mode (dirty-3d v) t)
+        (setf (active-clash v) cl (battle-paused-p v) nil (battle-orbit v) 0f0 (battle-zoom v) 1f0 (view-mode v) mode (dirty-3d v) t)
         (ui-invalidate v)
         (live-state)))))
 
