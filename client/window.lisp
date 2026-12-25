@@ -1713,15 +1713,16 @@
               (ry (+ by 54))
               (rects nil))
          (lacquer-box c bx by bw bh #x0e1413f6)
-         (canvas-fill-rect c (+ bx 4) (+ by 4) (- bw 8) 3 +gold+)
-         (put c (+ bx 20) (+ by 15) +gold+ "IMPERIAL S-EXPR ARCHIVE · 5-SLOT SAVE MANAGER (v2)")
+         (canvas-fill-rect c (+ bx 6) (+ by 6) (- bw 12) 30 +vellum+)
+         (canvas-fill-rect c (+ bx 6) (+ by 36) (- bw 12) 1 +border+)
+         (let ((sw (hanko-seal c (+ bx 16) (+ by 11) "SAVE" #x28564cff #x74cbb8ff)))
+           (put-serif c (+ bx 24 sw) (+ by 12) +gold+ "Imperial S-Expr Archive · 5-Slot Save Manager (v2)" :style :title))
          (let* ((cw-m (max 8 (measure-text "M" :font :mono)))
                 (cur-badge (format nil "LIVE: Y~d ~a · ~dC · ~dT"
                                    (s:camp-year camp) (d:season-label (s:camp-season camp))
                                    (length (s:house-cities camp (s:house-id ph)))
                                    (length (s:house-techs ph)))))
            (put c (- (+ bx bw -20) (* (length cur-badge) cw-m)) (+ by 15) +jade+ cur-badge))
-         (canvas-fill-rect c (+ bx 18) (+ by 40) (- bw 36) 1 +inner+)
          (loop for entry in meta for i from 0
                for sl = (car entry) for info = (cdr entry)
                for active = (= i sel) do
@@ -1769,11 +1770,12 @@
               (ry (+ by 54))
               (rects nil))
          (lacquer-box c bx by bw bh #x0e1413f6)
-         (canvas-fill-rect c (+ bx 4) (+ by 4) (- bw 8) 3 +gold+)
-         (put c (+ bx 20) (+ by 15) +gold+ "IMPERIAL DYNASTY SETUP · PROCEDURAL ANTIQUITY CAMPAIGN")
-         (canvas-fill-rect c (+ bx 18) (+ by 40) (- bw 36) 1 +inner+)
+         (canvas-fill-rect c (+ bx 6) (+ by 6) (- bw 12) 30 +vellum+)
+         (canvas-fill-rect c (+ bx 6) (+ by 36) (- bw 12) 1 +border+)
+         (let ((sw (hanko-seal c (+ bx 16) (+ by 11) "NEW" +lacquer+)))
+           (put-serif c (+ bx 24 sw) (+ by 12) +gold+ "Imperial Dynasty Setup · Procedural Antiquity Campaign" :style :title))
          ;; Left Column: 4 Playable Antiquity Cultures
-         (put c (+ bx 20) ry +jade+ "SELECT STARTING CULTURE  [W/S or Click]:") (incf ry 26)
+         (put-serif c (+ bx 20) ry +jade+ "Select Starting Culture  [W/S or Click]" :style :head) (incf ry 26)
          (loop for cd in cultures for i from 0
                for active = (= i csel)
                for col = (d:culture-color cd)
@@ -1781,9 +1783,10 @@
            (lacquer-box c (+ bx 20) ry 436 74 (if active #x1f2d29ff #x141b19ff))
            (canvas-fill-rect c (+ bx 20) ry 8 74 swatch)
            (when active (canvas-fill-rect c (+ bx 28) (+ ry 2) 426 2 +gold+))
-           (put c (+ bx 38) (+ ry 8) (if active +gold+ +ink+)
-                (format nil "~a~a  (~a)" (if active "> " "  ") (d:culture-name cd)
-                        (d:formation-name (d:find-formation (d:culture-formation cd)))))
+           (put-serif c (+ bx 38) (+ ry 8) (if active +gold+ +ink+)
+                      (format nil "~a~a  (~a)" (if active "> " "  ") (d:culture-name cd)
+                              (d:formation-name (d:find-formation (d:culture-formation cd))))
+                      :style :head)
            (put c (+ bx 38) (+ ry 30) +jade+
                 (case (d:culture-id cd)
                   (:river-bureaucrats "Heritage: +1 Grain Supply Reach & +10% Harvest")
@@ -1834,11 +1837,11 @@
                  (setf (bust-for v) prev-off)
                  (sc:render-officer-bust-3d (surf-bust v) prev-off :yaw 0.24f0 :culture-id sel-cid)
                  (upload-surface (surf-bust v) (stage-bust v)))
-               (canvas-fill-rect c (+ rx 12) (+ by-card 14) 94 102 #x0a0f0eff)
-               (blit-nearest c (stage-bust v) (surf-bust v) (+ rx 14) (+ by-card 16) 90 98))
-             (put c (+ rx 118) (+ by-card 16) +gold+ (d:culture-name sel-cd))
-             (put c (+ rx 118) (+ by-card 38) +jade+
-                  (format nil "Signature: ~a" (d:formation-name (d:find-formation (d:culture-formation sel-cd)))))
+               (rotk-bust-alcove c (+ rx 12) (+ by-card 12) 96 104)
+               (blit-nearest c (stage-bust v) (surf-bust v) (+ rx 15) (+ by-card 15) 90 98))
+             (put-serif c (+ rx 118) (+ by-card 14) +gold+ (d:culture-name sel-cd) :style :head)
+             (put-serif c (+ rx 118) (+ by-card 36) +jade+
+                        (format nil "Signature: ~a" (d:formation-name (d:find-formation (d:culture-formation sel-cd)))) :style :italic)
              (put c (+ rx 118) (+ by-card 60) +ink+ "Start: Lone Settler + 1st Banner")
              (put c (+ rx 118) (+ by-card 82) +muted+ "Win: Hegemony · Mandate · Archive")
              (put c (+ rx 118) (+ by-card 102) +muted+ "All 3D Cities & Busts match Culture")))
@@ -1869,16 +1872,18 @@
               (sel (mod (build-idx v) (length *city-builds*)))
               (ry (+ by 52)))
          (lacquer-box c bx by bw bh #x0e1413f6)
-         (canvas-fill-rect c (+ bx 4) (+ by 4) (- bw 8) 3 +gold+)
-         (put c (+ bx 18) (+ by 14) +gold+
-              (format nil "CITY BUILD QUEUE · ~a (Pop ~d · Wall Lv.~d · ~dP/T~a)"
-                      (if ct (s:city-name ct) "City") (if ct (s:city-pop ct) 0)
-                      (if ct (s:city-wall-level ct) 1) prod
-                      (if (and ct (plusp (s:city-besieged-turns ct))) " BESIEGED" "")))
+         (canvas-fill-rect c (+ bx 6) (+ by 6) (- bw 12) 30 +vellum+)
+         (canvas-fill-rect c (+ bx 6) (+ by 36) (- bw 12) 1 +border+)
+         (let ((sw (hanko-seal c (+ bx 16) (+ by 11) "BLD" #x2c6452ff #x78cfaeff)))
+           (put-serif c (+ bx 24 sw) (+ by 12) +gold+
+                      (format nil "City Build Queue · ~a (Pop ~d · Wall Lv.~d · ~dP/T~a)"
+                              (if ct (s:city-name ct) "City") (if ct (s:city-pop ct) 0)
+                              (if ct (s:city-wall-level ct) 1) prod
+                              (if (and ct (plusp (s:city-besieged-turns ct))) " BESIEGED" ""))
+                      :style :head))
          (let* ((cw-m (max 8 (measure-text "M" :font :mono)))
                 (c-badge (format nil "TREASURY: ~d COIN" (s:house-coin ph))))
            (put c (- (+ bx bw -18) (* (length c-badge) cw-m)) (+ by 14) +jade+ c-badge))
-         (canvas-fill-rect c (+ bx 16) (+ by 38) (- bw 32) 1 +inner+)
          (when ct
            (let ((rects nil))
              (loop for bid across *city-builds* for i from 0
@@ -1958,9 +1963,12 @@
               (bw (min (- w 52) 860)) (bh (min (- h 92) 480))
               (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2))))
          (lacquer-box c bx by bw bh #x0c1110f5)
-         (canvas-fill-rect c (+ bx 4) (+ by 4) (- bw 8) 3 +gold+)
-         (put c (+ bx 18) (+ by 14) +gold+
-              (format nil "INSPECT (X) [~d/~d] · ~a" (1+ pi-idx) np title))
+         (canvas-fill-rect c (+ bx 6) (+ by 6) (- bw 12) 30 +vellum+)
+         (canvas-fill-rect c (+ bx 6) (+ by 36) (- bw 12) 1 +border+)
+         (let ((sw (hanko-seal c (+ bx 16) (+ by 11) "LISP" #x284e58ff #x78c4d8ff)))
+           (put-serif c (+ bx 24 sw) (+ by 12) +gold+
+                      (format nil "Inspect (X) [~d/~d] · ~a" (1+ pi-idx) np title)
+                      :style :head))
          (multiple-value-bind (mc fc) (doc:active-doctrine-counts)
            (multiple-value-bind (summary sev) (doc:reload-status-summary)
              (let* ((cw (max 8 (measure-text "M" :font :mono)))
@@ -2299,13 +2307,15 @@
               (ry (+ by 52))
               (hrects nil))
          (lacquer-box c bx by bw bh #x0e1413f6)
-         (canvas-fill-rect c (+ bx 4) (+ by 4) (- bw 8) 3 +gold+)
-         (put c (+ bx 18) (+ by 15) +gold+
-              (case pg
-                (0 "DEFREIGN FIELD MANUAL (1/3) · CONTROLS, CAMERA & HYBRID MOUSE")
-                (1 "DEFREIGN FIELD MANUAL (2/3) · WARFARE, SEASONS, OMENS & OATHS")
-                (t "DEFREIGN FIELD MANUAL (3/3) · LOGISTICS, STATECRAFT & DOCTRINES")))
-         (canvas-fill-rect c (+ bx 16) (+ by 40) (- bw 32) 1 +inner+)
+         (canvas-fill-rect c (+ bx 6) (+ by 6) (- bw 12) 30 +vellum+)
+         (canvas-fill-rect c (+ bx 6) (+ by 36) (- bw 12) 1 +border+)
+         (let ((sw (hanko-seal c (+ bx 16) (+ by 11) (format nil "P~d/3" (1+ pg)) #x2d584aff #x78cfaeff)))
+           (put-serif c (+ bx 24 sw) (+ by 12) +gold+
+                      (case pg
+                        (0 "DEFREIGN Field Manual (1/3) · Controls, Camera & Hybrid Mouse")
+                        (1 "DEFREIGN Field Manual (2/3) · Warfare, Seasons, Omens & Oaths")
+                        (t "DEFREIGN Field Manual (3/3) · Logistics, Statecraft & Doctrines"))
+                      :style :title))
          (case pg
            (0
             (put c (+ bx 20) ry +jade+ "GAMEPAD (Zero-C evdev)               KEYBOARD & HYBRID MOUSE") (incf ry 24)
@@ -2396,19 +2406,21 @@
               (bw (min (- w 44) 860)) (bh (min (- h 78) 510))
               (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2))))
          (lacquer-box c bx by bw bh #x141210f7)
-         (canvas-fill-rect c (+ bx 6) (+ by 6) (- bw 12) 4 (if defeat-p +lacquer+ +gold+))
-         (put c (+ bx 22) (+ by 18) (if defeat-p +lacquer+ +gold+)
-              (if defeat-p
-                  "DYNASTIC FALL · YOUR IMPERIAL SEAT HAS FALLEN"
-                  (format nil "IMPERIAL MANDATE ACHIEVED · ~a VICTORY!"
-                          (string-upcase (symbol-name (or (s:camp-victory camp) :score))))))
+         (canvas-fill-rect c (+ bx 6) (+ by 6) (- bw 12) 32 +vellum+)
+         (canvas-fill-rect c (+ bx 6) (+ by 38) (- bw 12) 1 (if defeat-p +lacquer+ +gold+))
+         (let ((sw (hanko-seal c (+ bx 16) (+ by 12) (if defeat-p "FALL" "SEAL") (if defeat-p +lacquer+ #x9a6d1dff) (if defeat-p +seal-rim+ +gold+))))
+           (put-serif c (+ bx 24 sw) (+ by 13) (if defeat-p +lacquer+ +gold+)
+                      (if defeat-p
+                          "Dynastic Fall · Your Imperial Seat Has Fallen"
+                          (format nil "Imperial Mandate Achieved · ~a Victory!"
+                                  (string-capitalize (symbol-name (or (s:camp-victory camp) :score)))))
+                      :style :title))
          (let* ((cw-m (max 8 (measure-text "M" :font :mono)))
                 (sc-badge (format nil "SCORE ~d · Y~d ~a"
                                   (s:house-score camp ph) (s:camp-year camp) (d:season-label (s:camp-season camp)))))
-           (put c (- (+ bx bw -22) (* (length sc-badge) cw-m)) (+ by 18) +jade+ sc-badge))
-         (canvas-fill-rect c (+ bx 18) (+ by 42) (- bw 36) 1 +inner+)
+           (put c (- (+ bx bw -22) (* (length sc-badge) cw-m)) (+ by 16) +jade+ sc-badge))
          ;; Top Hero Officer 3D Bust (left) + Dynasty Reason & Summary (center) + Final 48x32 Empire Map (right)
-         (let ((top-y (+ by 52)))
+         (let ((top-y (+ by 50)))
            (when hero
              (unless (stage-bust v) (setf (stage-bust v) (make-rgba-canvas +bust-w+ +bust-h+)))
              (unless (eq (bust-for v) hero)
@@ -2416,23 +2428,22 @@
                (sc:render-officer-bust-3d (surf-bust v) hero :yaw 0.24f0
                                           :culture-id (s:house-culture-id ph))
                (upload-surface (surf-bust v) (stage-bust v)))
-             (canvas-fill-rect c (+ bx 20) top-y 106 118 #x0a0f0eff)
-             (canvas-fill-rect c (+ bx 20) top-y 106 1 +gold+)
-             (canvas-fill-rect c (+ bx 20) (+ top-y 117) 106 1 +gold+)
+             (rotk-bust-alcove c (+ bx 20) top-y 106 118)
              (blit-nearest c (stage-bust v) (surf-bust v) (+ bx 23) (+ top-y 3) 100 112))
            ;; Center summary block
            (let ((tx (+ bx (if hero 140 22)))
                  (ry top-y))
              (when hero
-               (put c tx ry +gold+ (format nil "CHAMPION: ~a" (s:officer-name hero)))
-               (incf ry 20)
-               (put c tx ry +jade+ (format nil "~a · ~dW ~dD ~dS"
-                                           (s:officer-epithet hero)
-                                           (s:officer-wins hero) (s:officer-duels hero) (s:officer-sieges hero)))
-               (incf ry 24))
+               (put-serif c tx ry +gold+ (format nil "Champion: ~a" (s:officer-name hero)) :style :head)
+               (incf ry 21)
+               (put-serif c tx ry +jade+ (format nil "~a · ~dW ~dD ~dS"
+                                                 (s:officer-epithet hero)
+                                                 (s:officer-wins hero) (s:officer-duels hero) (s:officer-sieges hero))
+                          :style :italic)
+               (incf ry 23))
              (dolist (ln (wrap-text (or (s:camp-victory-reason camp) "Your dynasty endures across the continent.") 48))
                (when (< ry (+ top-y 114))
-                 (put c tx ry +ink+ ln)
+                 (put-serif c tx ry +ink+ ln :style :body)
                  (incf ry 19)))
              (put c tx (+ top-y 120) +muted+
                   (format nil "Cities: ~d/~d · Techs: ~d · Annals: ~d"
@@ -2466,8 +2477,8 @@
                  (canvas-fill-rect c cx cy 4 4 ccol)))))
          ;; Middle: Imperial Hall of Fame Top-5 Leaderboard
          (let ((hy (+ by 204)))
-           (canvas-fill-rect c (+ bx 18) hy (- bw 36) 1 +inner+)
-           (put c (+ bx 22) (+ hy 10) +gold+ "IMPERIAL HALL OF FAME · GREATEST DYNASTIC REIGNS:")
+           (brass-divider c (+ bx 18) hy (- bw 36))
+           (put-serif c (+ bx 22) (+ hy 10) +gold+ "Imperial Hall of Fame · Greatest Dynastic Reigns" :style :head)
            (let ((ry (+ hy 36)))
              (if hof
                  (loop for e in (subseq hof 0 (min 5 (length hof))) for rank from 1 do
@@ -2533,27 +2544,22 @@
               (max-ch (max 34 (floor (- (+ bx bw -20) tx) cw)))
               (ry (+ by 84)))
          (lacquer-box c bx by bw bh #x141210f6)
-         (canvas-fill-rect c (+ bx 4) (+ by 4) (- bw 8) 3 (if envoy-p +bad+ (if omen-p +jade+ +gold+)))
-         ;; Category emblem pill + Year/Season
-         (let ((cat-lbl (cond (envoy-p "ENVOY OVERTURE")
-                              (omen-p "OMEN PETITION")
-                              (t "COURT DECREE")))
-               (cat-bg (cond (envoy-p #x3a1c1cff) (omen-p #x18302aff) (t #x312614ff)))
-               (cat-fg (cond (envoy-p +gold+) (omen-p +jade+) (t +gold+))))
-           (let ((catw (+ 16 (* (length cat-lbl) cw))))
-             (canvas-fill-rect c (+ bx 18) (+ by 14) catw 22 cat-bg)
-             (canvas-fill-rect c (+ bx 18) (+ by 14) catw 1 +border+)
-             (canvas-fill-rect c (+ bx 18) (+ by 35) catw 1 +border+)
-             (canvas-fill-rect c (+ bx 18) (+ by 14) 1 22 +border+)
-             (canvas-fill-rect c (+ bx 18 catw -1) (+ by 14) 1 22 +border+)
-             (put c (+ bx 26) (+ by 18) cat-fg cat-lbl)
-             (put c (+ bx 28 catw) (+ by 18) +gold+
-                  (format nil "Year ~d ~a" (s:camp-year camp) (d:season-label (s:camp-season camp))))))
+         (canvas-fill-rect c (+ bx 6) (+ by 6) (- bw 12) 32 +vellum+)
+         (canvas-fill-rect c (+ bx 6) (+ by 38) (- bw 12) 1 (if envoy-p +bad+ (if omen-p +jade+ +border+)))
+         ;; Carved hanko seal + Year/Season
+         (let* ((cat-seal (cond (envoy-p "ENVOY") (omen-p "OMEN") (t "EDICT")))
+                (cat-fill (cond (envoy-p +lacquer+) (omen-p #x276258ff) (t #x8b6220ff)))
+                (cat-rim  (cond (envoy-p +seal-rim+) (omen-p #x7adbb0ff) (t +gold+)))
+                (sw (hanko-seal c (+ bx 16) (+ by 12) cat-seal cat-fill cat-rim)))
+           (put-serif c (+ bx 24 sw) (+ by 13) +gold+
+                      (format nil "~a · Year ~d ~a"
+                              (cond (envoy-p "Foreign Envoy Overture") (omen-p "Celestial Omen Petition") (t "Imperial Court Decree"))
+                              (s:camp-year camp) (d:season-label (s:camp-season camp)))
+                      :style :title))
          ;; Live Imperial Treasury readout on right of header so Coin/Grain affordability is unmistakable
          (let ((tstr (format nil "GRN ~d · COIN ~d · LORE ~d"
                              (s:house-grain ph) (s:house-coin ph) (s:house-lore ph))))
-           (put c (- (+ bx bw -20) (* (length tstr) cw)) (+ by 18) +jade+ tstr))
-         (canvas-fill-rect c (+ bx 18) (+ by 43) (- bw 36) 1 +inner+)
+           (put c (- (+ bx bw -20) (* (length tstr) cw)) (+ by 16) +jade+ tstr))
          ;; Left Sculpted 3D Counselor / Envoy Bust Alcove
          (when speaker
            (lacquer-box c px py pw (+ ph-box 42) #x0d1212ff)
@@ -2563,24 +2569,22 @@
              (sc:render-officer-bust-3d (surf-bust v) speaker :yaw 0.28f0
                                         :culture-id (and sp-house (s:house-culture-id sp-house)))
              (upload-surface (surf-bust v) (stage-bust v)))
-           (blit-nearest c (stage-bust v) (surf-bust v) (+ px 4) (+ py 4) (- pw 8) (- ph-box 6))
+           (rotk-bust-alcove c (+ px 4) (+ py 4) (- pw 8) (- ph-box 4))
+           (blit-nearest c (stage-bust v) (surf-bust v) (+ px 7) (+ py 7) (- pw 14) (- ph-box 10))
            (let* ((sname (s:officer-name speaker))
-                  (smax (max 10 (floor (- pw 10) cw)))
-                  (sfit (if (> (length sname) smax) (subseq sname 0 smax) sname))
                   (sub (if rival-h
                            (format nil "Envoy · ~a" (s:house-name rival-h))
-                           (format nil "Loy ~d% · S~d" (s:officer-loyalty speaker) (s:officer-stw speaker))))
-                  (subfit (if (> (length sub) smax) (subseq sub 0 smax) sub)))
-             (put c (+ px 6) (+ py ph-box 2) +gold+ sfit)
-             (put c (+ px 6) (+ py ph-box 20) +jade+ subfit)))
+                           (format nil "Loy ~d% · STW ~d" (s:officer-loyalty speaker) (s:officer-stw speaker)))))
+             (put-serif c (+ px 8) (+ py ph-box 4) +gold+ (fit-serif-text c sname (- pw 16) :style :seal) :style :seal)
+             (put-serif c (+ px 8) (+ py ph-box 22) +jade+ (fit-serif-text c sub (- pw 16) :style :italic) :style :italic)))
          (when dl
            (let* ((title (or (getf dl :title) "Imperial Petition"))
-                  (tfit (if (> (length title) max-ch) (format nil "~a..." (subseq title 0 (- max-ch 3))) title)))
-             (put c tx (+ by 54) +jade+ tfit))
-           (canvas-fill-rect c tx (+ by 76) (- (+ bx bw -20) tx) 1 +inner+)
+                  (tfit (fit-serif-text c title (- (+ bx bw -24) tx) :style :head)))
+             (put-serif c tx (+ by 52) +jade+ tfit :style :head))
+           (brass-divider c tx (+ by 76) (- (+ bx bw -20) tx))
            (dolist (ln (wrap-text (getf dl :body) max-ch))
              (when (< ry (+ by bh -148))
-               (put c tx ry +ink+ ln)
+               (put-serif c tx ry +ink+ ln :style :body)
                (incf ry 22)))
            (when speaker
              (let* ((cline (if rival-h
@@ -2588,8 +2592,8 @@
                                (format nil "~a · ~a (STW ~d · GUI ~d) awaits your seal."
                                        (s:officer-name speaker) (s:officer-epithet speaker)
                                        (s:officer-stw speaker) (s:officer-gui speaker))))
-                    (cfit (if (> (length cline) max-ch) (format nil "~a..." (subseq cline 0 (- max-ch 3))) cline)))
-               (put c tx (+ by bh -146) +muted+ cfit)))
+                    (cfit (fit-serif-text c cline (- (+ bx bw -24) tx) :style :italic)))
+               (put-serif c tx (+ by bh -146) +muted+ cfit :style :italic)))
            ;; Option A & B lacquer choice cards (clickable with mouse too!)
            (let* ((oy1 (+ by bh -120)) (oy2 (+ by bh -64))
                   (opt-max (max 40 (floor (- bw 60) cw)))
@@ -2618,13 +2622,15 @@
               (ry (+ by 52))
               (drects nil))
          (lacquer-box c bx by bw bh #x0e1413f6)
-         (canvas-fill-rect c (+ bx 4) (+ by 4) (- bw 8) 3 +gold+)
-         (put c (+ bx 20) (+ by 15) +gold+
-              (format nil "IMPERIAL COURT DISPATCH · Year ~d ~a" (s:camp-year camp) (d:season-label (s:camp-season camp))))
-         (let ((obadge (format nil "OMEN: ~a" (if omen-d (d:omen-name omen-d) "Clear Heavens"))))
-           (put c (- (+ bx bw -20) (* (length obadge) cw)) (+ by 15)
-                (if (eq (s:camp-omen camp) :clear-heavens) +jade+ +gold+) obadge))
-         (canvas-fill-rect c (+ bx 18) (+ by 40) (- bw 36) 1 +inner+)
+         (canvas-fill-rect c (+ bx 6) (+ by 6) (- bw 12) 30 +vellum+)
+         (canvas-fill-rect c (+ bx 6) (+ by 36) (- bw 12) 1 +border+)
+         (let ((sw (hanko-seal c (+ bx 16) (+ by 11) "NEWS" +lacquer+)))
+           (put-serif c (+ bx 24 sw) (+ by 12) +gold+
+                      (format nil "Imperial Court Dispatch · Year ~d ~a" (s:camp-year camp) (d:season-label (s:camp-season camp)))
+                      :style :title))
+         (let ((obadge (format nil "Omen: ~a" (if omen-d (d:omen-name omen-d) "Clear Heavens"))))
+           (put-serif c (- (+ bx bw -20) (measure-serif c obadge :style :italic)) (+ by 14)
+                      (if (eq (s:camp-omen camp) :clear-heavens) +jade+ +gold+) obadge :style :italic))
          (when next-om
            (let* ((fstr (format nil "ASTROLABE NEXT: ~a — ~a" (d:omen-name next-om) (d:omen-dispatch next-om)))
                   (fmax (max 40 (floor (- bw 52) cw)))
@@ -3047,14 +3053,15 @@
 
     ;; Floating WeGo Simultaneous Season Resolution Ribbon (when armies are marching!)
     (when (plusp (wego-anim v))
-      (let* ((rw 440) (rx (+ x (floor (- w 340 rw) 2))) (ry (+ y 54))
+      (let* ((rw 460) (rx (+ x (floor (- w 340 rw) 2))) (ry (+ y 54))
              (pct (min 100 (round (* 100f0 (wego-anim v))))))
-        (lacquer-box c rx ry rw 44 #x181410f2)
-        (canvas-fill-rect c (+ rx 4) (+ ry 4) (- rw 8) 2 +gold+)
-        (put c (+ rx 16) (+ ry 10) +gold+
-             (format nil "WEGO RESOLUTION · YEAR ~d ~a · MARCHING..."
-                     (s:camp-year camp) (string-upcase (d:season-label (s:camp-season camp)))))
-        (paint-bar c (+ rx 16) (+ ry 30) (- rw 32) 8 pct +gold+)))
+        (lacquer-box c rx ry rw 46 #x181410f2)
+        (let ((sw (hanko-seal c (+ rx 12) (+ ry 8) "WEGO" +lacquer+)))
+          (put-serif c (+ rx 20 sw) (+ ry 9) +gold+
+                     (format nil "Season Resolution · Year ~d ~a"
+                             (s:camp-year camp) (d:season-label (s:camp-season camp)))
+                     :style :head))
+        (paint-bar c (+ rx 14) (+ ry 32) (- rw 28) 7 pct +gold+)))
 
     ;; Direct Commandery Tile Architect Ribbon (100% Mouse + Pad + [1-6] Playable!)
     (when (and (eq (view-mode v) :place-tile) (place-city-id v))
@@ -3065,13 +3072,15 @@
              (ok (s:valid-tile-build-p camp (place-city-id v) bid (cur-q v) (cur-r v)))
              (cw (max 8 (measure-text "M" :font :mono)))
              (pw (min 790 (- w 368)))
-             (px (+ x 14)) (py (+ y 52)) (ph-box 108)
+             (px (+ x 14)) (py (+ y 52)) (ph-box 110)
              (prects nil))
         (lacquer-box c px py pw ph-box #x101615f4)
-        (canvas-fill-rect c (+ px 4) (+ py 4) (- pw 8) 3 (if ok +ok+ +gold+))
-        ;; Header: City Name + live site validity badge
-        (put c (+ px 14) (+ py 12) +gold+
-             (format nil "TILE ARCHITECT · ~a" (if ct (s:city-name ct) "Commandery")))
+        (canvas-fill-rect c (+ px 6) (+ py 6) (- pw 12) 26 +vellum+)
+        (canvas-fill-rect c (+ px 6) (+ py 32) (- pw 12) 1 (if ok +ok+ +border+))
+        ;; Header: Carved hanko seal + City Name + live site validity badge
+        (let ((sw (hanko-seal c (+ px 14) (+ py 9) "TILE" (if ok #x28664eff #x8b5820ff) (if ok #x78cfaeff +gold+))))
+          (put-serif c (+ px 22 sw) (+ py 10) +gold+
+                     (format nil "Tile Architect · ~a" (if ct (s:city-name ct) "Commandery")) :style :head))
         (let* ((vlbl (if ok "VALID SITE · [Space] Queue" "INVALID HEX · Pick Jade Ring"))
                (vw (+ 16 (* (length vlbl) cw)))
                (vx (- (+ px pw -14) vw)))
