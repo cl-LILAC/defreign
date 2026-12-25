@@ -483,7 +483,7 @@
   "Play up to MAX-TURNS autonomously and return detailed pacing & balance telemetry."
   (let* ((camp (s:make-campaign* :seed seed :player-culture player-culture))
          (t0 (get-internal-real-time))
-         (battles 0) (first-clash nil) (first-archive nil) (rumors 0) (revolts 0) (supply-cuts 0) (oaths 0) (market-trades 0))
+         (battles 0) (ambushes 0) (first-clash nil) (first-archive nil) (rumors 0) (revolts 0) (supply-cuts 0) (oaths 0) (market-trades 0))
     (loop while (and (null (s:camp-victory camp)) (< (s:camp-turn camp) max-turns)) do
       (incf market-trades (bot-step-player camp))
       (s:end-turn-wego camp)
@@ -494,6 +494,7 @@
         (let* ((bat (s:clash-battle cl))
                (ph  (s:player-house camp))
                (att-a (s:find-army camp (s:clash-att-army-id cl))))
+          (when (b:battle-ambush-p bat) (incf ambushes))
           (when (and att-a (eql (s:army-house-id att-a) (s:house-id ph)))
             (let ((smart-f (s:choose-tactical-formation ph (b:battle-arena bat) (b:battle-def-formation bat)
                                                         :general-gui 76
@@ -523,6 +524,8 @@
                                (s:house-officers camp (s:house-id (s:player-house camp))))))
       (append (campaign-summary-plist camp)
               (list :battles battles
+                    :ambushes ambushes
+                    :title-tier (s:house-title-tier (s:player-house camp))
                     :first-clash-turn first-clash
                     :first-archive-turn first-archive
                     :rumors rumors
@@ -555,16 +558,18 @@
         (tot-turns 0) (tot-battles 0) (rows nil))
     (format t "~&=== DEFREIGN 4-Culture Matrix (~d seeds x 4 cultures, max ~d turns) ===~%" count max-turns)
     (dolist (cul '(:river-bureaucrats :steppe-horselords :mountain-smiths :marsh-starseers))
-      (let ((m 0) (h 0) (a 0) (sc 0) (df 0) (tsum 0) (bsum 0) (osum 0) (msum 0) (vsum 0) (ksum 0))
+      (let ((m 0) (h 0) (a 0) (sc 0) (df 0) (tsum 0) (bsum 0) (ambsum 0) (osum 0) (msum 0) (vsum 0) (ksum 0) (empsum 0))
         (dotimes (i count)
           (let* ((seed (+ 7000 (* i 37)))
                  (res (run-bot-campaign :seed seed :player-culture cul :max-turns max-turns)))
             (incf tsum (getf res :turn))
             (incf bsum (getf res :battles))
+            (incf ambsum (or (getf res :ambushes) 0))
             (incf osum (or (getf res :oaths) 0))
             (incf msum (or (getf res :market-trades) 0))
             (incf vsum (or (getf res :veterans) 0))
             (incf ksum (or (getf res :kinships) 0))
+            (when (>= (or (getf res :title-tier) 1) 4) (incf empsum))
             (incf tot-turns (getf res :turn))
             (incf tot-battles (getf res :battles))
             (case (getf res :victory)
@@ -575,10 +580,11 @@
               (t (incf df)))))
         (let ((win-pct (floor (* 100 (+ m h a sc)) (max 1 count)))
               (avg-t (/ (float tsum 1.0) (float (max 1 count) 1.0))))
-          (format t "  ~18a | Win=~3d% (~2dM ~2dH ~2dA ~2dS ~2dD) | AvgT=~5,1f | B=~5d | Oath=~3d | Mkt=~3d | Vet=~3d | Kin=~2d~%"
-                  cul win-pct m h a sc df avg-t bsum osum msum vsum ksum)
+          (format t "  ~18a | Win=~3d% (~2dM ~2dH ~2dA ~2dS ~2dD) | AvgT=~5,1f | B=~5d | Amb=~3d | Emp=~2d | Oath=~3d | Vet=~3d | Kin=~2d~%"
+                  cul win-pct m h a sc df avg-t bsum ambsum empsum osum vsum ksum)
           (push (list :culture cul :win-pct win-pct :mandate m :hegemony h :ascendancy a :score sc :defeat df
-                      :avg-turns avg-t :battles bsum :oaths osum :market-trades msum :veterans vsum :kinships ksum)
+                      :avg-turns avg-t :battles bsum :ambushes ambsum :emperors empsum
+                      :oaths osum :market-trades msum :veterans vsum :kinships ksum)
                 rows))))
     (let* ((el (/ (float (- (get-internal-real-time) t0) 1.0d0)
                   (float internal-time-units-per-second 1.0d0)))

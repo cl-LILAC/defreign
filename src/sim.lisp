@@ -654,7 +654,7 @@ Signal/Mirror Optics tech (+10), and Court Academy censors (+8)."
                   (t                  "House of the Jade Seal")))
          (p-squads (case pcid
                      (:steppe-horselords '(:bronze-spear :bronze-chariot :composite-bow :war-drummer))
-                     (:mountain-smiths   '(:bronze-spear :bronze-spear :timber-ram :war-drummer))
+                     (:mountain-smiths   '(:bronze-spear :bronze-spear :composite-bow :timber-ram))
                      (:marsh-starseers   '(:bronze-spear :composite-bow :astrologer :war-drummer))
                      (t                  '(:bronze-spear :bronze-spear :composite-bow :war-drummer))))
          (starts nil))
@@ -3189,6 +3189,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
          (ambush-p (and (not def-c) (army-ambush-ready-p camp att-a)))
          (att-hp-m (* (if (house-has-tech-p ah :blood-bronze-plates) 1.15f0 1.0f0)
                       (if (house-has-tech-p ah :imperial-drills) 1.10f0 1.0f0)
+                      (if (eq (house-culture-id ah) :mountain-smiths) 1.06f0 1.0f0)
                       (if (officer-has-trait-p ag :disciplined) 1.10f0 1.0f0)
                       (if (house-has-deposit-p camp (house-id ah) :iron) 1.08f0 1.0f0)
                       (if (and ag (>= (officer-rank ag) 2)) 1.06f0 1.0f0)
@@ -3200,6 +3201,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                             (w:hex-ring-within (camp-map camp) q r 1)))
          (def-hp-m (* (if (house-has-tech-p dh :blood-bronze-plates) 1.15f0 1.0f0)
                       (if (house-has-tech-p dh :imperial-drills) 1.10f0 1.0f0)
+                      (if (eq (house-culture-id dh) :mountain-smiths) 1.06f0 1.0f0)
                       (if (officer-has-trait-p dg :disciplined) 1.10f0 1.0f0)
                       (if (officer-has-trait-p dg :iron-wall) 1.15f0 1.0f0)
                       (if near-fort-p 1.15f0 1.0f0)
@@ -3238,6 +3240,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                        (if (officer-has-trait-p dg :wind-caller) 8f0 0f0)))
          (siege-starv (if def-c (max 0.45f0 (- 1.0f0 (* 0.15f0 (float (city-besieged-turns def-c) 1f0)))) 1.0f0))
          (gate-m (* siege-starv
+                    (if (eq (house-culture-id dh) :mountain-smiths) 1.12f0 1.0f0)
                     (if (house-has-tech-p dh :star-fortifications) 1.45f0 1.0f0)
                     (if (officer-has-trait-p dg :iron-wall) 1.25f0 1.0f0))))
     (b:make-battle*
