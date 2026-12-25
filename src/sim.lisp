@@ -1298,8 +1298,12 @@
                                     (>= (camp-turn camp) 6)
                                     (= (mod (+ (camp-turn camp) (city-id c)) 9) 0)))
                  (want-wonder (and (house-has-tech-p h :imperial-foundry)
-                                   (not (some #'city-wonder-p cities))
-                                   (>= (city-wall-level c) 2)))
+                                   (>= (length cities) 3)
+                                   (not (some (lambda (ec)
+                                                (or (city-wonder-p ec)
+                                                    (assoc :grand-wonder (city-queue ec))))
+                                              (camp-cities camp)))
+                                   (>= (city-wall-level c) 3)))
                  (has-fort-p (some (lambda (hx)
                                      (and (eq (w:hex-improvement hx) :frontier-fort)
                                           (eql (w:hex-owner hx) hid)))
@@ -1723,9 +1727,13 @@
                         (camp-dispatch camp))))
               (setf (city-house-id dc) (army-house-id att)
                     (city-governor-id dc) nil
-                    (city-besieged-turns dc) 0)
+                    (city-besieged-turns dc) 0
+                    (city-wonder-turns dc) 0)
               (claim-commandery camp dc)
-              (let ((cmsg (format nil "~a captured the walled city of ~a!" (army-name att) (city-name dc))))
+              (let ((cmsg (if (city-wonder-p dc)
+                              (format nil "WONDER SEIZED! ~a captured ~a's Mandate Grand Wonder — countdown reset!"
+                                      (army-name att) (city-name dc))
+                              (format nil "~a captured the walled city of ~a!" (army-name att) (city-name dc)))))
                 (push cmsg (camp-dispatch camp))
                 (record-chronicle camp :battle cmsg))
               ;; Vassal Oaths: weakened rival down to 1 city may swear vassalage!
@@ -1992,6 +2000,24 @@
       ((house-has-tech-p ph :crown-of-silent-star)
        (setf (camp-victory camp) :ascendancy
              (camp-victory-reason camp) "Lost Archive Ascendancy: You united the Imperial Canon and the Crown of the Silent Star!"))
+      ((some (lambda (c)
+               (and (not (eql (city-house-id c) (house-id ph)))
+                    (city-wonder-p c)
+                    (>= (city-wonder-turns c) 24)
+                    (>= (length (house-cities camp (city-house-id c))) 3)
+                    (not (member (house-treaty-with camp (house-id ph) (city-house-id c)) '(:vassal :alliance)))))
+             (camp-cities camp))
+       (let* ((wc (find-if (lambda (c)
+                             (and (not (eql (city-house-id c) (house-id ph)))
+                                  (city-wonder-p c) (>= (city-wonder-turns c) 24)
+                                  (>= (length (house-cities camp (city-house-id c))) 3)
+                                  (not (member (house-treaty-with camp (house-id ph) (city-house-id c)) '(:vassal :alliance)))))
+                           (camp-cities camp)))
+              (wh (and wc (find-house camp (city-house-id wc)))))
+         (setf (camp-victory camp) :defeat
+               (camp-victory-reason camp)
+               (format nil "Rival Mandate Fall: ~a held the Grand Imperial Wonder at ~a for 24 seasons!"
+                       (if wh (house-name wh) "A Rival House") (if wc (city-name wc) "their capital")))))
       ((and (> (camp-turn camp) 1) (= p-cities 0)
             (not (some (lambda (a) (eq (army-kind a) :settler)) (house-armies camp (house-id ph)))))
        (setf (camp-victory camp) :defeat
@@ -2133,7 +2159,14 @@
              (g 6) (s 6) (co 8) (lo 6)
              (banners (count-if (lambda (a) (eq (army-kind a) :banner)) (house-armies camp hid))))
         (dolist (c (house-cities camp hid))
-          (when (city-wonder-p c) (incf (city-wonder-turns c)))
+          (when (city-wonder-p c)
+            (incf (city-wonder-turns c))
+            (when (and (not (house-player-p h))
+                       (member (city-wonder-turns c) '(12 18))
+                       (not (member (house-treaty-with camp (house-id (player-house camp)) hid) '(:vassal :alliance))))
+              (push (format nil "RIVAL MANDATE ALERT! ~a held the Grand Wonder at ~a for ~d/24 seasons — storm it!"
+                            (house-name h) (city-name c) (city-wonder-turns c))
+                    (camp-dispatch camp))))
           (let ((cprod (floor (* (+ 10 (* 2 (city-pop c))) (if (plusp (city-besieged-turns c)) 50 100)) 100)))
             (dolist (hx (w:hex-ring-within wm (city-q c) (city-r c) 2))
               (when (eql (w:hex-city-id hx) (city-id c))
@@ -2255,6 +2288,7 @@
                     (let ((rebel-h (find-if (lambda (rh) (not (eql (house-id rh) (city-house-id c)))) (camp-houses camp))))
                       (when rebel-h
                         (setf (city-house-id c) (house-id rebel-h) (officer-house-id o) (house-id rebel-h)
+                              (city-wonder-turns c) 0
                               (officer-loyalty o) 72)
                         (claim-commandery camp c)
                         (let ((rmsg (format nil "REVOLT! Governor ~a defected with ~a to ~a!"
