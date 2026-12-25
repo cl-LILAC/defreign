@@ -412,11 +412,12 @@
         (when (< (w:hex-distance hq hr (s:city-q ct) (s:city-r ct)) 5)
           (return nil))))))
 
-(defun draw-territory-borders (surf wm camp hx hq hr wx wy z1)
+(defun draw-territory-borders (surf wm camp hx hq hr wx wy z1 &optional (lens :clean))
   "Draw crisp Civ-style 3D Faction Territory Border Ribbons along outer Commandery boundaries."
   (let ((own (w:hex-owner hx)))
     (when own
       (let* ((h (s:find-house camp own))
+             (pid (s:house-id (s:player-house camp)))
              (col (and h (d:culture-color (d:find-culture (s:house-culture-id h)))))
              (br (if col (min 255 (+ (first col) 38)) 220))
              (bg (if col (min 255 (+ (second col) 34)) 180))
@@ -424,6 +425,14 @@
              (dirs (if (oddp hr) *edge-odd-dirs* *edge-even-dirs*))
              (rad (* +hex-rad+ 0.945f0))
              (rz (+ z1 3.5f0)))
+        (when (eq lens :diplomacy)
+          (let ((tr (if (eql own pid) :self (s:house-treaty-with camp pid own))))
+            (case tr
+              (:self      (setf br 108 bg 232 bb 188))
+              (:war       (setf br 248 bg  68 bb  58))
+              ((:alliance :vassal) (setf br 92 bg 236 bb 148))
+              (:trade     (setf br 248 bg 206 bb  92))
+              (t          (setf br 152 bg 176 bb 198)))))
         (r:with-z-bias (surf 40f0)
           (dotimes (ei 6)
             (let* ((dxy (aref dirs ei))
@@ -561,7 +570,7 @@
 
                       ;; Faction Territory Border Ribbons along outer Commandery edges!
                       (when (w:hex-owner hx)
-                        (draw-territory-borders surf wm camp hx hq hr wx wy z1))
+                        (draw-territory-borders surf wm camp hx hq hr wx wy z1 lens))
 
                       ;; Arched bridges & cobbled roads (biased cleanly above hex tops)
                       (when (or (w:hex-road-p hx) (w:hex-bridge-p hx))
