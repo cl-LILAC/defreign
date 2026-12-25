@@ -747,6 +747,14 @@
       (setf (ledger-tab-rects v) rects))
     (setf (ledger-row-rects v) nil)
     (let ((ry (+ by 48)) (rrects nil))
+      (flet ((lbtn (bx0 by0 bw0 bh0 lbl bg fg act)
+               (canvas-fill-rect c bx0 by0 bw0 bh0 bg)
+               (canvas-fill-rect c bx0 by0 bw0 1 +inner+)
+               (canvas-fill-rect c bx0 (+ by0 bh0 -1) bw0 1 +inner+)
+               (canvas-fill-rect c bx0 by0 1 bh0 +inner+)
+               (canvas-fill-rect c (+ bx0 bw0 -1) by0 1 bh0 +inner+)
+               (put c (+ bx0 8) (+ by0 (max 2 (floor (- bh0 14) 2))) fg lbl)
+               (push (list bx0 by0 (+ bx0 bw0) (+ by0 bh0) act) rrects)))
       (case tab
         (0 ;; IMPERIAL CANON (56 Techs · Filterable by Lane + Live Tech Scholar Card!)
          (let* ((lf (mod (canon-lane-filter v) 5))
@@ -776,7 +784,7 @@
            ;; Right-side Live Imperial Canon Tech Scholar Card!
            (let ((sel-t (and (plusp cnt) (nth sel items))))
              (when sel-t
-               (let* ((cw-card 330) (ch-card 314)
+               (let* ((cw-card 330) (ch-card 366)
                       (cx-card (+ bx bw (- cw-card) -18))
                       (cy-card (+ by 76))
                       (known (member (d:tech-id sel-t) (s:house-techs ph)))
@@ -811,18 +819,21 @@
                    (incf ty 8)
                    (put c (+ cx-card 16) ty +gold+ "EFFECT & UNLOCKS:") (incf ty 20)
                    (dolist (ln (wrap-text (d:tech-summary sel-t) 36))
-                     (when (< ty (+ cy-card ch-card -24))
+                     (when (< ty (+ cy-card 276))
                        (put c (+ cx-card 18) ty +ink+ ln)
                        (incf ty 19)))
                    (let ((next-techs (remove-if-not (lambda (dt) (member (d:tech-id sel-t) (d:tech-prereqs dt))) d:*canon-techs*)))
-                     (when (and next-techs (< ty (+ cy-card ch-card -38)))
-                       (incf ty 8)
+                     (when (and next-techs (< ty (+ cy-card 286)))
+                       (incf ty 6)
                        (put c (+ cx-card 16) ty +jade+ "LEADS TO:") (incf ty 20)
                        (dolist (nt next-techs)
-                         (when (< ty (+ cy-card ch-card -16))
+                         (when (< ty (+ cy-card 316))
                            (put c (+ cx-card 20) ty +ink+
                                 (format nil "-> ~a (E~d)" (d:tech-name nt) (d:tech-era nt)))
-                           (incf ty 19)))))))))))
+                           (incf ty 19))))))
+                 (canvas-fill-rect c (+ cx-card 14) (+ cy-card 320) (- cw-card 28) 1 +inner+)
+                 (lbtn (+ cx-card 14)  (+ cy-card 330) 146 26 "[A] Research"   #x1a2d28ee (if avail +gold+ +muted+) :a)
+                 (lbtn (+ cx-card 168) (+ cy-card 330) 148 26 "[X] Filter Lane" #x1b2624ee +jade+ :x))))))
         (1 ;; LOST ARCHIVES & RELIC VAULT (with Gilded Scholar & Ascendancy Card!)
          (let* ((wm (s:camp-map camp))
                 (monoliths (loop for hx across (w:wmap-hexes wm)
@@ -874,7 +885,7 @@
            ;; Right-side Gilded Lost Archive & Ascendancy Scholar Card!
            (let ((sel-t (and (plusp cnt) (nth sel items))))
              (when sel-t
-               (let* ((cw-card 330) (ch-card 352)
+               (let* ((cw-card 330) (ch-card 420)
                       (cx-card (+ bx bw (- cw-card) -18))
                       (cy-card (+ by 76))
                       (disc (member (d:tech-id sel-t) (s:house-discovered-archives ph)))
@@ -921,7 +932,11 @@
                             "CROWN OF SILENT STAR: MASTERED!"
                             (if crown-ready
                                 "CROWN OF SILENT STAR: UNLOCKED!"
-                                (format nil "Need ~d more Archive for Crown" (max 0 (- 2 disc-n))))))))))))
+                                (format nil "Need ~d more Archive for Crown" (max 0 (- 2 disc-n)))))))
+                 (canvas-fill-rect c (+ cx-card 14) (+ cy-card 344) (- cw-card 28) 1 +inner+)
+                 (lbtn (+ cx-card 14)  (+ cy-card 354) 146 26 "[A] Research"     #x1a2d28ee (if (and disc (not done)) +gold+ +muted+) :a)
+                 (lbtn (+ cx-card 168) (+ cy-card 354) 148 26 "[X] Court Relics" #x1b2624ee +jade+ :x)
+                 (lbtn (+ cx-card 14)  (+ cy-card 386) 302 26 "[G] Locate Nearest Ancient Monolith" #x2d2416ee +gold+ :gov))))))
         (2 ;; MORTAL COURT & CAPTIVES
          (put c (+ bx 18) ry +jade+ "Court · [A] Stipend · [C] Command Gen · [G] Gov · [L] Lt · [X] Relic/Ransom · [R] Execute")
          (incf ry 28)
@@ -1168,7 +1183,7 @@
                               (d:mandate-name (d:find-mandate (s:city-mandate ct)))))
                  (incf ry 23)))
            ;; Right-side Gilded Continental Power Rankings & Dynastic Score Breakdown Card!
-           (let* ((cw-card 330) (ch-card 352)
+           (let* ((cw-card 330) (ch-card 398)
                   (cx-card (+ bx bw (- cw-card) -18))
                   (cy-card (+ by 76))
                   (ranked (sort (copy-list (s:camp-houses camp)) #'>
@@ -1211,7 +1226,10 @@
                                   ((>= n 22) "III Imperial")
                                   ((>= n 10) "II Iron")
                                   (t "I Bronze Dawn")))
-                          (s:camp-seed camp))))))
+                          (s:camp-seed camp)))
+             (canvas-fill-rect c (+ cx-card 14) (+ cy-card 346) (- cw-card 28) 1 +inner+)
+             (lbtn (+ cx-card 14)  (+ cy-card 356) 146 28 "[A] Glide City" #x1a2d28ee (if items +gold+ +muted+) :a)
+             (lbtn (+ cx-card 168) (+ cy-card 356) 148 28 "[X] Build Queue" #x2d2416ee (if items +jade+ +muted+) :x))))
         (5 ;; BOLD EMERGENT ADDITION #3: DYNASTY CHRONICLE (FILTERABLE!) & ERA MAP REPLAY SCRUBBER!
          (let* ((snaps (s:camp-snapshots camp))
                 (nsnaps (length snaps))
@@ -1245,6 +1263,7 @@
                        for fit = (if (> (length txt) max-ch) (format nil "~a..." (subseq txt 0 (max 4 (- max-ch 3)))) txt)
                        while (< ry (+ by bh -40)) do
                    (when (= i fsel) (canvas-fill-rect c (+ bx 14) (- ry 3) annal-w 22 #x243430ff))
+                   (push (list (+ bx 14) (- ry 3) (+ bx 14 annal-w) (+ ry 19) i) rrects)
                    (put c (+ bx 20) ry (if (= i fsel) +ink+ col) fit)
                    (incf ry 23))))
            ;; Right Column: Interactive 48x32 Era Map History Replay Scrubber!
@@ -1315,11 +1334,18 @@
                              (canvas-fill-rect c (+ bx-i tw 1) (+ gy gh -4 (- rh-i)) tw rh-i #x5a8cc4ff)
                              (when (= si ridx)
                                (canvas-fill-rect c (- bx-i 1) (+ gy 2) 1 (- gh 4) +ink+))))))))
-                 (put c rx (+ my (* mh pxh) 88) (if (replay-playing-p v) +ok+ +muted+)
-                      (if (replay-playing-p v)
-                          "[PLAY] Space:Pause · Left/Right · [R] Export"
-                          "[PAUSE] Space:Play · Left/Right · [R] Export"))))))))
-      (setf (ledger-row-rects v) rrects))
+                 ;; Clickable Replay Scrubber, Filter & Annals Export Buttons (P105)
+                 (let ((rby (+ my (* mh pxh) 90)))
+                   (lbtn rx          rby 82  26 "[<] Prev" #x1c2220ee +ink+  :left)
+                   (lbtn (+ rx 88)   rby 166 26 (if (replay-playing-p v) "[Space] Pause" "[Space] Play")
+                         (if (replay-playing-p v) #x2c1a16ee #x1a2d28ee)
+                         (if (replay-playing-p v) +gold+ +ok+) :a)
+                   (lbtn (+ rx 260)  rby 88  26 "Next [>]" #x1c2220ee +ink+  :right)
+                   (lbtn rx          (+ rby 34) 170 26 "[X] Cycle Filter"  #x1b2624ee +jade+ :x)
+                   (lbtn (+ rx 176)  (+ rby 34) 172 26 "[R] Export Annals" #x2d2416ee +gold+ :rt))))))))
+      ;; Clickable bottom-right Close button across all 6 Ledger tabs!
+      (lbtn (+ bx bw -124) (+ by bh -34) 108 26 "[Esc] Close" #x221614ee +ink+ :b)
+      (setf (ledger-row-rects v) rrects)))
     (put c (+ bx 18) (+ by bh -26) +muted+ "[Q/E or LB/RB] Switch Tab · [W/S] Move · [A/D] Scrub/Confirm · [X] Alt · [B/Esc] Close")))
 
 (defun paint-sexpr-line (c x y line)
