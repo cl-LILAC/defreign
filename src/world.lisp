@@ -417,11 +417,17 @@ Packed into a flat fixnum vector of (q | r<<8) for O(1)-per-candidate, bit-ident
 (defparameter *bfs-queue*     (make-array +bfs-cap+ :element-type 'fixnum :initial-element 0))
 (defparameter *bfs-queue-qr*  (make-array +bfs-cap+ :element-type 'fixnum :initial-element 0))
 (defparameter *bfs-qorder*    (make-array +bfs-cap+ :element-type 'fixnum :initial-element 0))
+(declaim (type (simple-array (unsigned-byte 32) (32)) *bfs-u-bit*))
+(declaim (type (simple-array fixnum (32)) *bfs-u-q* *bfs-u-r*))
+(defparameter *bfs-u-bit*     (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *bfs-u-q*       (make-array 32 :element-type 'fixnum :initial-element 0))
+(defparameter *bfs-u-r*       (make-array 32 :element-type 'fixnum :initial-element 0))
 (defparameter *bfs-gen*       0)
 
 (defun run-house-supply-bfs-packed (wm house-id src-qr src-n blk-qr blk-n tgt-qr tgt-n season
                                     &key (max-range 7) (can-embark-river nil))
-  "Zero-alloc, bit-exact early-exit multi-source supply BFS for HOUSE-ID using packed (q | r<<8) fixnum arrays."
+  "Zero-alloc, bit-exact early-exit multi-source supply BFS for HOUSE-ID using packed (q | r<<8) fixnum arrays
+   with admissible triangle-inequality ellipse pruning (dist + hex-distance <= max-range)."
   (declare (optimize (speed 3) (safety 1))
            (type fixnum house-id)
            (type (integer 0 256) src-n blk-n tgt-n max-range)
@@ -438,6 +444,10 @@ Packed into a flat fixnum vector of (q | r<<8) for O(1)-per-candidate, bit-ident
          (queue *bfs-queue*)
          (q-qr *bfs-queue-qr*)
          (qorder *bfs-qorder*)
+         (u-bit *bfs-u-bit*)
+         (u-q *bfs-u-q*)
+         (u-r *bfs-u-r*)
+         (u-cnt 0)
          (winter-p (eq season :winter))
          (head 0)
          (tail 0)
@@ -445,6 +455,7 @@ Packed into a flat fixnum vector of (q | r<<8) for O(1)-per-candidate, bit-ident
          (enemy-bits 0)
          (use-early (and (> tgt-n 0) (<= tgt-n 30))))
     (declare (type (integer 0 256) w h)
+             (type (integer 0 32) u-cnt)
              (type (integer 0 2048) head tail)
              (type (unsigned-byte 32) unsettled enemy-bits)
              (type (simple-array t (*)) hexes))
@@ -462,7 +473,7 @@ Packed into a flat fixnum vector of (q | r<<8) for O(1)-per-candidate, bit-ident
           (declare (type (integer 0 65536) pqr) (type (integer 0 256) bq br))
           (when (and (< bq w) (< br h))
             (setf (aref bgen (+ bq (the (integer 0 65536) (* br w)))) gen))))
-      ;; 2. Seed all friendly city & fort supply roots (dist = 0)
+      ;; 2. Mark all friendly city & fort supply roots (dist = 0)
       (dotimes (si src-n)
         (let* ((pqr (aref src-qr si))
                (cq (logand pqr #xff))
@@ -474,11 +485,8 @@ Packed into a flat fixnum vector of (q | r<<8) for O(1)-per-candidate, bit-ident
               (setf (aref vgen cidx) gen
                     (aref dists cidx) 0
                     (aref parents cidx) -1
-                    (aref qorder cidx) tail
-                    (aref queue tail) cidx
-                    (aref q-qr tail) pqr)
-              (incf tail)))))
-      ;; 3. Register target army hexes for bit-exact O(1) early exit
+                    (aref qorder cidx) si)))))
+      ;; 3. Register target army hexes for bit-exact O(1) early exit & admissible ellipse bounds
       (when use-early
         (dotimes (ti tgt-n)
           (let* ((pqr (aref tgt-qr ti))
@@ -490,8 +498,6 @@ Packed into a flat fixnum vector of (q | r<<8) for O(1)-per-candidate, bit-ident
                 (declare (type (integer 0 65536) aidx))
                 (unless (or (= (aref vgen aidx) gen)
                             (= (aref bgen aidx) gen))
-                  ;; Triangle-inequality exact pruning: if target hex is > max-range hex-distance from EVERY source,
-                  ;; no BFS path of length <= max-range can ever reach it, so omit from unsettled (100% bit-identical!).
                   (let ((in-range nil))
                     (dotimes (si src-n)
                       (let ((spqr (aref src-qr si)))
@@ -514,7 +520,6 @@ Packed into a flat fixnum vector of (q | r<<8) for O(1)-per-candidate, bit-ident
                                 (drs (if (logbitp 0 ar) *odd-r-dr* *even-r-dr*)))
                             (declare (type (simple-array fixnum (6)) dqs drs))
                             (if (or (null ho) (= (the fixnum ho) house-id))
-                                ;; Friendly/neutral target: only unsettled if at least one neighbor can enter aidx!
                                 (let ((any-entry nil))
                                   (dotimes (i 6)
                                     (let ((nq (+ aq (the (integer -2 2) (aref dqs i))))
@@ -535,12 +540,14 @@ Packed into a flat fixnum vector of (q | r<<8) for O(1)-per-candidate, bit-ident
                                                 (setf any-entry t)
                                                 (return))))))))
                                   (when any-entry
-                                    (setf unsettled (logior unsettled bit))
+                                    (setf unsettled (logior unsettled bit)
+                                          (aref u-bit u-cnt) bit
+                                          (aref u-q u-cnt) aq
+                                          (aref u-r u-cnt) ar)
+                                    (incf u-cnt)
                                     (if (= (aref tgen aidx) gen)
                                         (setf (aref tmask aidx) (logior (aref tmask aidx) bit))
                                         (setf (aref tgen aidx) gen (aref tmask aidx) bit))))
-                                ;; Enemy-owned target: settled as soon as ANY unblocked passable friendly/neutral neighbor
-                                ;; is visited at dist < max-range (omit from unsettled if surrounded deep inside enemy territory!)
                                 (when (> max-range 0)
                                   (let ((already nil)
                                         (any-entry nil))
@@ -566,7 +573,11 @@ Packed into a flat fixnum vector of (q | r<<8) for O(1)-per-candidate, bit-ident
                                                    (setf any-entry t)))))))))
                                     (when (and (not already) any-entry)
                                       (setf unsettled (logior unsettled bit)
-                                            enemy-bits (logior enemy-bits bit))
+                                            enemy-bits (logior enemy-bits bit)
+                                            (aref u-bit u-cnt) bit
+                                            (aref u-q u-cnt) aq
+                                            (aref u-r u-cnt) ar)
+                                      (incf u-cnt)
                                       (dotimes (i 6)
                                         (let ((nq (+ aq (the (integer -2 2) (aref dqs i))))
                                               (nr (+ ar (the (integer -2 2) (aref drs i)))))
@@ -577,58 +588,96 @@ Packed into a flat fixnum vector of (q | r<<8) for O(1)-per-candidate, bit-ident
                                               (if (= (aref tgen nidx) gen)
                                                   (setf (aref tmask nidx) (logior (aref tmask nidx) bit))
                                                   (setf (aref tgen nidx) gen (aref tmask nidx) bit)))))))))))))))))))))
-      ;; 4. Multi-source BFS with O(1) bit-exact early exit when all house armies are settled!
-      (loop while (and (< head tail) (or (not use-early) (not (zerop unsettled)))) do
-        (let* ((cidx (aref queue head))
-               (pqr  (aref q-qr head))
-               (dist (the (integer 0 256) (aref dists cidx))))
-          (declare (type (integer 0 65536) cidx pqr)
-                   (type (integer 0 256) dist))
-          (incf head)
-          (when (< dist max-range)
-            (let* ((cq (logand pqr #xff))
-                   (cr (ash pqr -8))
-                   (dqs (if (logbitp 0 cr) *odd-r-dq* *even-r-dq*))
-                   (drs (if (logbitp 0 cr) *odd-r-dr* *even-r-dr*))
-                   (ndist (1+ dist)))
-              (declare (type (integer 0 256) cq cr ndist)
-                       (type (simple-array fixnum (6)) dqs drs))
-              (dotimes (i 6)
-                (let* ((dq (the (integer -2 2) (aref dqs i)))
-                       (dr (the (integer -2 2) (aref drs i)))
-                       (nq (+ cq dq))
-                       (nr (+ cr dr)))
-                  (declare (type (integer -4 260) nq nr))
-                  (when (and (>= nq 0) (< nq w) (>= nr 0) (< nr h))
-                    (let ((nidx (+ cidx dq (if (zerop dr) 0 (if (plusp dr) w (- w))))))
-                      (declare (type (integer 0 65536) nidx))
-                      (unless (or (= (aref vgen nidx) gen)
-                                  (= (aref bgen nidx) gen))
-                        (let* ((hx (aref hexes nidx))
-                               (ho (hex-owner hx)))
-                          (when (or (null ho)
-                                    (= (the fixnum ho) house-id))
-                            (let* ((ter (hex-terrain hx))
-                                   (pass (case ter
-                                           (:mountain nil)
-                                           (:sea can-embark-river)
-                                           (:river (or (hex-bridge-p hx) (hex-road-p hx) winter-p can-embark-river))
-                                           (t t))))
-                              (when pass
-                                (setf (aref vgen nidx) gen
-                                      (aref dists nidx) ndist
-                                      (aref parents nidx) cidx
-                                      (aref qorder nidx) tail)
-                                ;; Nodes at ndist == max-range never expand further: skip outer-ring queue push/pop!
-                                (when (< ndist max-range)
-                                  (setf (aref queue tail) nidx
-                                        (aref q-qr tail) (logior nq (ash nr 8)))
-                                  (incf tail))
-                                (when (and use-early (= (aref tgen nidx) gen))
-                                  (let ((hit (aref tmask nidx)))
-                                    (when (= ndist max-range)
-                                      (setf hit (logandc2 hit enemy-bits)))
-                                    (setf unsettled (logandc2 unsettled hit)))))))))))))))))
+      ;; 3b. Enqueue only supply roots within admissible max-range of at least one unsettled target!
+      (let ((umin-r 255) (umax-r 0))
+        (declare (type (integer 0 256) umin-r umax-r))
+        (when (and use-early (not (zerop unsettled)))
+          (dotimes (ui u-cnt)
+            (let ((ur (aref u-r ui)))
+              (declare (type (integer 0 256) ur))
+              (when (< ur umin-r) (setf umin-r ur))
+              (when (> ur umax-r) (setf umax-r ur)))))
+        (when (or (not use-early) (not (zerop unsettled)))
+          (dotimes (si src-n)
+            (let* ((pqr (aref src-qr si))
+                   (cq (logand pqr #xff))
+                   (cr (ash pqr -8)))
+              (declare (type (integer 0 65536) pqr) (type (integer 0 256) cq cr))
+              (when (and (< cq w) (< cr h)
+                         (or (not use-early)
+                             (and (>= (+ cr max-range) umin-r)
+                                  (<= (- cr max-range) umax-r)
+                                  (dotimes (ui u-cnt nil)
+                                    (when (and (logtest unsettled (aref u-bit ui))
+                                               (<= (hex-distance cq cr (aref u-q ui) (aref u-r ui)) max-range))
+                                      (return t))))))
+                (let ((cidx (+ cq (the (integer 0 65536) (* cr w)))))
+                  (declare (type (integer 0 65536) cidx))
+                  (setf (aref qorder cidx) tail
+                        (aref queue tail) cidx
+                        (aref q-qr tail) pqr)
+                  (incf tail))))))
+        ;; 4. Multi-source BFS with O(1) bit-exact early exit & admissible ellipse pruning!
+        (loop while (and (< head tail) (or (not use-early) (not (zerop unsettled)))) do
+          (let* ((cidx (aref queue head))
+                 (pqr  (aref q-qr head))
+                 (dist (the (integer 0 256) (aref dists cidx))))
+            (declare (type (integer 0 65536) cidx pqr)
+                     (type (integer 0 256) dist))
+            (incf head)
+            (when (< dist max-range)
+              (let* ((cq (logand pqr #xff))
+                     (cr (ash pqr -8))
+                     (dqs (if (logbitp 0 cr) *odd-r-dq* *even-r-dq*))
+                     (drs (if (logbitp 0 cr) *odd-r-dr* *even-r-dr*))
+                     (ndist (1+ dist))
+                     (rem (- max-range ndist)))
+                (declare (type (integer 0 256) cq cr ndist rem)
+                         (type (simple-array fixnum (6)) dqs drs))
+                (dotimes (i 6)
+                  (let* ((dq (the (integer -2 2) (aref dqs i)))
+                         (dr (the (integer -2 2) (aref drs i)))
+                         (nq (+ cq dq))
+                         (nr (+ cr dr)))
+                    (declare (type (integer -4 260) nq nr))
+                    (when (and (>= nq 0) (< nq w) (>= nr 0) (< nr h))
+                      (let ((nidx (+ cidx dq (if (zerop dr) 0 (if (plusp dr) w (- w))))))
+                        (declare (type (integer 0 65536) nidx))
+                        (unless (or (= (aref vgen nidx) gen)
+                                    (= (aref bgen nidx) gen))
+                          (let* ((hx (aref hexes nidx))
+                                 (ho (hex-owner hx)))
+                            (when (or (null ho)
+                                      (= (the fixnum ho) house-id))
+                              (let* ((ter (hex-terrain hx))
+                                     (pass (case ter
+                                             (:mountain nil)
+                                             (:sea can-embark-river)
+                                             (:river (or (hex-bridge-p hx) (hex-road-p hx) winter-p can-embark-river))
+                                             (t t))))
+                                (when pass
+                                  (setf (aref vgen nidx) gen
+                                        (aref dists nidx) ndist
+                                        (aref parents nidx) cidx
+                                        (aref qorder nidx) tail)
+                                  (when (and use-early (= (aref tgen nidx) gen))
+                                    (let ((hit (aref tmask nidx)))
+                                      (when (= ndist max-range)
+                                        (setf hit (logandc2 hit enemy-bits)))
+                                      (setf unsettled (logandc2 unsettled hit))))
+                                  ;; Fast row-band + admissible ellipse check before pushing to BFS queue!
+                                  (when (and (plusp rem)
+                                             (or (not use-early)
+                                                 (and (not (zerop unsettled))
+                                                      (>= (+ nr rem) umin-r)
+                                                      (<= (- nr rem) umax-r)
+                                                      (dotimes (ui u-cnt nil)
+                                                        (when (and (logtest unsettled (aref u-bit ui))
+                                                                   (<= (hex-distance nq nr (aref u-q ui) (aref u-r ui)) rem))
+                                                          (return t))))))
+                                    (setf (aref queue tail) nidx
+                                          (aref q-qr tail) (logior nq (ash nr 8)))
+                                    (incf tail))))))))))))))))
       gen)))
 
 (defun run-house-supply-bfs (wm house-id city-coords season &key (max-range 7) (can-embark-river nil) (blocked-coords nil))

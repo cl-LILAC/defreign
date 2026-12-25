@@ -372,10 +372,13 @@
 (defun reveal-around (camp hid q r radius)
   (declare (optimize (speed 3) (safety 1))
            (type fixnum hid q r radius))
-  (let ((bit (the fixnum (ash 1 (the (integer 0 29) (mod hid 30))))))
-    (declare (type fixnum bit))
-    (w:do-hex-ring-within (hx (camp-map camp) q r radius)
-      (setf (w:hex-explored hx) (logior (w:hex-explored hx) bit)))))
+  ;; Fog-of-war exploration mask is only rendered/queried for the player house.
+  (let ((ph (player-house camp)))
+    (when (and ph (= hid (house-id ph)))
+      (let ((bit (the fixnum (ash 1 (the (integer 0 29) (mod hid 30))))))
+        (declare (type fixnum bit))
+        (w:do-hex-ring-within (hx (camp-map camp) q r radius)
+          (setf (w:hex-explored hx) (logior (w:hex-explored hx) bit)))))))
 
 ;;; ==================== PROCEDURAL OFFICER & WORLD SETUP ====================
 (defun spawn-officer (camp hid &key (age nil) (role :general))
@@ -2445,17 +2448,20 @@ on a multi-city rival. Returns (values status message) where status is :defected
 
 (defun resolve-bandit-raids (camp)
   "Active Frontier Bandit Camps raid ungarrisoned cities within 3 hexes (-8 Grain, -6 Coin/season)."
+  (declare (optimize (speed 3) (safety 1)))
   (let ((hexes (w:wmap-hexes (camp-map camp))))
     (declare (type (simple-array t (*)) hexes))
     (dotimes (i (length hexes))
       (let ((hx (aref hexes i)))
         (when (eq (w:hex-improvement hx) :bandit-camp)
           (let ((bq (w:hex-q hx)) (br (w:hex-r hx)) (victim nil) (best-d 4))
+            (declare (type fixnum bq br best-d))
             (dolist (c (camp-cities camp))
               (let ((d (w:hex-distance bq br (city-q c) (city-r c))))
+                (declare (type fixnum d))
                 (when (and (<= d 3) (< d best-d)
                            (let ((ga (army-at camp (city-q c) (city-r c))))
-                             (not (and ga (eql (army-house-id ga) (city-house-id c)) (eq (army-kind ga) :banner)))))
+                             (not (and ga (= (army-house-id ga) (city-house-id c)) (eq (army-kind ga) :banner)))))
                   (setf best-d d victim c))))
             (when victim
               (let ((vh (find-house camp (city-house-id victim))))
