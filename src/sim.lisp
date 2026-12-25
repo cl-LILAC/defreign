@@ -1317,7 +1317,12 @@
       (:citadel-walls (setf (city-wall-level c) (min 3 (1+ (city-wall-level c)))))
       (:grand-wonder
        (setf (city-wonder-p c) t (city-wonder-turns c) 0)
-       (record-chronicle camp :wonder (format nil "~a raised the Mandate Grand Wonder at ~a!" (house-name h) (city-name c))))
+       (let ((wmsg (if (house-player-p h)
+                       (format nil "MANDATE WONDER! ~a completed the Grand Wonder — hold 12 Seasons for Victory!" (city-name c))
+                       (format nil "WARNING! Rival ~a raised a Mandate Grand Wonder at ~a (~d,~d) — contest it!"
+                               (house-name h) (city-name c) (city-q c) (city-r c)))))
+         (push wmsg (camp-dispatch camp))
+         (record-chronicle camp :wonder (format nil "~a raised the Mandate Grand Wonder at ~a!" (house-name h) (city-name c)))))
       (:settler-expedition
        (push (make-army :id (fresh-id camp) :name "Settler Expedition" :house-id (house-id h) :kind :settler
                         :q (city-q c) :r (city-r c) :prev-q (city-q c) :prev-r (city-r c)
@@ -1541,10 +1546,10 @@
                 (decf (house-tech-progress h) (d:tech-cost td))
                 (pushnew (d:tech-id td) (house-techs h))
                 (when (house-player-p h)
-                  (let ((bmsg (format nil "Breakthrough! Completed ~a (~a)." (d:tech-name td) (d:tech-tree td))))
+                  (let ((bmsg (format nil "Breakthrough! ~a (~a) — ~a" (d:tech-name td) (d:tech-tree td) (d:tech-summary td))))
                     (push bmsg (camp-dispatch camp))
                     (when (or (eq (d:tech-tree td) :archive) (>= (d:tech-era td) 3))
-                      (record-chronicle camp :tech bmsg))))
+                      (record-chronicle camp :tech (format nil "Mastered ~a (~a)." (d:tech-name td) (d:tech-tree td))))))
                 ;; Auto-select next available Canon tech (or discovered Archive capstone!)
                 (let ((next (or (when (and (member :crown-of-silent-star (house-discovered-archives h))
                                            (not (house-has-tech-p h :crown-of-silent-star)))
