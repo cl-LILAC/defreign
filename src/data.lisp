@@ -154,12 +154,15 @@
    (mk-tech :eclipsed-banners "Eclipsed Banner Rites" :archive 3 :omen 94 nil '(:ritual-morale-shock) "Star Ruin: Battle Rituals inflict extra enemy morale shock.")
    (mk-tech :crown-of-silent-star "Crown of the Silent Star" :archive 4 :omen 160 '(:archive-synthesis) '(:ascendancy-victory) "Capstone Breakthrough: Unites 3 Lost Archives + Canon for Ascendancy Victory.")))
 
+(defparameter *tech-def-ht*
+  (let ((ht (make-hash-table :test 'eq :size 96)))
+    (dolist (td *canon-techs*)   (setf (gethash (tech-id td) ht) td))
+    (dolist (td *archive-techs*) (setf (gethash (tech-id td) ht) td))
+    ht))
+
 (defun find-tech (id)
   (declare (optimize (speed 3) (safety 1)))
-  (dolist (td *canon-techs*)
-    (when (eq (tech-id td) id) (return-from find-tech td)))
-  (dolist (td *archive-techs* nil)
-    (when (eq (tech-id td) id) (return td))))
+  (gethash id *tech-def-ht*))
 
 (defun canon-techs-by-lane (lane)
   (remove-if-not (lambda (td) (eq (tech-lane td) lane)) *canon-techs*))
@@ -206,10 +209,14 @@
    (make-unit-def :id :salt-iron-chariot :name "Salt-Iron Chariots" :arm :cavalry :era 2 :hp 165 :atk 38 :def 28 :range 1 :speed 4 :cost-stone 55 :cost-coin 38 :tech :salt-iron-chariots :deposit nil)
    (make-unit-def :id :river-dragon-marine :name "River-Dragon Marines" :arm :infantry :era 3 :hp 170 :atk 34 :def 30 :range 2 :speed 3 :cost-stone 58 :cost-coin 40 :tech :river-dragon-marines :deposit nil)))
 
+(defparameter *unit-def-ht*
+  (let ((ht (make-hash-table :test 'eq :size 32)))
+    (dolist (u *unit-defs*) (setf (gethash (unit-id u) ht) u))
+    ht))
+
 (defun find-unit (id)
   (declare (optimize (speed 3) (safety 1)))
-  (dolist (u *unit-defs* nil)
-    (when (eq (unit-id u) id) (return u))))
+  (gethash id *unit-def-ht*))
 
 (defparameter *units-infantry-desc*
   (sort (remove-if-not (lambda (u) (eq (unit-arm u) :infantry)) *unit-defs*) #'> :key #'unit-era))
@@ -509,7 +516,14 @@
    (make-build-def :id :levy-ritualist :name "Appoint Ritualist" :kind :squad :cost 38 :tech nil :summary "Adds Ritualist/Support squad for battle rituals.")
    (make-build-def :id :grand-wonder :name "Mandate Grand Wonder" :kind :wonder :cost 300 :tech :imperial-foundry :summary "Hold 12 seasons for Mandate of Heaven Victory!")))
 
-(defun find-build (id) (find id *build-defs* :key #'build-id))
+(defparameter *build-def-ht*
+  (let ((ht (make-hash-table :test 'eq :size 32)))
+    (dolist (b *build-defs*) (setf (gethash (build-id b) ht) b))
+    ht))
+
+(defun find-build (id)
+  (declare (optimize (speed 3) (safety 1)))
+  (gethash id *build-def-ht*))
 
 ;;; ==================== PROCEDURAL NAMES & TRAITS ====================
 (defparameter *officer-surnames*
