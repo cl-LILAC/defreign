@@ -3344,7 +3344,32 @@
                  (not captive-p) (not is-astro))
         ;; Gilded RotK Grand Marshal shoulder lion-crest bosses!
         (r:draw-box surf *tex-cloth* -46f0 8f0 44f0 12f0 10f0 9f0 236 194 86)
-        (r:draw-box surf *tex-cloth*  46f0 8f0 44f0 12f0 10f0 9f0 236 194 86)))
+        (r:draw-box surf *tex-cloth*  46f0 8f0 44f0 12f0 10f0 9f0 236 194 86))
+      ;; P308: Scholar Conclave Jade-Scroll & Celestial Astrolabe Glints (High-GUI >= 86 or :omen-reader/:grand-steward)
+      (when (and (not captive-p)
+                 (or (>= (s:officer-gui off) 86)
+                     (member :grand-steward (s:officer-traits off))
+                     (member :omen-reader (s:officer-traits off))))
+        ;; Rolled ivory-bamboo Imperial Conclave Scroll slung across right shoulder with gilded roller caps
+        (r:draw-line-3d surf *tex-cloth* 28f0 18f0 28f0 48f0 12f0 64f0 7.5f0 232 218 178)
+        (r:draw-box surf *tex-cloth* 27f0 18f0 27f0 9f0 9f0 5f0 238 196 84)
+        (r:draw-box surf *tex-cloth* 49f0 12f0 65f0 9f0 9f0 5f0 238 196 84)
+        ;; Twin celestial astrolabe jade-gold pinpoints framing the scholar's shoulder
+        (r:draw-box surf *tex-ice*   46f0 -14f0 116f0 6f0 6f0 6f0 116 242 214)
+        (r:draw-box surf *tex-cloth* 54f0 -16f0 104f0 5f0 5f0 5f0 246 210 98)
+        (r:sprite surf *tex-mist* 46f0 -14f0 116f0 26f0 132 244 218 :mode :add :alpha 118))
+      ;; P308: Peerless Duelist / Veteran Champion Crimson-Tasseled Bronze Halberd (Ji) behind left shoulder!
+      (when (and (not captive-p) (not is-astro) (not is-gov)
+                 (or (>= (s:officer-wins off) 3)
+                     (>= (s:officer-duels off) 2)
+                     (member :peerless-duelist (s:officer-traits off))))
+        (r:draw-line-3d surf *tex-wood* -50f0 -16f0 14f0 -54f0 -16f0 146f0 4.5f0 106 72 44)
+        ;; Sculpted bronze spear-tip + sweeping crescent halberd side-blade!
+        (r:draw-cone surf *tex-rock* -54f0 -16f0 144f0 5.5f0 18f0 218 224 234)
+        (r:streak surf *tex-rock* -54f0 -16f0 134f0 -74f0 -14f0 116f0 7.0f0 2.0f0 212 218 228)
+        (r:draw-box surf *tex-cloth* -53f0 -15f0 132f0 8f0 7f0 6f0 238 196 84)
+        ;; Flowing crimson silk war-tassel beneath halberd collar
+        (r:streak surf *tex-cloth* -53f0 -15f0 128f0 -60f0 -12f0 96f0 5.5f0 2.2f0 208 48 38)))
 
     ;; 2. Neck + Sculpted Tapered Jaw, Cheekbones & Cranium
     (draw-tapered-prism surf *tex-skin* 0f0 0f0 44f0 62f0 26f0 24f0 22f0 22f0 188 154 124)
@@ -3428,7 +3453,13 @@
        (r:draw-cone surf *tex-rock* 0f0 -1f0 108f0 28f0 30f0 178 144 82)
        (r:draw-box surf *tex-cloth* -25f0 -2f0 74f0 8f0 26f0 24f0 156 104 54)
        (r:draw-box surf *tex-cloth*  25f0 -2f0 74f0 8f0 26f0 24f0 156 104 54)
-       (draw-tapered-prism surf *tex-cloth* 0f0 -10f0 126f0 152f0 9f0 26f0 7f0 38f0 234 156 54))
+       (draw-tapered-prism surf *tex-cloth* 0f0 -10f0 126f0 152f0 9f0 26f0 7f0 38f0 234 156 54)
+       ;; P308: Steppe Warlord Golden Winged-Horse Helmet Crest for proven Steppe riders!
+       (when (or hero-p (>= (s:officer-val off) 82) (>= (s:officer-cmd off) 82))
+         (r:draw-box surf *tex-cloth* 0f0 24f0 105f0 16f0 5f0 10f0 244 206 94)
+         (r:draw-cone surf *tex-cloth* 0f0 24f0 115f0 6f0 12f0 250 218 112)
+         (r:streak surf *tex-cloth* -12f0 22f0 107f0 -34f0 16f0 124f0 6.5f0 2.5f0 242 198 86)
+         (r:streak surf *tex-cloth*  12f0 22f0 107f0  34f0 16f0 124f0 6.5f0 2.5f0 242 198 86)))
       ((eq cul :mountain-smiths)
        ;; Heavy Forged Dark-Iron Helm + Twin Sweeping Crescent Iron Horns + Steel Cheek Guards!
        (draw-tapered-prism surf *tex-rock* 0f0 -1f0 98f0 118f0 54f0 52f0 44f0 42f0 94 102 114)
