@@ -1410,4 +1410,25 @@
                       (>= sh1 (+ sh0 5f0))
                       (> c1 c0))))))))
 
+(let* ((c1 (s:make-campaign* :seed 14101))
+       (c2 (s:make-campaign* :seed 14101))
+       (p1 (s:house-id (s:player-house c1)))
+       (p2 (s:house-id (s:player-house c2)))
+       (ct1 (s:found-city c1 (s:army-id (find :settler (s:house-armies c1 p1) :key #'s:army-kind))))
+       (ct2 (s:found-city c2 (s:army-id (find :settler (s:house-armies c2 p2) :key #'s:army-kind)))))
+  (setf (s:city-academy-p ct1) nil
+        (s:city-academy-p ct2) t)
+  (let* ((o1 (s:recruit-regional-officer c1 (s:city-id ct1)))
+         (o2 (s:recruit-regional-officer c2 (s:city-id ct2)))
+         (sum1 (+ (s:officer-cmd o1) (s:officer-val o1) (s:officer-gui o1) (s:officer-stw o1)))
+         (sum2 (+ (s:officer-cmd o2) (s:officer-val o2) (s:officer-gui o2) (s:officer-stw o2))))
+    (check "Court Academy graduates Imperial Laureates (+7 stats, +6 loyalty, 2 distinct traits & Chronicle)"
+           (and o1 o2
+                (> sum2 sum1)
+                (>= (s:officer-gui o2) 81)
+                (>= (s:officer-loyalty o2) (min 96 (+ (s:officer-loyalty o1) 6)))
+                (>= (length (s:officer-traits o2)) 2)
+                (not (eq (first (s:officer-traits o2)) (second (s:officer-traits o2))))
+                (some (lambda (e) (search "ACADEMY LAUREATE!" (fourth e))) (s:camp-chronicle c2))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
