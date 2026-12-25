@@ -990,7 +990,21 @@
                                               :mode :add :alpha (if dusk-p 195 135))
                                     (when dusk-p
                                       (r:draw-box surf *tex-wood* (- wx 24f0) (- wy 17f0) (+ z1 2f0) 4f0 4f0 18f0 112 84 56)
-                                      (r:sprite surf *tex-mist* (- wx 24f0) (- wy 17f0) (+ z1 22f0) 20f0 252 178 72 :mode :add :alpha 185))))))))
+                                      (r:sprite surf *tex-mist* (- wx 24f0) (- wy 17f0) (+ z1 22f0) 20f0 252 178 72 :mode :add :alpha 185))
+                                    ;; Imperial Frontier Roadway Checkpoint Gate (Guan Pass Archway) at realm borders!
+                                    (let ((hown (w:hex-owner hx)))
+                                      (when (and hown
+                                                 (block border-road
+                                                   (w:do-hex-neighbors (nq nr wm hq hr)
+                                                     (let ((no (w:hex-owner (w:hex-at wm nq nr))))
+                                                       (when (not (eql no hown))
+                                                         (return-from border-road t))))
+                                                   nil))
+                                        (r:draw-box surf *tex-cloth* (- wx 6f0) (- wy 15f0) (+ z1 2f0) 5f0 5f0 24f0 168 48 38)
+                                        (r:draw-box surf *tex-cloth* (- wx 6f0) (+ wy 15f0) (+ z1 2f0) 5f0 5f0 24f0 168 48 38)
+                                        (r:draw-box surf *tex-roof*  (- wx 6f0) wy (+ z1 24f0) 11f0 38f0 5f0 64 72 78)
+                                        (r:draw-box surf *tex-cloth* (- wx 6f0) wy (+ z1 20f0) 5f0 12f0 5f0 218 176 72)
+                                        (r:sprite surf *tex-mist* (- wx 6f0) wy (+ z1 18f0) 15f0 252 198 86 :mode :add :alpha 165)))))))))
 
                       ;; Multi-tier pine groves (+ blooming Spring peach-blossom trees & forest wayside shrines!)
                       (when (and (eq (w:hex-terrain hx) :forest) (null (s:city-at camp hq hr)))
@@ -1042,6 +1056,23 @@
                                     (+ wx (* 20f0 (sin ph2))) (+ wy (* 22f0 (cos ph2)))
                                     (+ z1 32f0 (* 7f0 (cos (* ph2 1.3f0))))
                                     11f0 226 248 134 :mode :add :alpha al2)))
+
+                      ;; Drifting Autumn / Jade-Rain River Lotus Lanterns (He-Deng) bobbing along unfrozen waterways (0 B/f)!
+                      (when (and (eq (w:hex-terrain hx) :river)
+                                 (not (s:rivers-frozen-p camp))
+                                 (or (eq season :autumn) (eq (s:camp-omen camp) :jade-rain))
+                                 (zerop (mod (+ (* hq 3) hr) 2)))
+                        (r:with-z-bias (surf 50f0)
+                          (dotimes (li 3)
+                            (let* ((fl (float li 1f0))
+                                   (seed (+ (* (float hq 1f0) 1.7f0) (* (float hr 1f0) 2.3f0) (* fl 2.1f0)))
+                                   (drift (- (mod (+ (* anim-phase 14f0) (* fl 28f0) (* (float hq 1f0) 9f0)) 76f0) 38f0))
+                                   (sway (* 14f0 (sin (+ (* anim-phase 1.1f0) seed))))
+                                   (lx (+ wx drift))
+                                   (ly (+ wy sway))
+                                   (lz (+ z1 2.2f0 (* 0.8f0 (sin (+ (* anim-phase 3.2f0) seed))))))
+                              (r:draw-box surf *tex-cloth* lx ly lz 7f0 7f0 3.5f0 228 104 92)
+                              (r:sprite surf *tex-mist* lx ly (+ lz 4.5f0) 16f0 254 204 88 :mode :add :alpha 188)))))
 
                       ;; Craggy ink-wash mountain peaks (zero bricks!) + high valley mist wisps + soaring Mountain Eagles!
                       (when (eq (w:hex-terrain hx) :mountain)
