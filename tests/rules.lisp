@@ -945,6 +945,21 @@
         (check "Sworn Alliance triggers Mutual Defense Pact cleanly when Ally is attacked"
                (and (eq (s:house-treaty-with mcamp (s:house-id ally) (s:house-id foe)) :war)
                     (some (lambda (m) (search "ALLIANCE HONORED!" m)) (s:camp-dispatch mcamp)))))
+
+      ;; 60. P79 Dynamic RotK Officer Honor Epithets
+      (let ((o-duel (s::make-officer :id 1 :name "A" :duels 3))
+            (o-siege (s::make-officer :id 2 :name "B" :sieges 2))
+            (o-win (s::make-officer :id 3 :name "C" :wins 5))
+            (o-gov (s::make-officer :id 4 :name "D" :city-id 1 :stw 88))
+            (o-ast (s::make-officer :id 5 :name "E" :gui 86))
+            (o-cap (s::make-officer :id 6 :name "F" :captive-by 1)))
+        (check "officer-epithet derives historic honor titles cleanly from career & stats"
+               (and (string= (s:officer-epithet o-duel)  "Peerless Blade")
+                    (string= (s:officer-epithet o-siege) "Wall-Breaker")
+                    (string= (s:officer-epithet o-win)   "Grand Marshal")
+                    (string= (s:officer-epithet o-gov)   "Grand Chancellor")
+                    (string= (s:officer-epithet o-ast)   "Imperial Star-Seer")
+                    (string= (s:officer-epithet o-cap)   "Prisoner of War"))))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

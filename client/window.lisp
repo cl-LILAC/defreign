@@ -386,11 +386,12 @@
            (upload-surface (surf-bust v) (stage-bust v)))
          (canvas-fill-rect c (+ x 14) row 96 106 #x0b0f0fff)
          (blit-nearest c (stage-bust v) (surf-bust v) (+ x 16) (+ row 2) 92 102)
-         (put c (+ x 118) (+ row 4)  +ink+   (s:officer-name off))
-         (put c (+ x 118) (+ row 24) +muted+ (format nil "Age ~d · L ~d" (s:officer-age off) (s:officer-loyalty off)))
-         (put c (+ x 118) (+ row 44) +gold+  (format nil "CMD ~d  VAL ~d" (s:officer-cmd off) (s:officer-val off)))
-         (put c (+ x 118) (+ row 64) +jade+  (format nil "GUI ~d  STW ~d" (s:officer-gui off) (s:officer-stw off)))
-         (put c (+ x 118) (+ row 84) +muted+
+         (put c (+ x 118) (+ row 2)  +ink+   (s:officer-name off))
+         (put c (+ x 118) (+ row 20) +gold+  (s:officer-epithet off))
+         (put c (+ x 118) (+ row 38) +muted+ (format nil "Age ~d · L ~d" (s:officer-age off) (s:officer-loyalty off)))
+         (put c (+ x 118) (+ row 56) +gold+  (format nil "CMD ~d  VAL ~d" (s:officer-cmd off) (s:officer-val off)))
+         (put c (+ x 118) (+ row 74) +jade+  (format nil "GUI ~d  STW ~d" (s:officer-gui off) (s:officer-stw off)))
+         (put c (+ x 118) (+ row 90) +muted+
               (if (s:officer-traits off)
                   (format nil "Trait: ~a" (string-capitalize (substitute #\Space #\- (symbol-name (first (s:officer-traits off))))))
                   (format nil "Ambition ~d" (s:officer-ambition off))))
@@ -882,9 +883,9 @@
          ;; Live 3D Sculpted Officer Bust & Dossier Card for the selected Court Officer!
          (let ((sel-o (and (plusp cnt) (nth sel items))))
            (when sel-o
-             (let* ((cw-card 286) (ch-card 288)
+             (let* ((cw-card 292) (ch-card 308)
                     (cx-card (+ bx bw (- cw-card) -18))
-                    (cy-card (+ by 76)))
+                    (cy-card (+ by 72)))
                (lacquer-box c cx-card cy-card cw-card ch-card #x131b19ff)
                (canvas-fill-rect c (+ cx-card 4) (+ cy-card 4) (- cw-card 8) 2 +gold+)
                (unless (stage-bust v) (setf (stage-bust v) (make-rgba-canvas +bust-w+ +bust-h+)))
@@ -895,11 +896,12 @@
                  (upload-surface (surf-bust v) (stage-bust v)))
                (canvas-fill-rect c (+ cx-card 14) (+ cy-card 16) 98 108 #x0a0f0eff)
                (blit-nearest c (stage-bust v) (surf-bust v) (+ cx-card 16) (+ cy-card 18) 94 104)
-               (put c (+ cx-card 120) (+ cy-card 20) +gold+ (s:officer-name sel-o))
-               (put c (+ cx-card 120) (+ cy-card 42) +ink+  (format nil "Age ~d · Amb ~d" (s:officer-age sel-o) (s:officer-ambition sel-o)))
-               (put c (+ cx-card 120) (+ cy-card 64) (if (< (s:officer-loyalty sel-o) 55) +bad+ +ok+)
+               (put c (+ cx-card 120) (+ cy-card 16) +gold+ (s:officer-name sel-o))
+               (put c (+ cx-card 120) (+ cy-card 34) (if (s:officer-captive-by sel-o) +bad+ +jade+) (s:officer-epithet sel-o))
+               (put c (+ cx-card 120) (+ cy-card 52) +ink+  (format nil "Age ~d · Amb ~d" (s:officer-age sel-o) (s:officer-ambition sel-o)))
+               (put c (+ cx-card 120) (+ cy-card 70) (if (< (s:officer-loyalty sel-o) 55) +bad+ +ok+)
                     (format nil "Loyalty: ~d" (s:officer-loyalty sel-o)))
-               (put c (+ cx-card 120) (+ cy-card 86) +jade+ (format nil "CMD ~d  VAL ~d" (s:officer-cmd sel-o) (s:officer-val sel-o)))
+               (put c (+ cx-card 120) (+ cy-card 88) +jade+ (format nil "CMD ~d  VAL ~d" (s:officer-cmd sel-o) (s:officer-val sel-o)))
                (put c (+ cx-card 120) (+ cy-card 106) +jade+ (format nil "GUI ~d  STW ~d" (s:officer-gui sel-o) (s:officer-stw sel-o)))
                (put c (+ cx-card 16) (+ cy-card 138) +gold+
                     (format nil "Trait: ~a"
