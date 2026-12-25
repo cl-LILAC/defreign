@@ -29,7 +29,7 @@
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
-   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :army-ambush-ready-p :city-port-blockaded-p :city-trade-winds-bonus :city-festival-p :city-counter-spy-strength :city-counter-spy-p :house-has-deposit-p
+   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :army-ambush-ready-p :city-port-blockaded-p :city-trade-winds-bonus :city-road-connected-p :city-road-network-bonus :city-festival-p :city-counter-spy-strength :city-counter-spy-p :house-has-deposit-p
    :count-bandit-camps :maybe-spawn-bandit-camp :suppress-bandit-camp :resolve-bandit-raids
    :house-treaty-with :house-diplomacy-summary :house-warlord-personality :run-continental-diplomacy
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :choose-tactical-formation
@@ -295,6 +295,89 @@
                    (let ((tr (house-treaty-with camp cid (army-house-id a))))
                      (not (or (eq tr :alliance) (eq tr :vassal)))))
           (return t))))))
+
+(declaim (type (simple-array (unsigned-byte 32) (2048)) *road-vgen*)
+         (type (simple-array fixnum (2048)) *road-queue*)
+         (type (unsigned-byte 32) *road-gen*))
+(defparameter *road-vgen*  (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *road-queue* (make-array 2048 :element-type 'fixnum :initial-element 0))
+(defparameter *road-gen*   0)
+
+(defun city-road-connected-p (camp c)
+  "Zero-alloc BFS: T when City C is linked via paved Stone Roads / Moon Bridges to another friendly city."
+  (declare (optimize (speed 3) (safety 1)))
+  (when (null c) (return-from city-road-connected-p nil))
+  (let* ((hid (city-house-id c))
+         (wm (camp-map camp))
+         (w (the (integer 0 256) (w:wmap-w wm)))
+         (hexes (w:wmap-hexes wm))
+         (cq (city-q c))
+         (cr (city-r c))
+         (other-cnt 0))
+    (declare (type fixnum hid cq cr other-cnt)
+             (type (integer 0 256) w)
+             (type (simple-array t (*)) hexes))
+    ;; Fast O(cities) exit when house has only 1 city
+    (dolist (oc (camp-cities camp))
+      (when (and (= (city-house-id oc) hid) (/= (city-id oc) (city-id c)))
+        (incf other-cnt)))
+    (when (zerop other-cnt) (return-from city-road-connected-p nil))
+    ;; Fast O(6) exit when no adjacent hex has a road, bridge, or friendly city
+    (let ((has-adj nil))
+      (w:do-hex-neighbors (nq nr wm cq cr)
+        (let ((nhx (aref hexes (+ nq (the (integer 0 65536) (* nr w))))))
+          (when (or (w:hex-road-p nhx) (w:hex-bridge-p nhx))
+            (setf has-adj t))))
+      (unless has-adj (return-from city-road-connected-p nil)))
+    ;; Zero-alloc generation-stamped BFS along paved roads & Moon Bridges (max 24 steps)
+    (let ((vgen *road-vgen*)
+          (queue *road-queue*)
+          (gen (logand #xffffffff (1+ *road-gen*)))
+          (start-idx (+ cq (the (integer 0 65536) (* cr w))))
+          (head 0) (tail 0))
+      (declare (type (unsigned-byte 32) gen)
+               (type (integer 0 65536) start-idx)
+               (type (integer 0 2048) head tail))
+      (when (zerop gen) (fill vgen 0) (setf gen 1))
+      (setf *road-gen* gen
+            (aref vgen start-idx) gen
+            (aref queue 0) (logior cq (ash cr 8))
+            tail 1)
+      (loop while (< head tail) do
+        (let* ((pqr (aref queue head))
+               (pq (logand pqr #xff))
+               (pr (logand (ash pqr -8) #xff))
+               (dist (logand (ash pqr -16) #xff)))
+          (declare (type fixnum pqr) (type (integer 0 256) pq pr dist))
+          (incf head)
+          (when (< dist 24)
+            (w:do-hex-neighbors (nq nr wm pq pr)
+              (let ((nidx (+ nq (the (integer 0 65536) (* nr w)))))
+                (declare (type (integer 0 65536) nidx))
+                (unless (= (aref vgen nidx) gen)
+                  (let* ((nhx (aref hexes nidx))
+                         (nho (w:hex-owner nhx)))
+                    (when (or (null nho) (= (the fixnum nho) hid))
+                      ;; Check if we reached another friendly city!
+                      (dolist (oc (camp-cities camp))
+                        (when (and (= (city-house-id oc) hid)
+                                   (/= (city-id oc) (city-id c))
+                                   (= (city-q oc) nq) (= (city-r oc) nr))
+                          (return-from city-road-connected-p t)))
+                      (when (and (or (w:hex-road-p nhx) (w:hex-bridge-p nhx))
+                                 (< tail 2048))
+                        (setf (aref vgen nidx) gen
+                              (aref queue tail) (logior nq (ash nr 8) (ash (1+ dist) 16)))
+                        (incf tail))))))))))
+      nil)))
+
+(defun city-road-network-bonus (camp c)
+  "Imperial Road Network Trade Bonus: returns (values coin grain lore) for unbesieged road-connected cities (+3C/+2G/+1L; +5C w/ Imperial Bureaucracy)."
+  (declare (optimize (speed 3) (safety 1)))
+  (if (and c (zerop (city-besieged-turns c)) (city-road-connected-p camp c))
+      (let ((h (find-house camp (city-house-id c))))
+        (values (if (and h (house-has-tech-p h :imperial-bureaucracy)) 5 3) 2 1))
+      (values 0 0 0)))
 
 (defun city-trade-winds-bonus (camp c &optional (boost-override :unknown))
   "Zero-alloc Seasonal Maritime Trade Winds bonus: returns (values coin lore) for an unblockaded,
@@ -883,6 +966,8 @@ Signal/Mirror Optics tech (+10), and Court Academy censors (+8)."
               (setf co (max 0 (- co 3)))
               (multiple-value-bind (twc twl) (city-trade-winds-bonus camp c)
                 (incf co twc) (incf lo twl)))
+          (multiple-value-bind (rnc rng rnl) (city-road-network-bonus camp c)
+            (incf co rnc) (incf g rng) (incf lo rnl))
           (when (city-governor-id c)
             (let ((gov (find-officer camp (city-governor-id c))))
               (when (house-has-tech-p h :grand-chancellery) (incf co 4) (incf g 4))
@@ -3990,6 +4075,9 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                             (camp-dispatch camp))))
                   (when (and tw-season-p (city-port-p c) (zerop (city-besieged-turns c)))
                     (incf tw-ports)))
+              (multiple-value-bind (rnc rng rnl) (city-road-network-bonus camp c)
+                (declare (type fixnum rnc rng rnl))
+                (incf co rnc) (incf g rng) (incf lo rnl))
               (when (city-governor-id c)
                 (let ((gov (find-officer camp (city-governor-id c))))
                   (when has-gc (incf co 4) (incf g 4))
