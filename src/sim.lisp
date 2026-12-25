@@ -21,7 +21,7 @@
    :campaign :make-campaign* :camp-seed :camp-year :camp-season :camp-turn :camp-omen
    :camp-map :camp-houses :camp-cities :camp-armies :camp-officers
    :camp-pending-clashes :camp-dispatch :camp-victory :camp-victory-reason :camp-history
-   :camp-chronicle :camp-snapshots :record-chronicle :record-map-snapshot
+   :camp-chronicle :camp-snapshots :camp-dilemma :record-chronicle :record-map-snapshot
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
@@ -29,9 +29,9 @@
    :house-treaty-with :valid-tile-build-p :house-score
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
-   :found-city :queue-city-build :appoint-governor :bestow-stipend :equip-relic
+   :found-city :queue-city-build :appoint-governor :bestow-stipend :equip-relic :assign-lieutenant
    :order-army-march :set-army-formation :set-army-ritual :set-active-research
-   :set-treaty :resolve-captive :recruit-regional-officer
+   :set-treaty :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma
    ;; WeGo Turn & Battle resolution
    :end-turn-wego :apply-battle-outcome
    ;; Persistence
@@ -137,6 +137,7 @@
   (history nil :type list)
   (chronicle nil :type list)        ; newest-first list of (year season kind text)
   (snapshots nil :type list)        ; chronological list of (year season ((q r house-id) ...))
+  (dilemma nil)                     ; active Imperial Court Decree plist or nil
   (next-id 1 :type fixnum))
 
 (defun record-chronicle (camp kind text)
@@ -438,6 +439,141 @@
       (setf (officer-relic o) relic-id)
       t)))
 
+(defun assign-lieutenant (camp army-id officer-id)
+  "Assign an idle Court Officer into a Banner Army's Lieutenant slot (lt1 or lt2), boosting battle stats."
+  (let ((a (find-army camp army-id))
+        (o (find-officer camp officer-id)))
+    (when (and a o (eq (army-kind a) :banner)
+               (eql (army-house-id a) (officer-house-id o))
+               (null (officer-captive-by o))
+               (not (eql (army-general-id a) officer-id))
+               (not (eql (army-lt1-id a) officer-id))
+               (not (eql (army-lt2-id a) officer-id)))
+      ;; Clear previous army assignment if any
+      (when (officer-army-id o)
+        (let ((old (find-army camp (officer-army-id o))))
+          (when old
+            (when (eql (army-lt1-id old) officer-id) (setf (army-lt1-id old) nil))
+            (when (eql (army-lt2-id old) officer-id) (setf (army-lt2-id old) nil)))))
+      (cond
+        ((null (army-lt1-id a)) (setf (army-lt1-id a) officer-id (officer-army-id o) army-id) t)
+        ((null (army-lt2-id a)) (setf (army-lt2-id a) officer-id (officer-army-id o) army-id) t)
+        (t
+         ;; Rotate lt2 out for the newly appointed Lieutenant
+         (let ((prev (find-officer camp (army-lt2-id a))))
+           (when prev (setf (officer-army-id prev) nil)))
+         (setf (army-lt2-id a) officer-id (officer-army-id o) army-id)
+         t)))))
+
+(defparameter *court-dilemmas*
+  '((:id :wandering-blade
+     :title "Wandering Swordmaster Seeks Commission"
+     :body "A renowned frontier bladesman arrives at your capital gates bearing a lacquered halberd and asking to serve under your Imperial Seal."
+     :opt-a "Grant Commission (-90 Coin · Recruit Elite General, VAL 86+)"
+     :opt-b "Bestow Travel Purse (+18 Lore & Goodwill)")
+    (:id :bumper-harvest
+     :title "Bumper River Valley Harvest"
+     :body "Warm rains and unbroken canals have yielded overflowing rice terraces across your commanderies. How shall the throne allocate the surplus?"
+     :opt-a "Fill Imperial Granaries (+140 Grain for frontline Supply Tethers)"
+     :opt-b "Levy Surplus Coin Tax (+110 Coin, -4 Governor Loyalty)")
+    (:id :bronze-tablet
+     :title "Ancient Bronze Tablet Unearthed"
+     :body "Quarrymen uncovered a weathered pre-dynastic bronze tablet inscribed with archaic astronomical runes."
+     :opt-a "Translate at Court Academy (+38 Lore toward Active Research)"
+     :opt-b "Auction to Guild Merchants (+95 Coin & +35 Stone)")
+    (:id :court-banquet
+     :title "Solstice Banquet for Frontier Commanders"
+     :body "Ambition stirs among distant governors as winter approaches. A ceremonial lacquer banquet could bind wavering hearts."
+     :opt-a "Host Grand Imperial Banquet (-70 Coin · +10 Loyalty across ALL Officers!)"
+     :opt-b "Keep Treasury Tight (+40 Grain & +30 Coin)")
+    (:id :border-envoy
+     :title "Secret Envoy from a Rival Banner"
+     :body "A hooded envoy arrives under lantern light offering a quiet border truce and silk tribute to keep the river passes open."
+     :opt-a "Accept Accord (+90 Coin & Peace with nearest warring Rival)"
+     :opt-b "Dismiss with Pride (+12 Morale across all standing Banner Armies!)")
+    (:id :star-omen-petition
+     :title "Court Astrologers Petition for Incense"
+     :body "Your Star-Seers request bronze astrolabe mirrors and cedar incense to decode buried monolith alignments."
+     :opt-a "Fund Observatory (-60 Coin · +28 Lore & reveal a Lost Archive!)"
+     :opt-b "Divert Masons to Fortifications (+45 Stone)")))
+
+(defun roll-court-dilemma (camp)
+  (let ((d (d:rng-pick (camp-rng camp) *court-dilemmas*)))
+    (setf (camp-dilemma camp) d)
+    d))
+
+(defun resolve-dilemma (camp choice)
+  "Resolve active Imperial Court Dilemma (:A or :B), updating treasury/officers/chronicle."
+  (let* ((dil (camp-dilemma camp))
+         (ph (player-house camp))
+         (pid (house-id ph))
+         (msg nil))
+    (when dil
+      (ecase (getf dil :id)
+        (:wandering-blade
+         (if (and (eq choice :a) (>= (house-coin ph) 90))
+             (let ((o (spawn-officer camp pid :age 29 :role :general)))
+               (decf (house-coin ph) 90)
+               (setf (officer-val o) (max 86 (officer-val o))
+                     (officer-cmd o) (max 78 (officer-cmd o))
+                     msg (format nil "Commissioned elite swordmaster Gen. ~a (VAL ~d)!" (officer-name o) (officer-val o))))
+             (progn (incf (house-lore ph) 18)
+                    (setf msg "Bestowed travel purse on the wandering swordmaster (+18 Lore)."))))
+        (:bumper-harvest
+         (if (eq choice :a)
+             (progn (incf (house-grain ph) 140) (setf msg "Filled Imperial Granaries with the bumper harvest (+140 Grain)."))
+             (progn (incf (house-coin ph) 110)
+                    (dolist (o (house-officers camp pid))
+                      (when (officer-city-id o) (setf (officer-loyalty o) (max 15 (- (officer-loyalty o) 4)))))
+                    (setf msg "Levied surplus harvest tax (+110 Coin, -4 Governor Loyalty)."))))
+        (:bronze-tablet
+         (if (eq choice :a)
+             (progn (incf (house-lore ph) 38) (incf (house-tech-progress ph) 38)
+                    (setf msg "Translated the Bronze Tablet at Court Academy (+38 Lore)!"))
+             (progn (incf (house-coin ph) 95) (incf (house-stone ph) 35)
+                    (setf msg "Auctioned archaic bronze tablet to merchants (+95 Coin, +35 Stone)."))))
+        (:court-banquet
+         (if (and (eq choice :a) (>= (house-coin ph) 70))
+             (progn (decf (house-coin ph) 70)
+                    (dolist (o (house-officers camp pid))
+                      (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 10))))
+                    (setf msg "Hosted Solstice Imperial Banquet! All Court Officers gained +10 Loyalty!"))
+             (progn (incf (house-grain ph) 40) (incf (house-coin ph) 30)
+                    (setf msg "Kept the Imperial Treasury tight (+40 Grain, +30 Coin)."))))
+        (:border-envoy
+         (if (eq choice :a)
+             (let ((foe (find-if (lambda (h) (and (not (eql (house-id h) pid))
+                                                  (eq (house-treaty-with camp pid (house-id h)) :war)))
+                                 (camp-houses camp))))
+               (incf (house-coin ph) 90)
+               (when foe (set-treaty camp pid (house-id foe) :peace))
+               (setf msg (if foe
+                             (format nil "Signed secret border peace with ~a (+90 Coin)!" (house-name foe))
+                             "Accepted frontier trade tribute (+90 Coin).")))
+             (progn (dolist (a (house-armies camp pid))
+                      (setf (army-morale a) (min 100 (+ (army-morale a) 12))))
+                    (setf msg "Dismissed rival envoy with imperial pride (+12 Morale across Banners)!"))))
+        (:star-omen-petition
+         (if (and (eq choice :a) (>= (house-coin ph) 60))
+             (let ((undisc (remove-if (lambda (td)
+                                        (or (eq (d:tech-id td) :crown-of-silent-star)
+                                            (member (d:tech-id td) (house-discovered-archives ph))))
+                                      d:*archive-techs*)))
+               (decf (house-coin ph) 60)
+               (incf (house-lore ph) 28) (incf (house-tech-progress ph) 28)
+               (if undisc
+                   (let ((rev (d:rng-pick (camp-rng camp) undisc)))
+                     (pushnew (d:tech-id rev) (house-discovered-archives ph))
+                     (setf msg (format nil "Funded Observatory (+28 Lore) & revealed Lost Archive: ~a!" (d:tech-name rev))))
+                   (setf msg "Funded Observatory (+28 Lore toward Active Research)!")))
+             (progn (incf (house-stone ph) 45)
+                    (setf msg "Diverted court masons to frontier stoneworks (+45 Stone).")))))
+      (setf (camp-dilemma camp) nil)
+      (when msg
+        (push msg (camp-dispatch camp))
+        (record-chronicle camp :decree msg))
+      msg)))
+
 (defun bestow-stipend (camp officer-id)
   (let* ((o (find-officer camp officer-id))
          (h (and o (find-house camp (officer-house-id o)))))
@@ -731,8 +867,18 @@
          (ah (find-house camp (army-house-id att-a)))
          (dh (find-house camp (if def-a (army-house-id def-a) (city-house-id def-c))))
          (ag (and (army-general-id att-a) (find-officer camp (army-general-id att-a))))
+         (alt1 (and (army-lt1-id att-a) (find-officer camp (army-lt1-id att-a))))
+         (alt2 (and (army-lt2-id att-a) (find-officer camp (army-lt2-id att-a))))
          (dg (or (and def-a (army-general-id def-a) (find-officer camp (army-general-id def-a)))
                  (and def-c (city-governor-id def-c) (find-officer camp (city-governor-id def-c)))))
+         (dlt1 (and def-a (army-lt1-id def-a) (find-officer camp (army-lt1-id def-a))))
+         (dlt2 (and def-a (army-lt2-id def-a) (find-officer camp (army-lt2-id def-a))))
+         (lt-cmd-a (+ (if alt1 (floor (officer-cmd alt1) 6) 0) (if alt2 (floor (officer-cmd alt2) 6) 0)))
+         (lt-val-a (+ (if alt1 (floor (officer-val alt1) 6) 0) (if alt2 (floor (officer-val alt2) 6) 0)))
+         (lt-gui-a (+ (if alt1 (floor (officer-gui alt1) 6) 0) (if alt2 (floor (officer-gui alt2) 6) 0)))
+         (lt-cmd-d (+ (if dlt1 (floor (officer-cmd dlt1) 6) 0) (if dlt2 (floor (officer-cmd dlt2) 6) 0)))
+         (lt-val-d (+ (if dlt1 (floor (officer-val dlt1) 6) 0) (if dlt2 (floor (officer-val dlt2) 6) 0)))
+         (lt-gui-d (+ (if dlt1 (floor (officer-gui dlt1) 6) 0) (if dlt2 (floor (officer-gui dlt2) 6) 0)))
          (arena (cond
                   (def-c :siege)
                   ((or (army-embarked-p att-a) (eq (w:hex-terrain hx) :sea)) :water)
@@ -786,10 +932,12 @@
      :att-formation (army-formation att-a) :def-formation (if def-a (army-formation def-a) :tortoise-shell)
      :att-squads (or (army-squads att-a) '(:bronze-spear))
      :def-squads def-sq
-     :att-cmd (if ag (officer-cmd ag) 60) :def-cmd (if dg (officer-cmd dg) 62)
-     :att-val (+ (if ag (officer-val ag) 60) (if (officer-has-trait-p ag :proud) 8 0))
-     :def-val (+ (if dg (officer-val dg) 60) (if (officer-has-trait-p dg :proud) 8 0))
-     :att-gui (if ag (officer-gui ag) 58) :def-gui (if dg (officer-gui dg) 58)
+     :att-cmd (min 115 (+ (if ag (officer-cmd ag) 60) lt-cmd-a))
+     :def-cmd (min 115 (+ (if dg (officer-cmd dg) 62) lt-cmd-d))
+     :att-val (min 115 (+ (if ag (officer-val ag) 60) lt-val-a (if (officer-has-trait-p ag :proud) 8 0)))
+     :def-val (min 115 (+ (if dg (officer-val dg) 60) lt-val-d (if (officer-has-trait-p dg :proud) 8 0)))
+     :att-gui (min 115 (+ (if ag (officer-gui ag) 58) lt-gui-a))
+     :def-gui (min 115 (+ (if dg (officer-gui dg) 58) lt-gui-d))
      :att-supply (army-supply att-a) :def-supply (if def-a (army-supply def-a) (if (and def-c (>= (city-besieged-turns def-c) 2)) 65 100))
      :att-ritual (army-ritual att-a) :def-ritual (and def-a (army-ritual def-a))
      :att-hp-mult att-hp-m :def-hp-mult def-hp-m
@@ -1194,6 +1342,12 @@
             (camp-dispatch camp)))
     (when (eq (camp-season camp) :winter)
       (push "WINTER FREEZE: Rivers have frozen solid—armies may cross ice hexes!" (camp-dispatch camp)))
+    ;; Periodically roll an interactive Imperial Court Dilemma (every 8 turns once Capital founded!)
+    (when (and (null (camp-dilemma camp))
+               (>= (camp-turn camp) 6)
+               (= (mod (camp-turn camp) 8) 0)
+               (house-cities camp (house-id (player-house camp))))
+      (roll-court-dilemma camp))
     (setf (camp-dispatch camp) (nreverse (camp-dispatch camp)))
     (check-victories camp)
     camp))

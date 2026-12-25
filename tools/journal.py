@@ -6,7 +6,7 @@ JOURNAL_DIR = pathlib.Path.home() / "Repos/lilac/generix-games/concepts/defreign
 LEDGER_JSON = JOURNAL_DIR / "entries.json"
 OUT_HTML = JOURNAL_DIR / "index.html"
 
-def png_to_webp_bytes(png_path: pathlib.Path, max_w: int = 960, quality: float = 80.0) -> bytes:
+def png_to_webp_bytes(png_path: pathlib.Path, max_w: int = 760, quality: float = 70.0) -> bytes:
     """Decode RGBA/RGB PNG purely with stdlib zlib, downsample cleanly, and WebP-encode via libwebp."""
     data = png_path.read_bytes()
     assert data[:8] == b"\x89PNG\r\n\x1a\n"
@@ -67,11 +67,11 @@ def png_to_webp_bytes(png_path: pathlib.Path, max_w: int = 960, quality: float =
     webp.WebPFree(ptr)
     return out
 
-def encode_image(p: pathlib.Path) -> str:
+def encode_image(p: pathlib.Path, force_reencode: bool = False) -> str:
     ext = p.suffix.lower().lstrip(".")
-    if ext == "png" and p.stat().st_size > 180_000:
+    if ext == "png" and p.stat().st_size > 120_000:
         cache = p.with_suffix(".journal.webp")
-        if cache.exists() and cache.stat().st_mtime >= p.stat().st_mtime:
+        if (not force_reencode) and cache.exists() and cache.stat().st_mtime >= p.stat().st_mtime:
             wbytes = cache.read_bytes()
         else:
             wbytes = png_to_webp_bytes(p)
@@ -80,14 +80,14 @@ def encode_image(p: pathlib.Path) -> str:
     mime = "image/webp" if ext == "webp" else ("image/png" if ext == "png" else "image/jpeg")
     return f"data:{mime};base64,{base64.b64encode(p.read_bytes()).decode('ascii')}"
 
-def render_html(entries):
+def render_html(entries, force_reencode: bool = False):
     cards = []
     for e in reversed(entries):
         shots_html = ""
         for sh in e.get("shots", []):
             p = pathlib.Path(sh["path"])
             if p.exists():
-                uri = encode_image(p)
+                uri = encode_image(p, force_reencode=force_reencode)
                 shots_html += f'''
                 <figure class="shot">
                   <img src="{uri}" alt="{html.escape(sh["label"])}" />
@@ -189,9 +189,11 @@ def main():
         "notes": args.note,
     }
     entries = [e for e in entries if e["milestone"] != args.milestone] + [entry]
-    # Keep total HTML comfortably < 4.5 MiB by keeping up to 3 shots per older entry if needed
+    # Keep total HTML comfortably < 4.5 MiB (Switchyard cap is 5 MiB)
     LEDGER_JSON.write_text(json.dumps(entries, indent=2))
     html_out = render_html(entries)
+    if len(html_out.encode("utf-8")) > 4_100_000:
+        html_out = render_html(entries, force_reencode=True)
     OUT_HTML.write_text(html_out, encoding="utf-8")
     sz = OUT_HTML.stat().st_size
     print(f"Journal rendered: {OUT_HTML} ({sz/1024:.1f} KiB, {len(entries)} milestones)")

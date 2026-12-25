@@ -305,6 +305,13 @@
          (incf row 116))
        (put c (+ x 14) row +ink+ (format nil "Formation: ~a" (d:formation-name (d:find-formation (s:army-formation a))))) (incf row 20)
        (put c (+ x 14) row +jade+ (format nil "Ritual: ~a" (if (s:army-ritual a) (d:ritual-name (d:find-ritual (s:army-ritual a))) "None"))) (incf row 20)
+       (let ((lt1 (and (s:army-lt1-id a) (s:find-officer camp (s:army-lt1-id a))))
+             (lt2 (and (s:army-lt2-id a) (s:find-officer camp (s:army-lt2-id a)))))
+         (when (or lt1 lt2)
+           (put c (+ x 14) row +gold+
+                (format nil "Lts: ~{~a~^, ~}"
+                        (remove nil (list (and lt1 (s:officer-name lt1)) (and lt2 (s:officer-name lt2))))))
+           (incf row 19)))
        (put c (+ x 14) row +ink+ (format nil "Supply Tether: ~d%   Morale: ~d%" (s:army-supply a) (s:army-morale a))) (incf row 18)
        (paint-bar c (+ x 14) row (- w 28) 10 (s:army-supply a) (if (zerop (s:army-supply a)) +bad+ +ok+)) (incf row 18)
        (put c (+ x 14) row +muted+ (format nil "Squads (~d):" (length (s:army-squads a)))) (incf row 19)
@@ -572,23 +579,71 @@
                    (incf ry 20))))
              (put c (+ bx 24) ry +muted+ "No relics recovered yet. Send Banner Armies to glowing Ancient Monoliths.")))
         (2 ;; MORTAL COURT & CAPTIVES
-         (put c (+ bx 18) ry +jade+ "Mortal Officers & Prisoners of War · [A] Stipend/Recruit · [X] Equip Relic/Ransom · [R] Execute Captive")
+         (put c (+ bx 18) ry +jade+ "Mortal Court · [A] Stipend/Recruit · [L] Assign Lt · [X] Equip Relic/Ransom · [R] Execute")
          (incf ry 28)
          (if (null items)
              (put c (+ bx 22) ry +muted+ "No officers in court.")
              (loop for o in items for i from 0
                    for cap-p = (not (null (s:officer-captive-by o)))
                    for is-sel = (= i sel)
+                   for role-tag = (cond
+                                    (cap-p "[CAPTIVE]")
+                                    ((s:officer-city-id o) "[GOV]    ")
+                                    ((s:officer-army-id o)
+                                     (let ((ar (s:find-army camp (s:officer-army-id o))))
+                                       (if (and ar (eql (s:army-general-id ar) (s:officer-id o))) "[GEN]    " "[LT]     ")))
+                                    (t "[COURT]  "))
                    while (< ry (+ by bh -40)) do
-               (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 3) (- bw 28) 22 #x243430ff))
+               (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 3) (- bw 334) 22 #x243430ff))
                (put c (+ bx 20) ry (cond (cap-p +bad+) ((< (s:officer-loyalty o) 55) +bad+) (is-sel +gold+) (t +ink+))
-                    (format nil "~a~a~14a Age ~2d | C~2d V~2d G~2d S~2d | Loy ~2d Amb ~2d | Relic: ~a"
-                            (if is-sel "> " "  ") (if cap-p "[CAPTIVE] " "")
+                    (format nil "~a~a ~13a A~2d | C~2d V~2d G~2d S~2d | Loy ~2d | Relic: ~a"
+                            (if is-sel "> " "  ") role-tag
                             (s:officer-name o) (s:officer-age o)
                             (s:officer-cmd o) (s:officer-val o) (s:officer-gui o) (s:officer-stw o)
-                            (s:officer-loyalty o) (s:officer-ambition o)
+                            (s:officer-loyalty o)
                             (if (s:officer-relic o) (d:relic-name (d:find-relic (s:officer-relic o))) "None")))
-               (incf ry 24))))
+               (incf ry 24)))
+         ;; Live 3D Sculpted Officer Bust & Dossier Card for the selected Court Officer!
+         (let ((sel-o (and (plusp cnt) (nth sel items))))
+           (when sel-o
+             (let* ((cw-card 286) (ch-card 264)
+                    (cx-card (+ bx bw (- cw-card) -18))
+                    (cy-card (+ by 76)))
+               (lacquer-box c cx-card cy-card cw-card ch-card #x131b19ff)
+               (canvas-fill-rect c (+ cx-card 4) (+ cy-card 4) (- cw-card 8) 2 +gold+)
+               (unless (stage-bust v) (setf (stage-bust v) (make-rgba-canvas +bust-w+ +bust-h+)))
+               (unless (eq (bust-for v) sel-o)
+                 (setf (bust-for v) sel-o)
+                 (sc:render-officer-bust-3d (surf-bust v) sel-o :yaw 0.25f0)
+                 (upload-surface (surf-bust v) (stage-bust v)))
+               (canvas-fill-rect c (+ cx-card 14) (+ cy-card 16) 98 108 #x0a0f0eff)
+               (blit-nearest c (stage-bust v) (surf-bust v) (+ cx-card 16) (+ cy-card 18) 94 104)
+               (put c (+ cx-card 120) (+ cy-card 20) +gold+ (s:officer-name sel-o))
+               (put c (+ cx-card 120) (+ cy-card 42) +ink+  (format nil "Age ~d · Amb ~d" (s:officer-age sel-o) (s:officer-ambition sel-o)))
+               (put c (+ cx-card 120) (+ cy-card 64) (if (< (s:officer-loyalty sel-o) 55) +bad+ +ok+)
+                    (format nil "Loyalty: ~d" (s:officer-loyalty sel-o)))
+               (put c (+ cx-card 120) (+ cy-card 86) +jade+ (format nil "CMD ~d  VAL ~d" (s:officer-cmd sel-o) (s:officer-val sel-o)))
+               (put c (+ cx-card 120) (+ cy-card 106) +jade+ (format nil "GUI ~d  STW ~d" (s:officer-gui sel-o) (s:officer-stw sel-o)))
+               (put c (+ cx-card 16) (+ cy-card 138) +gold+
+                    (format nil "Trait: ~a"
+                            (if (s:officer-traits sel-o)
+                                (string-capitalize (substitute #\Space #\- (symbol-name (first (s:officer-traits sel-o)))))
+                                "Steadfast")))
+               (put c (+ cx-card 16) (+ cy-card 162) +ink+
+                    (cond
+                      ((s:officer-captive-by sel-o) "Status: Prisoner of War")
+                      ((s:officer-city-id sel-o)
+                       (let ((ct (s:find-city camp (s:officer-city-id sel-o))))
+                         (format nil "Governs: ~a" (if ct (s:city-name ct) "City"))))
+                      ((s:officer-army-id sel-o)
+                       (let ((ar (s:find-army camp (s:officer-army-id sel-o))))
+                         (format nil "Serves: ~a" (if ar (s:army-name ar) "Banner"))))
+                      (t "Status: Imperial Court (Idle)")))
+               (put c (+ cx-card 16) (+ cy-card 186) +muted+
+                    (format nil "Relic: ~a"
+                            (if (s:officer-relic sel-o) (d:relic-name (d:find-relic (s:officer-relic sel-o))) "None")))
+               (put c (+ cx-card 16) (+ cy-card 214) +jade+ "[A] Stipend (+16 Loy, 60C)")
+               (put c (+ cx-card 16) (+ cy-card 236) +jade+ "[L] Assign Lt (+1/6 Banner)")))))
         (3 ;; DIPLOMACY (LEAN CIV II TREATIES)
          (put c (+ bx 18) ry +jade+ "Procedural Cultural Rival Houses · [A] Cycle Treaty (Peace/Trade/Alliance/War) · [X] Toggle War/Peace")
          (incf ry 30)
@@ -889,6 +944,32 @@
                       (length (s:house-techs ph)) (length (s:camp-chronicle camp))))
          (put c (+ bx 22) (+ by 212) +gold+ "[A / Space] Continue Playing & Inspect Dynasty Chronicle")
          (put c (+ bx 22) (+ by 240) +muted+ "[R] Begin New Procedural Campaign")))
+      (:dilemma
+       (let* ((dl (s:camp-dilemma camp))
+              (bw (min (- w 52) 780)) (bh (min (- h 110) 292))
+              (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2)))
+              (cw (max 8 (measure-text "M" :font :mono)))
+              (max-ch (max 42 (floor (- bw 48) cw)))
+              (ry (+ by 74)))
+         (lacquer-box c bx by bw bh #x141210f6)
+         (canvas-fill-rect c (+ bx 4) (+ by 4) (- bw 8) 3 +gold+)
+         (put c (+ bx 20) (+ by 16) +gold+
+              (format nil "IMPERIAL COURT DECREE · Year ~d ~a" (s:camp-year camp) (d:season-label (s:camp-season camp))))
+         (when dl
+           (put c (+ bx 20) (+ by 42) +jade+ (getf dl :title))
+           (canvas-fill-rect c (+ bx 20) (+ by 64) (- bw 40) 1 +inner+)
+           (dolist (ln (wrap-text (getf dl :body) max-ch))
+             (when (< ry (+ by bh -128))
+               (put c (+ bx 20) ry +ink+ ln)
+               (incf ry 22)))
+           ;; Option A & B lacquer choice cards
+           (let ((oy1 (+ by bh -118)) (oy2 (+ by bh -64)))
+             (lacquer-box c (+ bx 18) oy1 (- bw 36) 44 #x1e2b27ff)
+             (canvas-fill-rect c (+ bx 18) oy1 6 44 +gold+)
+             (put c (+ bx 32) (+ oy1 13) +gold+ (format nil "[A / Space]  ~a" (getf dl :opt-a)))
+             (lacquer-box c (+ bx 18) oy2 (- bw 36) 44 #x1d1b20ff)
+             (canvas-fill-rect c (+ bx 18) oy2 6 44 +jade+)
+             (put c (+ bx 32) (+ oy2 13) +ink+ (format nil "[X / B]      ~a" (getf dl :opt-b)))))))
       (:dispatch
        (let* ((bw (min (- w 60) 760)) (bh (min (- h 110) 360))
               (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2)))
@@ -1048,7 +1129,7 @@
                     for idx from 0
                     do (put c (+ tx 16) (+ ty 8 (* idx 20))
                             (if (or (search "DUEL" ln) (search "shatters" ln)) +gold+ +jade+) ln)))))
-        (unless (eq (view-mode v) :clash-prompt)
+        (unless (member (view-mode v) '(:clash-prompt :dilemma :dispatch :inspect :help :victory :ledger))
           (let ((dw (min 340 (floor (* w 34) 100))))
             (paint-side-drawer v c (- (+ x w) dw 10) (+ y 52) dw (- h 106)))))
 
@@ -1171,6 +1252,20 @@
        (case act
          ((:a :b) (setf (view-mode v) :overland (dirty-3d v) t))
          (:rt (reset-campaign (logand #xffffffff (get-universal-time))))))
+      (:dilemma
+       (case act
+         (:a
+          (let ((msg (s:resolve-dilemma camp :a)))
+            (au:play-sfx :found)
+            (setf (view-mode v) (if (s:camp-dispatch camp) :dispatch :overland)
+                  (status-line v) (or msg "Imperial Decree enacted.")
+                  (dirty-3d v) t)))
+         ((:x :b)
+          (let ((msg (s:resolve-dilemma camp :b)))
+            (au:play-sfx :click)
+            (setf (view-mode v) (if (s:camp-dispatch camp) :dispatch :overland)
+                  (status-line v) (or msg "Imperial Decree resolved.")
+                  (dirty-3d v) t)))))
       (:dispatch
        (when (member act '(:a :b :start))
          (setf (view-mode v) :overland (dirty-3d v) t)))
@@ -1255,7 +1350,18 @@
            (:rt
             (when (and (= tab 2) cur (s:officer-captive-by cur))
               (s:resolve-captive camp (s:officer-id cur) :execute)
-              (setf (status-line v) (format nil "Executed captive ~a (-3 Loyalty across court)." (s:officer-name cur))))))))
+              (setf (status-line v) (format nil "Executed captive ~a (-3 Loyalty across court)." (s:officer-name cur)))))
+           (:lt
+            (when (and (= tab 2) cur (null (s:officer-captive-by cur)))
+              (let* ((cur-a (s:army-at camp (cur-q v) (cur-r v)))
+                     (target (or (and cur-a (eql (s:army-house-id cur-a) pid) (eq (s:army-kind cur-a) :banner) cur-a)
+                                 (find-if (lambda (ar) (eq (s:army-kind ar) :banner))
+                                          (s:house-armies camp pid)))))
+                (if (and target (s:assign-lieutenant camp (s:army-id target) (s:officer-id cur)))
+                    (progn (au:play-sfx :found)
+                           (setf (status-line v) (format nil "Assigned ~a as Lieutenant of ~a (+1/6 stats)!"
+                                                         (s:officer-name cur) (s:army-name target))))
+                    (setf (status-line v) "Cannot assign Lieutenant (need a Banner Army and non-General officer)."))))))))
       (:radial
        (let ((acts (radial-actions v)))
          (case act
@@ -1569,9 +1675,10 @@
         (when (>= (wego-anim v) 1.0f0)
           (setf (wego-anim v) 0f0)
           (let ((clashes (s:camp-pending-clashes (camp v))))
-            (if clashes
-                (setf (active-clash v) (first clashes) (view-mode v) :clash-prompt)
-                (setf (view-mode v) :dispatch))))
+            (cond
+              (clashes (setf (active-clash v) (first clashes) (view-mode v) :clash-prompt))
+              ((s:camp-dilemma (camp v)) (au:play-sfx :found) (setf (view-mode v) :dilemma))
+              (t (setf (view-mode v) :dispatch)))))
         (setf (dirty-3d v) t)
         (ui-invalidate v))
       ;; Live 3D Auto-Battler playback (with synchronized Duel & Gate-Breach audio!)
