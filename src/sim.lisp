@@ -25,7 +25,7 @@
    :player-can-forecast-omen-p :rivers-frozen-p
    :camp-map :camp-houses :camp-cities :camp-armies :camp-officers
    :camp-pending-clashes :camp-dispatch :camp-victory :camp-victory-reason :camp-history
-   :camp-chronicle :camp-snapshots :camp-dilemma :camp-census-cd :camp-banquet-cd :camp-jubilee-cd :camp-exam-cd :camp-foundry-cd :camp-remount-cd :camp-conclave-cd :camp-canal-cd :camp-canal-turns :camp-sweep-cd :camp-sweep-turns :record-chronicle :record-map-snapshot
+   :camp-chronicle :camp-snapshots :camp-dilemma :camp-census-cd :camp-banquet-cd :camp-jubilee-cd :camp-exam-cd :camp-foundry-cd :camp-remount-cd :camp-conclave-cd :camp-canal-cd :camp-canal-turns :camp-sweep-cd :camp-sweep-turns :camp-fortify-cd :record-chronicle :record-map-snapshot
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
@@ -35,7 +35,7 @@
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :rival-mandate-threat :choose-tactical-formation
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
-   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :launch-fire-ships :imperial-census-edict :host-imperial-banquet :declare-tax-holiday :hold-imperial-exam :mobilize-imperial-foundry :remount-muster-cost :muster-imperial-remounts :imperial-conclave-cost :convene-imperial-conclave :grand-canal-cost :proclaim-grand-canal-corvee :imperial-sweep-cost :launch-counter-spy-sweep :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
+   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :launch-fire-ships :imperial-census-edict :host-imperial-banquet :declare-tax-holiday :hold-imperial-exam :mobilize-imperial-foundry :remount-muster-cost :muster-imperial-remounts :imperial-conclave-cost :convene-imperial-conclave :grand-canal-cost :proclaim-grand-canal-corvee :imperial-sweep-cost :launch-counter-spy-sweep :frontier-fortify-cost :proclaim-frontier-fortification :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
    :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :toggle-army-forced-march :requisition-field-rations :banner-refit-count :refit-banner-arms :banner-pave-hex :adjacent-hostile-walled-city :dig-siege-sap :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :royal-marriage-pact :call-ally-to-war :integrate-vassal :demand-tribute :negotiate-reparations-peace :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
@@ -179,6 +179,7 @@
   (canal-turns 0 :type fixnum)      ; Active Grand Canal Grain Bounty & +1 Supply Tether duration (4 seasons)
   (sweep-cd 0 :type fixnum)         ; Imperial Censorate Counter-Intelligence Sweep cooldown (10 seasons)
   (sweep-turns 0 :type fixnum)      ; Active Censorate Counter-Spy Shield (+25%, cap 75%) duration (4 seasons)
+  (fortify-cd 0 :type fixnum)       ; Imperial Frontier Wall & Bastion Corvee cooldown (12 seasons)
   (next-id 1 :type fixnum))
 
 (defun record-chronicle (camp kind text)
@@ -3379,6 +3380,96 @@ the highest-GUI Minister (+1 GUI, +6 Loyalty). Returns (values target-name-or-t 
                (record-chronicle camp :decree msg)
                (values (if target (city-name target) t) msg)))))))))
 
+(defun frontier-fortify-cost (camp &optional house-id)
+  "Return (values coin-cost stone-cost disc-p) for the RotK X Imperial Frontier Wall & Bastion Corvee Decree.
+Mountain Iron-Smiths, Iron deposit holders, or Signal Watchtowers / Bastion Doctrine pay 45C/24S (else 65C/35S)."
+  (let* ((h (if house-id (find-house camp house-id) (player-house camp)))
+         (hid (and h (house-id h)))
+         (disc-p (and h (or (eq (house-culture-id h) :mountain-smiths)
+                            (house-has-tech-p h :signal-watchtowers)
+                            (house-has-tech-p h :bastion-doctrine)
+                            (and hid (house-has-deposit-p camp hid :iron))))))
+    (if disc-p
+        (values 45 24 t)
+        (values 65 35 nil))))
+
+(defun proclaim-frontier-fortification (camp &optional house-id)
+  "RotK X Imperial Frontier Wall & Bastion Corvee (-45/-65C, -24/-35S, 12T CD):
+Selects the house's most exposed/lowest-wall Commandery (besieged first, then wall < 3, then nearest rival),
+upgrades its Citadel Walls +1 up to Lv.3 (or +35 Prod Bank if already Lv.3), erects 1 free Frontier Watchtower
+on an unimproved ring hex if none is nearby (activating the P261 Watchtower Beacon Chain!), grants +20 Prod
+to all other unbesieged cities, and rallies garrisoned/adjacent Banners +10 Morale.
+Returns (values city-name msg wall-upgraded-p tower-built-p)."
+  (let* ((h (if house-id (find-house camp house-id) (player-house camp)))
+         (hid (and h (house-id h)))
+         (my-cities (and hid (house-cities camp hid)))
+         (wm (camp-map camp)))
+    (multiple-value-bind (ccost scost disc-p) (frontier-fortify-cost camp hid)
+      (declare (ignore disc-p))
+      (cond
+        ((or (null h) (null my-cities))
+         (values nil "Frontier Wall Corvee requires at least one founded Commandery."))
+        ((and (house-player-p h) (plusp (camp-fortify-cd camp)))
+         (values nil (format nil "Imperial Frontier Wall Corvee recovers in ~d season~:p." (camp-fortify-cd camp))))
+        ((or (< (house-coin h) ccost) (< (house-stone h) scost))
+         (values nil (format nil "Need ~d Coin and ~d Stone to mobilize Frontier Wall Corvee." ccost scost)))
+        (t
+         (decf (house-coin h) ccost)
+         (decf (house-stone h) scost)
+         (when (house-player-p h)
+           (setf (camp-fortify-cd camp) 12))
+         (let ((target nil) (best-pri -999999))
+           (dolist (c my-cities)
+             (let ((near-foe 99))
+               (dolist (rc (camp-cities camp))
+                 (when (/= (city-house-id rc) hid)
+                   (let ((d (w:hex-distance (city-q c) (city-r c) (city-q rc) (city-r rc))))
+                     (when (< d near-foe) (setf near-foe d)))))
+               (let ((pri (+ (if (plusp (city-besieged-turns c)) 500 0)
+                             (* 120 (max 0 (- 3 (city-wall-level c))))
+                             (- near-foe))))
+                 (when (> pri best-pri)
+                   (setf best-pri pri target c)))))
+           (let ((upgraded-p nil)
+                 (tower-p nil)
+                 (rallied 0))
+             (if (< (city-wall-level target) 3)
+                 (progn (incf (city-wall-level target)) (setf upgraded-p t))
+                 (incf (city-prod-bank target) 35))
+             ;; Erect 1 free Watchtower inside ring-2 if target doesn't already have a Watchtower Beacon!
+             (unless (hex-watchtower-beacon-p camp hid (city-q target) (city-r target))
+               (block place-wt
+                 (w:do-hex-ring-within (hx wm (city-q target) (city-r target) 2)
+                   (when (and (not (and (= (w:hex-q hx) (city-q target)) (= (w:hex-r hx) (city-r target))))
+                              (null (w:hex-improvement hx))
+                              (member (w:hex-terrain hx) '(:hill :plain :forest)))
+                     (setf (w:hex-improvement hx) :watchtower
+                           (w:hex-owner hx) hid
+                           tower-p t)
+                     (when (house-player-p h)
+                       (reveal-around camp hid (w:hex-q hx) (w:hex-r hx) 5))
+                     (return-from place-wt nil)))))
+             ;; +20 Prod Bank across other unbesieged cities
+             (dolist (c my-cities)
+               (when (and (not (eq c target)) (zerop (city-besieged-turns c)))
+                 (incf (city-prod-bank c) 20)))
+             ;; +10 Morale to Banners defending near any friendly city
+             (dolist (a (house-armies camp hid))
+               (when (and (eq (army-kind a) :banner)
+                          (some (lambda (c) (<= (w:hex-distance (army-q a) (army-r a) (city-q c) (city-r c)) 2))
+                                my-cities))
+                 (setf (army-morale a) (min 100 (+ (army-morale a) 10)))
+                 (incf rallied)))
+             (let ((msg (format nil "FRONTIER WALL CORVEE! ~a ~a~a · ~d Banner~:p +10 Mor (-~dC/-~dS)!"
+                                (city-name target)
+                                (if upgraded-p (format nil "Walls -> Lv.~d" (city-wall-level target)) "Bastion +35P")
+                                (if tower-p " + Beacon Watchtower" "")
+                                rallied ccost scost)))
+               (when (house-player-p h)
+                 (push msg (camp-dispatch camp)))
+               (record-chronicle camp :decree msg)
+               (values (city-name target) msg upgraded-p tower-p)))))))))
+
 (defun imperial-market-rates (camp &optional house-id)
   "Return (values buy-coin-cost buy-grain-gain sell-grain-cost sell-coin-gain) for the RotK X seasonal Rice Exchange:
    Autumn harvest yields cheap Grain (+105G/-60C); Winter frost yields premium Coin (+80C/-90G)."
@@ -5289,6 +5380,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
     (decf (camp-sweep-cd camp)))
   (when (plusp (camp-sweep-turns camp))
     (decf (camp-sweep-turns camp)))
+  (when (plusp (camp-fortify-cd camp))
+    (decf (camp-fortify-cd camp)))
   (dolist (c (camp-cities camp))
     (when (plusp (city-fire-ship-cd c))
       (decf (city-fire-ship-cd c))))
@@ -5927,6 +6020,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                  :canal-turns (camp-canal-turns camp)
                  :sweep-cd (camp-sweep-cd camp)
                  :sweep-turns (camp-sweep-turns camp)
+                 :fortify-cd (camp-fortify-cd camp)
                  :victory (camp-victory camp) :victory-reason (camp-victory-reason camp)
                  :hex-deltas hex-deltas
                  :houses (mapcar (lambda (h)
@@ -6016,6 +6110,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                  :canal-turns (or (getf pl :canal-turns) 0)
                  :sweep-cd (or (getf pl :sweep-cd) 0)
                  :sweep-turns (or (getf pl :sweep-turns) 0)
+                 :fortify-cd (or (getf pl :fortify-cd) 0)
                  :victory (getf pl :victory) :victory-reason (getf pl :victory-reason)
                  :houses (mapcar (lambda (h)
                                    (make-house :id (getf h :id) :name (getf h :name) :culture-id (getf h :culture)
