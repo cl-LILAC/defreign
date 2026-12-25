@@ -747,6 +747,7 @@
          (when (s:city-academy-p ct) (incf cl 5))
          (case (s:city-tax-rate ct) (:light (incf cg 4) (setf cc (max 0 (- cc 2)))) (:heavy (incf cc 7)))
          (when (s:city-festival-p camp ct) (incf cc 4) (incf cl 2))
+         (when (and off (>= (s:officer-rank off) 2)) (incf cc 3) (incf cl 2))
          (when (s:city-port-blockaded-p camp ct) (setf cc (max 0 (- cc 3))))
          (put c (+ x 14) row +ink+ (format nil "Yields: +~dG  +~dS  +~dC  +~dL / T" cg cs cc cl))
          (incf row 20))
@@ -1404,11 +1405,12 @@
                (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 3) (- bw 334) 22 #x243430ff))
                (push (list (+ bx 14) (- ry 3) (+ bx bw -320) (+ ry 19) i) rrects)
                (put c (+ bx 20) ry (cond (cap-p +bad+) ((< (s:officer-loyalty o) 55) +bad+) (is-sel +gold+) (t +ink+))
-                    (format nil "~a~a ~13a A~2d | C~2d V~2d G~2d S~2d | L~2d~a | ~a"
+                    (format nil "~a~a ~13a A~2d | C~2d V~2d G~2d S~2d | L~2d~a~a | ~a"
                             (if is-sel "> " "  ") role-tag
                             (s:officer-name o) (s:officer-age o)
                             (s:officer-cmd o) (s:officer-val o) (s:officer-gui o) (s:officer-stw o)
                             (s:officer-loyalty o)
+                            (case (s:officer-rank o) (1 " [I]") (2 " [II]") (t ""))
                             (if (s:officer-oath-ids o) " [OATH]" "")
                             (if (s:officer-relic o) (d:relic-name (d:find-relic (s:officer-relic o))) "No Relic")))
                (incf ry 24)))
@@ -1459,18 +1461,21 @@
                (put c (+ cx-card 16) (+ cy-card 180) +muted+
                     (format nil "Relic: ~a"
                             (if (s:officer-relic sel-o) (d:relic-name (d:find-relic (s:officer-relic sel-o))) "None")))
-               (put c (+ cx-card 16) (+ cy-card 202) (if (plusp (s:officer-wins sel-o)) +gold+ +muted+)
-                    (if (plusp (s:officer-wins sel-o))
-                        (format nil "Honors: ~dW · ~d Duel~p · ~d Siege~p"
-                                (s:officer-wins sel-o) (s:officer-duels sel-o) (s:officer-duels sel-o)
-                                (s:officer-sieges sel-o) (s:officer-sieges sel-o))
-                        "Honors: Fresh Commission"))
+               (put c (+ cx-card 16) (+ cy-card 202) (if (or (plusp (s:officer-wins sel-o)) (plusp (s:officer-rank sel-o))) +gold+ +muted+)
+                    (let ((rt (s:officer-rank-title sel-o)))
+                      (if rt
+                          (format nil "Seal: ~a · ~dW/~dD/~dS" rt (s:officer-wins sel-o) (s:officer-duels sel-o) (s:officer-sieges sel-o))
+                          (if (plusp (s:officer-wins sel-o))
+                              (format nil "Honors: ~dW · ~d Duel~p · ~d Siege~p"
+                                      (s:officer-wins sel-o) (s:officer-duels sel-o) (s:officer-duels sel-o)
+                                      (s:officer-sieges sel-o) (s:officer-sieges sel-o))
+                              "Seal: Court Retainer (Base Rank)"))))
                (put c (+ cx-card 16) (+ cy-card 224) (if oath-names +gold+ +muted+)
                     (if oath-names
                         (format nil "Sworn Oath: ~{~a~^, ~}" oath-names)
                         "Sworn Oath: None ([T] Banquet -60C)"))
                (brass-divider c (+ cx-card 14) (+ cy-card 246) (- cw-card 28))
-               ;; Clickable Court Officer / Captive Action Buttons (P101 + P152 Peach-Garden Oath!)
+               ;; Clickable Court Officer / Captive Action Buttons (P101 + P152 Oath + P162 Mentor + P172 Imperial Seal Rank!)
                (flet ((cbtn (bx0 by0 bw0 lbl bg fg act)
                         (canvas-fill-rect c bx0 by0 bw0 24 bg)
                         (canvas-fill-rect c bx0 by0 bw0 1 +bronze-hi+)
@@ -1492,11 +1497,14 @@
                        (cbtn (+ cx-card 152) (+ cy-card 290) 132 "[G] Appoint Gov" #x1a2d28ee +jade+ :gov)
                        (cbtn (+ cx-card 14)  (+ cy-card 322) 130 "[L] Banner Lt"   #x1a2624ee +ink+  :lt)
                        (cbtn (+ cx-card 152) (+ cy-card 322) 132 "[T] Oath (-60C)" #x331c18ee +gold+ :tax)
-                       (cbtn (+ cx-card 14)  (+ cy-card 354) 270
-                             (if (<= (s:officer-age sel-o) 34)
-                                 "[R] Seek Veteran Mentor (-45C)"
-                                 "[R] Mentor Young Officer (-45C)")
-                             #x1b2b27ee +jade+ :rt))))))))
+                       (cbtn (+ cx-card 14)  (+ cy-card 354) 130 "[R] Mentor -45"  #x1b2b27ee +jade+ :rt)
+                       (cbtn (+ cx-card 152) (+ cy-card 354) 132
+                             (case (s:officer-rank sel-o)
+                               (0 "[U] Rank I -75")
+                               (1 "[U] Seal II -130")
+                               (t "Supreme Seal II"))
+                             (if (>= (s:officer-rank sel-o) 2) #x2f2512ee #x322214ee)
+                             +gold+ :forced-march))))))))
         (3 ;; DIPLOMACY (CIV II TREATIES + LIVE 3D RIVAL WARLORD BUST DOSSIER!)
          (put c (+ bx 18) ry +jade+ "Rival Houses · [A] Cycle Treaty · [G] Silk Gift (-80C) · [X] War/Peace · [L] Demand Vassal")
          (incf ry 30)
@@ -3834,6 +3842,12 @@
                        (progn (au:play-sfx :oath)
                               (setf (status-line v) (format nil "Forged Imperial Alliance with ~a (-120C)!" (s:house-name cur))))
                        (setf (status-line v) "Alliance requires 120 Coin + Trade Pact (or Bamboo-Slip Envoys tech)."))))))
+           (:forced-march
+            (when (and (= tab 2) cur)
+              (multiple-value-bind (rk msg) (s:promote-officer camp (s:officer-id cur))
+                (au:play-sfx (if rk :laureate :click))
+                (when rk (setf (bust-for v) nil))
+                (setf (status-line v) msg))))
            (:tax
             (cond
               ((and (= tab 2) cur)

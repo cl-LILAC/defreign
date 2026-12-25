@@ -9,8 +9,8 @@
    :officer :officer-id :officer-name :officer-house-id :officer-age :officer-max-age
    :officer-cmd :officer-val :officer-gui :officer-stw :officer-loyalty :officer-ambition
    :officer-traits :officer-relic :officer-city-id :officer-army-id :officer-captive-by :officer-bust-seed
-   :officer-wins :officer-duels :officer-sieges :officer-oath-ids :officer-epithet
-   :forge-sworn-oath :host-oath-banquet :mentor-officer :army-oath-bonus-p
+   :officer-wins :officer-duels :officer-sieges :officer-oath-ids :officer-rank :officer-rank-title :officer-epithet
+   :forge-sworn-oath :host-oath-banquet :mentor-officer :promote-officer :army-oath-bonus-p
    :predict-governor-build :governor-trait-perk-summary :army-combat-power :house-military-power :house-has-tech-p
    :city :city-id :city-name :city-house-id :city-q :city-r :city-pop :city-wall-level
    :city-granary-p :city-academy-p :city-port-p :city-wonder-p :city-wonder-turns
@@ -67,6 +67,7 @@
   (wins 0 :type fixnum)
   (duels 0 :type fixnum)
   (sieges 0 :type fixnum)
+  (rank 0 :type fixnum)
   (oath-ids nil :type list))
 
 (defstruct city
@@ -756,6 +757,7 @@
           (when (city-governor-id c)
             (let ((gov (find-officer camp (city-governor-id c))))
               (when (house-has-tech-p h :grand-chancellery) (incf co 4) (incf g 4))
+              (when (and gov (>= (officer-rank gov) 2)) (incf co 3) (incf lo 2))
               (when (officer-has-trait-p gov :silver-tongue)  (incf co 6))
               (when (officer-has-trait-p gov :omen-reader)    (incf lo 4))
               (when (and (officer-has-trait-p gov :river-rat)
@@ -2078,6 +2080,69 @@ on a multi-city rival. Returns (values status message) where status is :defected
                                   bq br (city-name victim))
                           (camp-dispatch camp))))))))))))
 
+(defun officer-rank-title (o)
+  "Return the ceremonial RotK X Imperial Court Rank title for officer O, or NIL at base Rank 0."
+  (let ((rk (officer-rank o))
+        (civic-p (or (officer-city-id o) (> (officer-stw o) (officer-val o)))))
+    (cond
+      ((>= rk 2) (if civic-p "Grand Tutor" "Grand Marshal"))
+      ((= rk 1)  (if civic-p "Imperial Minister" "Vanguard General"))
+      (t nil))))
+
+(defun promote-officer (camp officer-id)
+  "Confer an Imperial Court Rank Seal (Rank 0->1: -75C; Rank 1->2: -130C), granting permanent stats, Loyalty, 3D Bust Regalia & Rank-2 Auras."
+  (let* ((ph (player-house camp))
+         (pid (and ph (house-id ph)))
+         (o (find-officer camp officer-id)))
+    (cond
+      ((or (null o) (null ph) (not (eql (officer-house-id o) pid)) (officer-captive-by o))
+       (values nil "Select a loyal officer in your court to confer an Imperial Rank Seal."))
+      ((>= (officer-rank o) 2)
+       (values nil (format nil "~a already holds the supreme Imperial Seal of ~a."
+                           (officer-name o) (officer-rank-title o))))
+      ((zerop (officer-rank o))
+       (let ((merit (or (>= (officer-wins o) 1)
+                        (>= (max (officer-cmd o) (officer-val o) (officer-gui o) (officer-stw o)) 78)
+                        (>= (officer-age o) 32))))
+         (cond
+           ((not merit)
+            (values nil "Tier I Promotion requires 1+ Win, any Stat >= 78, or Age >= 32."))
+           ((< (house-coin ph) 75)
+            (values nil "Tier I Imperial Seal Promotion requires 75 Coin."))
+           (t
+            (decf (house-coin ph) 75)
+            (setf (officer-rank o) 1
+                  (officer-cmd o) (min 99 (+ (officer-cmd o) 4))
+                  (officer-val o) (min 99 (+ (officer-val o) 3))
+                  (officer-stw o) (min 99 (+ (officer-stw o) 3))
+                  (officer-loyalty o) (min 100 (+ (officer-loyalty o) 10)))
+            (let ((msg (format nil "COURT PROMOTION! Conferred ~a seal upon ~a (+4C/+3V/+3S, +10 Loy, -75C)!"
+                               (officer-rank-title o) (officer-name o))))
+              (push msg (camp-dispatch camp))
+              (record-chronicle camp :court msg)
+              (values 1 msg))))))
+      (t
+       (let ((merit (or (>= (officer-wins o) 3)
+                        (>= (max (officer-cmd o) (officer-val o) (officer-gui o) (officer-stw o)) 86))))
+         (cond
+           ((not merit)
+            (values nil "Supreme Tier II Seal requires 3+ Wins or any Stat >= 86."))
+           ((< (house-coin ph) 130)
+            (values nil "Supreme Tier II Imperial Seal Promotion requires 130 Coin."))
+           (t
+            (decf (house-coin ph) 130)
+            (setf (officer-rank o) 2
+                  (officer-cmd o) (min 99 (+ (officer-cmd o) 5))
+                  (officer-val o) (min 99 (+ (officer-val o) 4))
+                  (officer-gui o) (min 99 (+ (officer-gui o) 4))
+                  (officer-stw o) (min 99 (+ (officer-stw o) 4))
+                  (officer-loyalty o) (min 100 (+ (officer-loyalty o) 12)))
+            (let ((msg (format nil "IMPERIAL SEAL! Elevated ~a to ~a (+5C/+4V/+4G/+4S, +6%% Battle/+3C+2L Aura, -130C)!"
+                               (officer-name o) (officer-rank-title o))))
+              (push msg (camp-dispatch camp))
+              (record-chronicle camp :court msg)
+              (values 2 msg)))))))))
+
 (defun officer-epithet (o)
   "Derive a classic antiquity honor epithet from an officer's real career honors and attributes."
   (cond
@@ -2298,6 +2363,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                       (if (house-has-tech-p ah :imperial-drills) 1.10f0 1.0f0)
                       (if (officer-has-trait-p ag :disciplined) 1.10f0 1.0f0)
                       (if (house-has-deposit-p camp (house-id ah) :iron) 1.08f0 1.0f0)
+                      (if (and ag (>= (officer-rank ag) 2)) 1.06f0 1.0f0)
                       (if att-oath-p 1.10f0 1.0f0)))
          (near-fort-p (some (lambda (fhx)
                               (and (eq (w:hex-improvement fhx) :frontier-fort)
@@ -2310,6 +2376,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                       (if near-fort-p 1.15f0 1.0f0)
                       (if (and def-a (army-entrenched-p def-a)) 1.20f0 1.0f0)
                       (if (house-has-deposit-p camp (house-id dh) :iron) 1.08f0 1.0f0)
+                      (if (and dg (>= (officer-rank dg) 2)) 1.06f0 1.0f0)
                       (if def-oath-p 1.10f0 1.0f0)))
          (att-atk-m (* (if (and (eq arena :water) (house-has-tech-p ah :deep-water-fleets)) 1.15f0 1.0f0)
                        (if (and (eq arena :ford) (house-has-tech-p ah :river-ambush-lore)) 1.10f0 1.0f0)
@@ -2317,6 +2384,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                        (if (and (eq arena :water) (officer-has-trait-p ag :river-rat)) 1.12f0 1.0f0)
                        (if (officer-has-trait-p ag :shock-rider) 1.10f0 1.0f0)
                        (if (house-has-deposit-p camp (house-id ah) :horses) 1.08f0 1.0f0)
+                       (if (and ag (>= (officer-rank ag) 2)) 1.06f0 1.0f0)
                        (if att-oath-p 1.10f0 1.0f0)))
          (def-atk-m (* (if (and (eq arena :water) (house-has-tech-p dh :deep-water-fleets)) 1.15f0 1.0f0)
                        (if (and (eq arena :ford) (house-has-tech-p dh :river-ambush-lore)) 1.10f0 1.0f0)
@@ -2324,6 +2392,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                        (if (and (eq arena :water) (officer-has-trait-p dg :river-rat)) 1.12f0 1.0f0)
                        (if (officer-has-trait-p dg :shock-rider) 1.10f0 1.0f0)
                        (if (house-has-deposit-p camp (house-id dh) :horses) 1.08f0 1.0f0)
+                       (if (and dg (>= (officer-rank dg) 2)) 1.06f0 1.0f0)
                        (if def-oath-p 1.10f0 1.0f0)))
          (att-shock (+ (if (house-has-tech-p ah :eclipsed-banners) 10f0 0f0)
                        (if (house-has-tech-p ah :star-cartography) 4f0 0f0)
@@ -3026,6 +3095,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
             (when (city-governor-id c)
               (let ((gov (find-officer camp (city-governor-id c))))
                 (when (house-has-tech-p h :grand-chancellery) (incf co 4) (incf g 4))
+                (when (and gov (>= (officer-rank gov) 2)) (incf co 3) (incf lo 2))
                 (when (officer-has-trait-p gov :master-builder) (incf cprod 6))
                 (when (officer-has-trait-p gov :disciplined)    (incf cprod 3))
                 (when (officer-has-trait-p gov :silver-tongue)  (incf co 6))
@@ -3408,6 +3478,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                                            :relic (officer-relic o) :city (officer-city-id o) :army (officer-army-id o)
                                            :captive (officer-captive-by o) :bust (officer-bust-seed o)
                                            :wins (officer-wins o) :duels (officer-duels o) :sieges (officer-sieges o)
+                                           :rank (officer-rank o)
                                            :oaths (officer-oath-ids o)))
                                    (camp-officers camp)))
            out)))))
@@ -3481,6 +3552,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                                                    :captive-by (getf o :captive) :bust-seed (getf o :bust)
                                                    :wins (or (getf o :wins) 0) :duels (or (getf o :duels) 0)
                                                    :sieges (or (getf o :sieges) 0)
+                                                   :rank (or (getf o :rank) 0)
                                                    :oath-ids (getf o :oaths)))
                                    (getf pl :officers)))))
       (dolist (c (camp-cities camp)) (claim-commandery camp c))

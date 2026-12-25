@@ -2213,11 +2213,15 @@
       (r:draw-line-3d surf *tex-cloth* -30f0 23.2f0 43f0 26f0 23.2f0 15f0 4f0 188 58 46)
       (r:draw-box surf *tex-ice*   -18f0 24.0f0 34f0 9f0 4f0 9f0 108 234 206)
       (r:draw-box surf *tex-cloth* -18f0 24.5f0 34f0 5f0 4f0 5f0 248 214 104))
+    ;; Imperial Court Rank Seal Brooch (Tier I+ gilded-crimson collar bar & Tier II shoulder crests!)
+    (when (and (>= (s:officer-rank off) 1) (not captive-p))
+      (r:draw-box surf *tex-cloth* 0f0 23.8f0 32f0 22f0 4f0 7f0 242 198 86)
+      (r:draw-box surf *tex-cloth* 0f0 24.4f0 32f0 10f0 4f0 5f0 198 54 44))
     ;; Equipped Imperial Relic Gilded Throat Clasp & Subtle Amber Shimmer!
     (when (and (s:officer-relic off) (not captive-p))
       (r:draw-box surf *tex-cloth* 0f0 24.0f0 46f0 11f0 4f0 8f0 248 210 98)
       (r:sprite surf *tex-mist* 0f0 25.0f0 46f0 26f0 254 218 112 :mode :add :alpha 135))
-    ;; Flared shoulder pauldrons (broad spiked iron for Mountain Smiths, fur-trimmed for Steppe, gilded lion-crests for Champions!)
+    ;; Flared shoulder pauldrons (broad spiked iron for Mountain Smiths, fur-trimmed for Steppe, gilded lion-crests for Champions/Rank II!)
     (let ((pw (if (eq cul :mountain-smiths) 34f0 28f0))
           (ptex (if (or is-astro (eq cul :marsh-starseers) (eq cul :steppe-horselords)) *tex-cloth* *tex-rock*)))
       (draw-tapered-prism surf ptex -44f0 -2f0 22f0 48f0 pw 44f0 18f0 32f0 tr tg tb)
@@ -2225,7 +2229,7 @@
       (when (eq cul :mountain-smiths)
         (r:draw-cone surf *tex-rock* -48f0 -2f0 48f0 7f0 12f0 186 192 202)
         (r:draw-cone surf *tex-rock*  48f0 -2f0 48f0 7f0 12f0 186 192 202))
-      (when (and (or hero-p (>= (s:officer-cmd off) 88) (>= (s:officer-val off) 88))
+      (when (and (or hero-p (>= (s:officer-rank off) 2) (>= (s:officer-cmd off) 88) (>= (s:officer-val off) 88))
                  (not captive-p) (not is-astro))
         ;; Gilded RotK Grand Marshal shoulder lion-crest bosses!
         (r:draw-box surf *tex-cloth* -46f0 8f0 44f0 12f0 10f0 9f0 236 194 86)
@@ -2326,13 +2330,20 @@
          (r:draw-cone surf *tex-cloth* 0f0 22f0 104f0 9f0 16f0 238 198 92))
        (draw-tapered-prism surf *tex-cloth* 0f0 -8f0 126f0 152f0 8f0 28f0 6f0 38f0 206 58 44)))
 
-    ;; Iconic RotK Twin Sweeping Crimson-Gold Pheasant-Tail Plumes for Champions & Grand Marshals!
-    (when (and (or hero-p (>= (s:officer-val off) 88) (>= (s:officer-cmd off) 88))
-               (not captive-p) (not is-astro) (not is-gov))
-      (r:streak surf *tex-cloth* -8f0 -6f0 128f0 -46f0 -14f0 158f0 5.5f0 2.0f0 236 184 74)
-      (r:streak surf *tex-cloth*  8f0 -6f0 128f0  46f0 -14f0 158f0 5.5f0 2.0f0 236 184 74)
-      (r:streak surf *tex-cloth* -46f0 -14f0 158f0 -62f0 -18f0 144f0 3.0f0 1.2f0 206 62 46)
-      (r:streak surf *tex-cloth*  46f0 -14f0 158f0  62f0 -18f0 144f0 3.0f0 1.2f0 206 62 46))
+    ;; Iconic RotK Twin Sweeping Crimson-Gold Pheasant-Tail Plumes for Champions & Grand Marshals (or Tier II Crown Diadem for Grand Tutors)!
+    (when (and (or hero-p (>= (s:officer-rank off) 2) (>= (s:officer-val off) 88) (>= (s:officer-cmd off) 88))
+               (not captive-p))
+      (if (or is-astro is-gov)
+          (when (>= (s:officer-rank off) 2)
+            ;; Radiant Jade-Gold Grand Tutor Ceremonial Diadem Halo
+            (r:draw-box surf *tex-cloth* 0f0 18f0 128f0 28f0 5f0 8f0 246 208 96)
+            (r:draw-cone surf *tex-ice*  0f0 18f0 136f0 7f0 14f0 112 242 214)
+            (r:sprite surf *tex-mist*   0f0 18f0 144f0 34f0 254 220 116 :mode :add :alpha 145))
+          (progn
+            (r:streak surf *tex-cloth* -8f0 -6f0 128f0 -46f0 -14f0 158f0 5.5f0 2.0f0 236 184 74)
+            (r:streak surf *tex-cloth*  8f0 -6f0 128f0  46f0 -14f0 158f0 5.5f0 2.0f0 236 184 74)
+            (r:streak surf *tex-cloth* -46f0 -14f0 158f0 -62f0 -18f0 144f0 3.0f0 1.2f0 206 62 46)
+            (r:streak surf *tex-cloth*  46f0 -14f0 158f0  62f0 -18f0 144f0 3.0f0 1.2f0 206 62 46))))
 
     ;; 6. Subtle Foreground Iron Dungeon Bars for Prisoners of War!
     (when captive-p
