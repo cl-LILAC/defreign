@@ -1530,7 +1530,17 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
      :title "Imperial Dragon-Banner Consecration"
      :body "Veterans of your foremost Banner petition to consecrate a gilded Imperial Dragon-Standard beneath the ancestral drums."
      :opt-a "Consecrate Dragon-Standard (-50C · Banner +3 Wins, +12 Mor, +20L)"
-     :opt-b "Drill Garrison Reserves (+40 Stone & +25 Capital Production)")))
+     :opt-b "Drill Garrison Reserves (+40 Stone & +25 Capital Production)")
+    (:id :red-cliffs-strategist
+     :title "Red Cliffs Fire-Ship Strategist"
+     :body "A river admiral submits blueprints for chained oil-junks and wind-driven fire-ships modeled on the famed Red Cliffs ambush."
+     :opt-a "Commission Fire-Ship Flotilla (-50C · Cap Port, +30L, Top :river-rat/+4 GUI)"
+     :opt-b "Fortify River Landings (+45 Stone & +25 Capital Production)")
+    (:id :imperial-foundry-charter
+     :title "Imperial Arsenal & Foundry Charter"
+     :body "Master iron-founders offer to erect state blast furnaces to forge cast-bronze barrels, halberds and ashlar masonry."
+     :opt-a "Expand Blast Furnaces (-55C · +85 Stone, +25 Cap Prod & +10 Banner Mor)"
+     :opt-b "Tax Private Ironmongers (+85 Coin & +20 Lore)")))
 
 (defun roll-court-dilemma (camp)
   (let ((d (d:rng-pick (camp-rng camp) *court-dilemmas*)))
@@ -2168,6 +2178,40 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
                  (incf (house-stone ph) 40)
                  (when cap (incf (city-prod-bank cap) 25))
                  (setf msg "Drilled capital garrison reserves (+40 Stone & +25 Capital Production).")))))
+        (:red-cliffs-strategist
+         (let* ((cap (first (house-cities camp pid)))
+                (offs (house-officers camp pid))
+                (top (car (sort (copy-list offs) #'> :key #'officer-gui))))
+           (if (and (eq choice :a) (>= (house-coin ph) 50))
+               (progn
+                 (decf (house-coin ph) 50)
+                 (incf (house-lore ph) 30)
+                 (when cap (setf (city-port-p cap) t))
+                 (when top
+                   (setf (officer-gui top) (min 98 (+ (officer-gui top) 4)))
+                   (unless (member :river-rat (officer-traits top))
+                     (push :river-rat (officer-traits top))))
+                 (setf msg (format nil "RED CLIFFS DOCTRINE! ~a outfitted Fire-Ship docks (+30L & ~a :river-rat/+4 GUI) (-50C)!"
+                                   (if cap (city-name cap) "Capital") (if top (officer-name top) "Admiral"))))
+               (progn
+                 (incf (house-stone ph) 45)
+                 (when cap (incf (city-prod-bank cap) 25))
+                 (setf msg "Fortified capital river landings (+45 Stone & +25 Capital Production).")))))
+        (:imperial-foundry-charter
+         (let ((cap (first (house-cities camp pid))))
+           (if (and (eq choice :a) (>= (house-coin ph) 55))
+               (progn
+                 (decf (house-coin ph) 55)
+                 (incf (house-stone ph) 85)
+                 (when cap (incf (city-prod-bank cap) 25))
+                 (dolist (a (house-armies camp pid))
+                   (when (eq (army-kind a) :banner)
+                     (setf (army-morale a) (min 100 (+ (army-morale a) 10)))))
+                 (setf msg "IMPERIAL BLAST FURNACES! (-55C -> +85 Stone, +25 Capital Prod & +10 All Banner Morale)!"))
+               (progn
+                 (incf (house-coin ph) 85)
+                 (incf (house-lore ph) 20)
+                 (setf msg "Taxed private ironmonger guilds (+85 Coin & +20 Lore).")))))
         (:rival-ransom-offer
          (let* ((rid (getf dil :rival-id))
                 (rh (and rid (find-house camp rid)))
