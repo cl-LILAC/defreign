@@ -25,7 +25,7 @@
    :player-can-forecast-omen-p :rivers-frozen-p
    :camp-map :camp-houses :camp-cities :camp-armies :camp-officers
    :camp-pending-clashes :camp-dispatch :camp-victory :camp-victory-reason :camp-history
-   :camp-chronicle :camp-snapshots :camp-dilemma :camp-census-cd :camp-banquet-cd :record-chronicle :record-map-snapshot
+   :camp-chronicle :camp-snapshots :camp-dilemma :camp-census-cd :camp-banquet-cd :camp-jubilee-cd :record-chronicle :record-map-snapshot
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
@@ -35,7 +35,7 @@
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :rival-mandate-threat :choose-tactical-formation
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
-   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :imperial-census-edict :host-imperial-banquet :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
+   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :imperial-census-edict :host-imperial-banquet :declare-tax-holiday :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
    :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :toggle-army-forced-march :requisition-field-rations :banner-refit-count :refit-banner-arms :banner-pave-hex :adjacent-hostile-walled-city :dig-siege-sap :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :royal-marriage-pact :call-ally-to-war :integrate-vassal :demand-tribute :negotiate-reparations-peace :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
@@ -160,6 +160,7 @@
   (dilemma nil)                     ; active Imperial Court Decree plist or nil
   (census-cd 0 :type fixnum)        ; Imperial Grand Census & Military Draft cooldown (12 seasons)
   (banquet-cd 0 :type fixnum)       ; Imperial Grand Court Banquet cooldown (8 seasons)
+  (jubilee-cd 0 :type fixnum)       ; Imperial Golden Age Tax Holiday / Jubilee cooldown (14 seasons)
   (next-id 1 :type fixnum))
 
 (defun record-chronicle (camp kind text)
@@ -2499,6 +2500,42 @@ with :siege-breaker or Counterweight Siege, +6 Morale, and logs SIEGE SAP! Retur
          (record-chronicle camp :decree msg)
          (values t msg))))))
 
+(defun declare-tax-holiday (camp &optional house-id)
+  "RotK X Imperial Golden Age Civic Jubilee / Tax Holiday: spend 100 Coin (80C w/ Bureaucracy, 14T CD)
+   to grant +1 Pop to every city below Pop 9 (+30 Prod Bank to Pop 9 Metropolises), +8 Loyalty to all
+   active Governors, and +30 Lore across the realm."
+  (let* ((h (if house-id (find-house camp house-id) (player-house camp)))
+         (hid (and h (house-id h)))
+         (cities (and h (house-cities camp hid)))
+         (cost (if (and h (house-has-tech-p h :imperial-bureaucracy)) 80 100)))
+    (cond
+      ((or (null h) (null cities))
+       (values nil "Imperial Tax Jubilee requires at least one founded Commandery City."))
+      ((and (house-player-p h) (plusp (camp-jubilee-cd camp)))
+       (values nil (format nil "Imperial Tax Jubilee recovers in ~d season~:p." (camp-jubilee-cd camp))))
+      ((< (house-coin h) cost)
+       (values nil (format nil "Imperial Tax Jubilee requires ~d Coin." cost)))
+      (t
+       (decf (house-coin h) cost)
+       (incf (house-lore h) 30)
+       (let ((grew 0) (boosted 0) (govs 0))
+         (dolist (c cities)
+           (if (< (city-pop c) 9)
+               (progn (incf (city-pop c)) (incf grew))
+               (progn (incf (city-prod-bank c) 30) (incf boosted)))
+           (let ((gov (and (city-governor-id c) (find-officer camp (city-governor-id c)))))
+             (when (and gov (null (officer-captive-by gov)))
+               (setf (officer-loyalty gov) (min 100 (+ (officer-loyalty gov) 8)))
+               (incf govs))))
+         (when (house-player-p h)
+           (setf (camp-jubilee-cd camp) 14))
+         (let ((msg (format nil "IMPERIAL TAX JUBILEE! Tax remission (-~dC): ~d grew (+1 Pop), ~d Metro (+30P), ~d Gov (+8 Loy), +30 Lore!"
+                            cost grew boosted govs)))
+           (when (house-player-p h)
+             (push msg (camp-dispatch camp)))
+           (record-chronicle camp :decree msg)
+           (values t msg)))))))
+
 (defun imperial-market-rates (camp &optional house-id)
   "Return (values buy-coin-cost buy-grain-gain sell-grain-cost sell-coin-gain) for the RotK X seasonal Rice Exchange:
    Autumn harvest yields cheap Grain (+105G/-60C); Winter frost yields premium Coin (+80C/-90G)."
@@ -4341,6 +4378,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
     (decf (camp-census-cd camp)))
   (when (plusp (camp-banquet-cd camp))
     (decf (camp-banquet-cd camp)))
+  (when (plusp (camp-jubilee-cd camp))
+    (decf (camp-jubilee-cd camp)))
   (setf (camp-dispatch camp) nil)
   (let ((wm (camp-map camp))
         (season (camp-season camp))
@@ -4958,6 +4997,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                  :dilemma (camp-dilemma camp)
                  :census-cd (camp-census-cd camp)
                  :banquet-cd (camp-banquet-cd camp)
+                 :jubilee-cd (camp-jubilee-cd camp)
                  :victory (camp-victory camp) :victory-reason (camp-victory-reason camp)
                  :hex-deltas hex-deltas
                  :houses (mapcar (lambda (h)
@@ -5035,6 +5075,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                  :dilemma (getf pl :dilemma)
                  :census-cd (or (getf pl :census-cd) 0)
                  :banquet-cd (or (getf pl :banquet-cd) 0)
+                 :jubilee-cd (or (getf pl :jubilee-cd) 0)
                  :victory (getf pl :victory) :victory-reason (getf pl :victory-reason)
                  :houses (mapcar (lambda (h)
                                    (make-house :id (getf h :id) :name (getf h :name) :culture-id (getf h :culture)
