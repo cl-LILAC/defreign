@@ -1291,4 +1291,40 @@
                       (s:army-entrenched-p rbn)
                       (not (s:army-entrenched-p bn)))))))))
 
+(let* ((camp (s:make-campaign* :seed 128128))
+       (pid (s:house-id (s:player-house camp)))
+       (st (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+       (ct (s:found-city camp (s:army-id st)))
+       (bn (find :banner (s:house-armies camp pid) :key #'s:army-kind))
+       (rh (find-if (lambda (h) (not (s:house-player-p h))) (s:camp-houses camp)))
+       (rc (first (s:house-cities camp (s:house-id rh))))
+       (rb (find :banner (s:house-armies camp (s:house-id rh)) :key #'s:army-kind)))
+  (declare (ignore ct))
+  ;; 1. Entrenched player Banner is excluded from actionable-items Idle queue
+  (let ((before-idle (find (s:army-id bn) (s:actionable-items camp) :key #'fourth)))
+    (s:toggle-army-entrench camp (s:army-id bn))
+    (let ((after-idle (find (s:army-id bn) (s:actionable-items camp) :key #'fourth)))
+      ;; 2. Rival AI switches to :heavy War Taxation when at war with low Coin & loyal Gov, and entrenches shaken garrison
+      (s:set-treaty camp pid (s:house-id rh) :war)
+      (setf (s:house-coin rh) 90)
+      (when (s:city-governor-id rc)
+        (setf (s:officer-loyalty (s:find-officer camp (s:city-governor-id rc))) 82))
+      (when rb
+        (setf (s:army-q rb) (s:city-q rc) (s:army-r rb) (s:city-r rc)
+              (s:army-target-q rb) nil (s:army-target-r rb) nil
+              (s:army-morale rb) 55))
+      (s::run-rival-ai camp rh)
+      (let ((heavy-set (eq (s:city-tax-rate rc) :heavy))
+            (rb-ent (and rb (s:army-entrenched-p rb))))
+        ;; 3. Low-loyalty Rival Governor triggers :light Tribute relief
+        (when (s:city-governor-id rc)
+          (setf (s:officer-loyalty (s:find-officer camp (s:city-governor-id rc))) 52))
+        (s::run-rival-ai camp rh)
+        (check "Entrenched Banners silence Idle queue; Rival AI uses dynamic War Taxation & Camp Entrenchment"
+               (and before-idle
+                    (null after-idle)
+                    heavy-set
+                    rb-ent
+                    (eq (s:city-tax-rate rc) :light)))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
