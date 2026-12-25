@@ -776,8 +776,8 @@
             (let ((res (s:resolve-dilemma dcamp ch)))
               (unless (and (stringp res) (null (s:camp-dilemma dcamp)))
                 (setf all-ok nil)))))
-        (check "All 28 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
-               (and (= (length s::*court-dilemmas*) 28) all-ok)))
+        (check "All 30 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
+               (and (= (length s::*court-dilemmas*) 30) all-ok)))
 
       ;; 51. P60 Cartographic 48x32 Continent Scroll Map PPM Export
       (let* ((wcamp (s:make-campaign* :seed 20261224))
@@ -2454,5 +2454,30 @@
                         (and perk (search "+4C/+4P/+2L" perk))
                         (member :peerless-duelist (s:officer-traits o1b))
                         (some (lambda (e) (search "TRAIT MASTERY!" (fourth e))) (s:camp-chronicle camp))))))))))
+
+;; 160. P246 Metropolis Guild Charter (+1 Pop/+30P/+25L) & Wandering Sword-Saint (+5 VAL/+1 Duel -> Mastery) (30 total)
+(let* ((camp (s:make-campaign* :seed 24601))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (st (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+       (cap (s:found-city camp (s:army-id st)))
+       (top (car (sort (copy-list (s:house-officers camp pid)) #'> :key #'s:officer-val)))
+       (mdil (find :metropolis-guild-charter s::*court-dilemmas* :key (lambda (x) (getf x :id))))
+       (sdil (find :wandering-sword-saint s::*court-dilemmas* :key (lambda (x) (getf x :id)))))
+  (setf (s:house-coin ph) 300 (s:house-grain ph) 200
+        (s:city-pop cap) 5 (s:city-prod-bank cap) 10
+        (s:officer-val top) 80 (s:officer-duels top) 1 (s:officer-loyalty top) 70)
+  (let ((l0 (s:house-lore ph)))
+    (setf (s:camp-dilemma camp) mdil)
+    (s:resolve-dilemma camp :a)
+    (setf (s:camp-dilemma camp) sdil)
+    (s:resolve-dilemma camp :a)
+    (check "Metropolis Charter (+1 Pop/+30P) & Sword-Saint (+5 VAL/+1 Duel -> Peerless Duelist) work cleanly"
+           (and (= (s:city-pop cap) 6)
+                (= (s:city-prod-bank cap) 40)
+                (= (- (s:house-lore ph) l0) 45)
+                (= (s:officer-duels top) 2)
+                (member :peerless-duelist (s:officer-traits top))
+                (>= (s:officer-val top) 89)))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

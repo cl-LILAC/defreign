@@ -1358,7 +1358,17 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
      :title "Autumn Moon Poetry Pavilion"
      :body "Renowned calligraphers and court sages gather beneath the lantern-lit lakeside pavilion to compose odes to your dynasty."
      :opt-a "Host Moon-Viewing Conclave (-50 Coin · +52 Lore, +6 All Court Loy & +2 Top STW!)"
-     :opt-b "Commission Court Scroll Copies (+35 Lore & +45 Coin into Imperial Stores)")))
+     :opt-b "Commission Court Scroll Copies (+35 Lore & +45 Coin into Imperial Stores)")
+    (:id :metropolis-guild-charter
+     :title "Grand Metropolis Guild Charter"
+     :body "Master silk-weavers and bronze-founders petition for an imperial charter to expand your Capital's market quarters."
+     :opt-a "Grant Charter (-55C -30G · Capital +1 Pop, +30 Prod & +25 Lore)"
+     :opt-b "Levy Guild Customs Duties (+95 Coin & +40 Stone into Treasury)")
+    (:id :wandering-sword-saint
+     :title "Wandering Sword-Saint Challenge"
+     :body "A silver-haired sword-saint steps before the court gate, offering to spar your foremost champion beneath the banners."
+     :opt-a "Accept Sparring (-40C · Top Gen +5 VAL, +1 Duel, +6 Loy, +20L)"
+     :opt-b "Copy His Fencing Treatise (+45 Lore & +8 Morale across Banners)")))
 
 (defun roll-court-dilemma (camp)
   (let ((d (d:rng-pick (camp-rng camp) *court-dilemmas*)))
@@ -1815,6 +1825,43 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
                (incf (house-lore ph) 35)
                (incf (house-coin ph) 45)
                (setf msg "Archived lakeside pavilion verse scrolls (+35 Lore, +45 Coin)."))))
+        (:metropolis-guild-charter
+         (let ((cap (first (house-cities camp pid))))
+           (if (and (eq choice :a) (>= (house-coin ph) 55) (>= (house-grain ph) 30))
+               (progn
+                 (decf (house-coin ph) 55)
+                 (decf (house-grain ph) 30)
+                 (incf (house-lore ph) 25)
+                 (when cap
+                   (when (< (city-pop cap) 12) (incf (city-pop cap)))
+                   (incf (city-prod-bank cap) 30)
+                   (when (and (>= (city-pop cap) 9) (city-governor-id cap))
+                     (maybe-evolve-officer-mastery camp (find-officer camp (city-governor-id cap)) :metropolis)))
+                 (setf msg (format nil "METROPOLIS CHARTER! ~a surges (+1 Pop, +30 Prod, +25 Lore)!"
+                                   (if cap (city-name cap) "Capital"))))
+               (progn
+                 (incf (house-coin ph) 95)
+                 (incf (house-stone ph) 40)
+                 (setf msg "Collected guild customs duties (+95 Coin, +40 Stone into Treasury).")))))
+        (:wandering-sword-saint
+         (let* ((offs (house-officers camp pid))
+                (top (car (sort (copy-list offs) #'> :key #'officer-val))))
+           (if (and (eq choice :a) (>= (house-coin ph) 40) top)
+               (progn
+                 (decf (house-coin ph) 40)
+                 (incf (house-lore ph) 20)
+                 (setf (officer-val top) (min 99 (+ (officer-val top) 5))
+                       (officer-loyalty top) (min 100 (+ (officer-loyalty top) 6)))
+                 (incf (officer-duels top))
+                 (maybe-evolve-officer-mastery camp top)
+                 (setf msg (format nil "SWORD-SAINT SPARRING! ~a gains +5 VAL, +1 Duel, +6 Loy & +20 Lore!"
+                                   (officer-name top))))
+               (progn
+                 (incf (house-lore ph) 45)
+                 (dolist (a (house-armies camp pid))
+                   (when (eq (army-kind a) :banner)
+                     (setf (army-morale a) (min 100 (+ (army-morale a) 8)))))
+                 (setf msg "Copied Sword-Saint manual into Armory (+45 Lore, +8 Banner Morale).")))))
         (:rival-ransom-offer
          (let* ((rid (getf dil :rival-id))
                 (rh (and rid (find-house camp rid)))
