@@ -670,6 +670,21 @@
              (r1 (funcall strip-timing (defreign.harness:run-bot-campaign :seed 20261224 :max-turns 40)))
              (r2 (funcall strip-timing (defreign.harness:run-bot-campaign :seed 20261224 :max-turns 40))))
         (check "40-turn WeGo campaign simulation is 100% bit-deterministic across identical seeds"
-               (equal r1 r2))))))))))
+               (equal r1 r2)))
+
+      ;; 44. P51 Bronze Astrolabe & Omen-Reader Celestial Omen Forecast + v2 Save Persistence
+      (let* ((ocamp (s:make-campaign* :seed 20261224))
+             (ph (s:player-house ocamp))
+             (pred (s:camp-next-omen ocamp)))
+        (pushnew :bronze-astrolabe (s:house-techs ph))
+        (let ((can-p (s:player-can-forecast-omen-p ocamp))
+              (sp "build/test-save-omen.lisp"))
+          (s:save-campaign ocamp sp)
+          (let ((rc (s:load-campaign sp)))
+            (s:end-turn-wego rc)
+            (check "Bronze Astrolabe forecasts next Celestial Omen accurately & persists in v2 save"
+                   (and can-p
+                        (eq (s:camp-omen rc) pred)
+                        (some (lambda (ln) (search "ASTROLABE FORECAST" ln)) (s:camp-dispatch rc))))))))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

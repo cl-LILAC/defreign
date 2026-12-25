@@ -1115,9 +1115,9 @@
                   (let* ((mx (+ (* side-sign -110f0) (* 36f0 (- k 2))))
                          (my (* 42f0 (sin (+ (* anim-phase 2.2f0) (* k 1.3f0)))))
                          (mz (+ base-z 20f0)))
-                    (r:streak surf *tex-mist* mx my mz mx my (+ mz 110f0)
-                              26f0 8f0 252 214 102 :mode :add :alpha 190)
-                    (r:sprite surf *tex-mist* mx my (+ mz 84f0) 64f0 132 238 206 :mode :add :alpha 175))))
+                    (r:streak surf *tex-mist* mx my mz mx my (+ mz 105f0)
+                              18f0 6f0 242 198 92 :mode :add :alpha 105)
+                    (r:sprite surf *tex-mist* mx my (+ mz 84f0) 48f0 116 226 192 :mode :add :alpha 95))))
                (t
                 ;; :battle-fog — Dense celadon-jade ink-wash valley mist!
                 (dotimes (k 6)

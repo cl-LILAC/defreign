@@ -20,7 +20,8 @@
    :house :house-id :house-name :house-culture-id :house-player-p :house-grain :house-stone :house-coin :house-lore
    :house-techs :house-active-tech :house-tech-progress :house-discovered-archives :house-treaties :house-relics
    :pending-clash :clash-att-army-id :clash-def-army-id :clash-city-id :clash-q :clash-r :clash-battle
-   :campaign :make-campaign* :camp-seed :camp-year :camp-season :camp-turn :camp-omen
+   :campaign :make-campaign* :camp-seed :camp-year :camp-season :camp-turn :camp-omen :camp-next-omen
+   :player-can-forecast-omen-p
    :camp-map :camp-houses :camp-cities :camp-armies :camp-officers
    :camp-pending-clashes :camp-dispatch :camp-victory :camp-victory-reason :camp-history
    :camp-chronicle :camp-snapshots :camp-dilemma :record-chronicle :record-map-snapshot
@@ -130,6 +131,7 @@
   (season :spring :type keyword)
   (turn 1 :type fixnum)
   (omen :clear-heavens :type keyword)
+  (next-omen :clear-heavens :type keyword)
   (map nil)
   (houses nil :type list)
   (cities nil :type list)
@@ -288,6 +290,24 @@
                                          :blocked-coords blocked)
               (setf (army-supply a) pct (army-supply-path a) path)))))))
 
+(defun roll-omen-for-season (rng season)
+  "Deterministically roll an eligible Celestial Omen keyword for SEASON."
+  (let* ((eligible (remove-if-not (lambda (om) (member season (d:omen-seasons om))) d:*omens*))
+         (picked (if (and eligible (d:rng-chance rng 45)) (d:rng-pick rng eligible) (first d:*omens*))))
+    (d:omen-id picked)))
+
+(defun player-can-forecast-omen-p (camp)
+  "T when the player can forecast next season's Celestial Omen (Bronze Astrolabe tech or Omen-Reader / GUI>=80 Scholar)."
+  (let* ((ph (player-house camp))
+         (pid (and ph (house-id ph))))
+    (and ph
+         (or (house-has-tech-p ph :bronze-astrolabe)
+             (some (lambda (o)
+                     (and (null (officer-captive-by o))
+                          (or (officer-has-trait-p o :omen-reader)
+                              (>= (officer-gui o) 80))))
+                   (house-officers camp pid))))))
+
 (defun make-campaign* (&key (seed 20261224) (player-culture :river-bureaucrats))
   "Create a fresh 48x32 DEFREIGN campaign with Classic Lone Settler Turn 1 Start and 5 procedural cultural rivals."
   (let* ((rng (d:make-rng* seed))
@@ -385,6 +405,7 @@
     (record-chronicle camp :era "The Realm awakens: 6 Dynastic Houses contend for the Mandate.")
     (record-map-snapshot camp)
     (refresh-supply-tethers camp)
+    (setf (camp-next-omen camp) (roll-omen-for-season (camp-rng camp) :summer))
     camp))
 
 ;;; ==================== PLAYER & GOVERNOR COMMANDS ====================
@@ -1839,19 +1860,28 @@
                   (record-chronicle camp :decree pmsg))))
             (setf (camp-officers camp) (remove o (camp-officers camp)))))))
 
-    ;; 6. Advance Season, Year & Roll Next Celestial Omen
+    ;; 6. Advance Season, Year & Promote Forecasted Celestial Omen
     (incf (camp-turn camp))
     (setf (camp-season camp) (d:next-season season))
     (when (eq (camp-season camp) :spring)
       (incf (camp-year camp))
       (record-map-snapshot camp))
-    (let* ((eligible (remove-if-not (lambda (om) (member (camp-season camp) (d:omen-seasons om))) d:*omens*))
-           (next-omen (if (d:rng-chance (camp-rng camp) 45) (d:rng-pick (camp-rng camp) eligible) (first d:*omens*))))
-      (setf (camp-omen camp) (d:omen-id next-omen))
+    (let* ((cur-oid (or (camp-next-omen camp) :clear-heavens))
+           (cur-omen (or (d:find-omen cur-oid) (first d:*omens*)))
+           (future-season (d:next-season (camp-season camp)))
+           (future-oid (roll-omen-for-season (camp-rng camp) future-season)))
+      (setf (camp-omen camp) (d:omen-id cur-omen)
+            (camp-next-omen camp) future-oid)
       (push (format nil "Year ~d ~a · Omen: ~a — ~a"
                     (camp-year camp) (d:season-label (camp-season camp))
-                    (d:omen-name next-omen) (d:omen-dispatch next-omen))
-            (camp-dispatch camp)))
+                    (d:omen-name cur-omen) (d:omen-dispatch cur-omen))
+            (camp-dispatch camp))
+      (when (player-can-forecast-omen-p camp)
+        (let ((fdef (d:find-omen future-oid)))
+          (when fdef
+            (push (format nil "ASTROLABE FORECAST (~a): ~a — ~a"
+                          (d:season-label future-season) (d:omen-name fdef) (d:omen-dispatch fdef))
+                  (camp-dispatch camp))))))
     (when (eq (camp-season camp) :winter)
       (push "WINTER FREEZE: Rivers have frozen solid—armies may cross ice hexes!" (camp-dispatch camp)))
     ;; Dynamic Rival Peace/Vassal Overtures when outmatched, else periodic Imperial Court Dilemma (every 8 turns)
@@ -1991,7 +2021,7 @@
            (list :defreign-save 2
                  :seed (camp-seed camp) :rng-state (d:rng-state (camp-rng camp))
                  :year (camp-year camp) :season (camp-season camp) :turn (camp-turn camp)
-                 :omen (camp-omen camp) :next-id (camp-next-id camp)
+                 :omen (camp-omen camp) :next-omen (camp-next-omen camp) :next-id (camp-next-id camp)
                  :chronicle (camp-chronicle camp) :snapshots (camp-snapshots camp)
                  :dilemma (camp-dilemma camp)
                  :victory (camp-victory camp) :victory-reason (camp-victory-reason camp)
@@ -2056,7 +2086,7 @@
     (let ((camp (make-campaign
                  :seed seed :rng rng :map wm
                  :year (getf pl :year) :season (getf pl :season) :turn (getf pl :turn)
-                 :omen (getf pl :omen) :next-id (getf pl :next-id)
+                 :omen (getf pl :omen) :next-omen (or (getf pl :next-omen) :clear-heavens) :next-id (getf pl :next-id)
                  :chronicle (getf pl :chronicle) :snapshots (getf pl :snapshots)
                  :dilemma (getf pl :dilemma)
                  :victory (getf pl :victory) :victory-reason (getf pl :victory-reason)
