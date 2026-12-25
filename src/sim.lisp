@@ -29,7 +29,7 @@
    :house-treaty-with :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
-   :found-city :queue-city-build :rush-city-queue :appoint-governor :bestow-stipend :equip-relic :assign-lieutenant
+   :found-city :queue-city-build :rush-city-queue :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :assign-lieutenant
    :order-army-march :set-army-formation :set-army-ritual :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
    ;; WeGo Turn & Battle resolution
@@ -566,6 +566,58 @@
            (when prev (setf (officer-army-id prev) nil)))
          (setf (army-lt2-id a) officer-id (officer-army-id o) army-id)
          t)))))
+
+(defun appoint-general (camp army-id officer-id)
+  "Promote an Imperial Officer to lead Banner Army ARMY-ID, moving outgoing General to Court."
+  (let ((a (find-army camp army-id))
+        (o (find-officer camp officer-id)))
+    (when (and a o (eq (army-kind a) :banner)
+               (eql (army-house-id a) (officer-house-id o))
+               (null (officer-captive-by o))
+               (not (eql (army-general-id a) officer-id)))
+      ;; Detach officer from previous city or army command
+      (when (officer-city-id o)
+        (let ((prev-c (find-city camp (officer-city-id o))))
+          (when (and prev-c (eql (city-governor-id prev-c) officer-id))
+            (setf (city-governor-id prev-c) nil)))
+        (setf (officer-city-id o) nil))
+      (when (officer-army-id o)
+        (let ((prev-a (find-army camp (officer-army-id o))))
+          (when prev-a
+            (when (eql (army-general-id prev-a) officer-id) (setf (army-general-id prev-a) nil))
+            (when (eql (army-lt1-id prev-a) officer-id)     (setf (army-lt1-id prev-a) nil))
+            (when (eql (army-lt2-id prev-a) officer-id)     (setf (army-lt2-id prev-a) nil)))))
+      ;; Move outgoing General back to Court
+      (when (army-general-id a)
+        (let ((old (find-officer camp (army-general-id a))))
+          (when old (setf (officer-army-id old) nil))))
+      (setf (army-general-id a) officer-id
+            (officer-army-id o) army-id)
+      t)))
+
+(defun merge-armies (camp src-id dst-id)
+  "Consolidate squads from adjacent friendly Banner SRC-ID into DST-ID (up to 6 squads)."
+  (let ((src (find-army camp src-id))
+        (dst (find-army camp dst-id)))
+    (when (and src dst (not (eql src-id dst-id))
+               (eq (army-kind src) :banner) (eq (army-kind dst) :banner)
+               (eql (army-house-id src) (army-house-id dst))
+               (<= (w:hex-distance (army-q src) (army-r src) (army-q dst) (army-r dst)) 1)
+               (< (length (army-squads dst)) 6))
+      (let* ((room (- 6 (length (army-squads dst))))
+             (take (subseq (army-squads src) 0 (min room (length (army-squads src)))))
+             (left (nthcdr (length take) (army-squads src))))
+        (setf (army-squads dst) (append (army-squads dst) take)
+              (army-morale dst) (min 100 (round (+ (army-morale dst) (army-morale src)) 2)))
+        (if left
+            (setf (army-squads src) left)
+            (progn
+              (dolist (oid (list (army-general-id src) (army-lt1-id src) (army-lt2-id src)))
+                (let ((o (and oid (find-officer camp oid))))
+                  (when o (setf (officer-army-id o) nil))))
+              (setf (camp-armies camp) (remove src (camp-armies camp)))))
+        (refresh-supply-tethers camp)
+        t))))
 
 (defparameter *court-dilemmas*
   '((:id :wandering-blade
