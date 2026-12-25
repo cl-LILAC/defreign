@@ -2288,7 +2288,27 @@
              (dotimes (ri 4)
                (let ((ry (+ -110f0 (* 72f0 ri) (* 18f0 (sin (+ (* anim-phase 2.4f0) ri))))))
                  (r:sprite surf *tex-mist* -264f0 ry 6f0 32f0 210 236 232 :mode :mix :alpha 105)
-                 (r:sprite surf *tex-mist*  264f0 ry 6f0 32f0 210 236 232 :mode :mix :alpha 105))))))
+                 (r:sprite surf *tex-mist*  264f0 ry 6f0 32f0 210 236 232 :mode :mix :alpha 105))))
+         ;; P294 Red Cliffs Naval Fire-Ship Ramming Skiffs, Burning Oil Wake Trails & Deck Blaze (0 B/frame!)
+         (dotimes (si 2)
+           (when (if (zerop si) (b:battle-att-scorched-p bat) (b:battle-def-scorched-p bat))
+             (let* ((sgn (if (zerop si) -1f0 1f0))
+                    (bx (* sgn 272f0))
+                    (flk (+ 34f0 (* 7f0 (sin (* anim-phase 8.4f0)))))
+                    (sm1 (mod (* anim-phase 32f0) 64f0))
+                    (sm2 (mod (+ 32f0 (* anim-phase 32f0)) 64f0)))
+               ;; Twin blazing oil-soaked fire-skiffs rammed into the war-junk's flank!
+               (dotimes (fi 2)
+                 (let ((fy (if (zerop fi) -46f0 52f0)))
+                   (r:draw-box surf *tex-wood* bx fy 4f0 42f0 16f0 10f0 74 48 34)
+                   (r:draw-box surf *tex-cloth* bx fy 14f0 24f0 12f0 8f0 184 52 28)
+                   (r:streak surf *tex-mist* bx fy 6f0 (* sgn 365f0) (+ fy (* 16f0 (sin (+ (* anim-phase 2.2f0) fy)))) 5f0
+                             14f0 5f0 255 126 36 :mode :add :alpha 205)
+                   (r:sprite surf *tex-mist* bx fy 26f0 flk 255 112 32 :mode :add :alpha 238)
+                   (r:sprite surf *tex-mist* (* sgn 248f0) fy 34f0 32f0 255 158 46 :mode :add :alpha 215)))
+               ;; Rising dark-charcoal war-smoke plumes drifting across the scorched deck
+               (r:sprite surf *tex-mist* (* sgn (+ 215f0 (* 0.3f0 sm1))) -18f0 (+ 42f0 sm1) 46f0 58 52 50 :mode :mix :alpha 175)
+               (r:sprite surf *tex-mist* (* sgn (+ 205f0 (* 0.25f0 sm2))) 24f0 (+ 46f0 sm2) 52f0 52 48 46 :mode :mix :alpha 155))))))
       (:ford
        (r:with-z-bias (surf 1400f0)
          (draw-tiled-quad surf *tex-grass* -480 -300 -64 300 0 4 6 gr gg gb :road-band t)
@@ -2400,6 +2420,19 @@
        (if (> (b:battle-gate-hp bat) 0f0)
            (progn
              (r:draw-box surf *tex-wood* 42 0 0 28 84 62 118 82 52)
+             ;; P294 Citadel Gatehouse Boiling-Oil Defense Cauldrons & Cascading Flaming Pour (0 B/frame!)
+             (when (or (< (b:battle-gate-hp bat) (b:battle-gate-max-hp bat)) (>= (b:battle-tick bat) 16))
+               (let* ((oil-p (+ 0.5f0 (* 0.5f0 (sin (* anim-phase 6.8f0)))))
+                      (drop-z (- 64f0 (mod (* anim-phase 85f0) 60f0))))
+                 (dolist (oy '(-28f0 28f0))
+                   ;; Wrought-iron gatehouse machicolation cauldron + cascading molten-amber oil stream + fiery base pool!
+                   (r:draw-box surf *tex-rock* 14f0 oy 64f0 14f0 14f0 11f0 64 68 74)
+                   (r:sprite surf *tex-mist* 14f0 oy 77f0 24f0 255 144 38 :mode :add :alpha 215)
+                   (r:streak surf *tex-mist* 10f0 oy 66f0 -6f0 oy 4f0 (+ 8.0f0 (* 2.5f0 oil-p)) 12.0f0
+                             255 128 32 :mode :add :alpha 240)
+                   (r:sprite surf *tex-mist* (+ 10f0 (* -0.25f0 (- 64f0 drop-z))) oy drop-z 22f0 255 196 64 :mode :add :alpha 225)
+                   (r:sprite surf *tex-mist* -8f0 oy 10f0 (+ 36f0 (* 7f0 oil-p)) 255 98 28 :mode :add :alpha 240)
+                   (r:sprite surf *tex-mist* -10f0 oy (+ 26f0 (* 10f0 oil-p)) 28f0 218 206 192 :mode :mix :alpha 135))))
              ;; Rising siege smoke wisps, progressive structural gate cracks & flying timber splinter bursts!
              (let ((ghp-frac (/ (b:battle-gate-hp bat) (max 1f0 (b:battle-gate-max-hp bat)))))
                (when (< ghp-frac 0.65f0)
