@@ -428,8 +428,10 @@
                           (aref c (+ k 6)) (* (aref c (+ k 6)) 0.003921569f0)
                           (aref c (+ k 7)) (* (aref c (+ k 7)) 0.003921569f0)
                           (aref c (+ k 8)) (* (aref c (+ k 8)) 0.00390625f0))))
-                ;; Emit fan triangles inline with hoisted surface state & pre-transformed vertices!
+                ;; Emit fan triangles inline with hoisted surface state, inside-viewport fast path & incremental vertex base!
                 (let* ((idx (surface-tri-count s))
+                       (base (* idx 3 +gpu-vfloats+))
+                       (inside-p (and (>= min-x 0f0) (<= max-x fw) (>= min-y 0f0) (<= max-y fh)))
                        (tv (the floats (surface-tri-verts s)))
                        (tk (the (simple-array (unsigned-byte 16) (*)) (surface-tri-keys s)))
                        (af (* (float alpha 1f0) 0.00390625f0))
@@ -439,7 +441,7 @@
                        (x0 (aref c 0)) (y0 (aref c 1)) (z0 (aref c 2))
                        (u0 (aref c 3)) (v0 (aref c 4)) (r0 (aref c 5))
                        (g0 (aref c 6)) (b0 (aref c 7)) (f0 (aref c 8)))
-                  (declare (type fixnum idx) (type f af tf mf zb-off x0 y0 z0 u0 v0 r0 g0 b0 f0))
+                  (declare (type fixnum idx base) (type f af tf mf zb-off x0 y0 z0 u0 v0 r0 g0 b0 f0))
                   (loop for i of-type fixnum from 1 below (1- n) do
                     (when (< idx +gpu-max-tris+)
                       (let* ((bi (* i +stride+))
@@ -447,15 +449,15 @@
                              (x1 (aref c bi)) (y1 (aref c (+ bi 1)))
                              (x2 (aref c ci)) (y2 (aref c (+ ci 1))))
                         (declare (type fixnum bi ci) (type f x1 y1 x2 y2))
-                        (unless (or (< (max x0 x1 x2) -1f0) (> (min x0 x1 x2) 1f0)
-                                    (< (max y0 y1 y2) -1f0) (> (min y0 y1 y2) 1f0))
+                        (when (or inside-p
+                                  (not (or (< (max x0 x1 x2) -1f0) (> (min x0 x1 x2) 1f0)
+                                           (< (max y0 y1 y2) -1f0) (> (min y0 y1 y2) 1f0))))
                           (let* ((zb (aref c (+ bi 2)))
                                  (zc (aref c (+ ci 2)))
                                  (cz (+ (* 0.33333334f0 (+ z0 zb zc)) zb-off))
                                  (qkey (max 0 (min 65535 (the (signed-byte 32)
-                                                              (truncate (the (single-float -1f8 1f8) (* (+ cz 200f0) 12f0)))))))
-                                 (base (* idx 3 +gpu-vfloats+)))
-                            (declare (type fixnum base) (type (integer 0 65535) qkey) (type f zb zc cz))
+                                                              (truncate (the (single-float -1f8 1f8) (* (+ cz 200f0) 12f0))))))))
+                            (declare (type (integer 0 65535) qkey) (type f zb zc cz))
                             (setf (aref tk idx) (- 65535 qkey))
                             ;; Vertex 0 (hoisted in registers!)
                             (setf (aref tv (+ base 0))  x0
@@ -469,38 +471,35 @@
                                   (aref tv (+ base 8))  u0
                                   (aref tv (+ base 9))  v0
                                   (aref tv (+ base 10)) tf
-                                  (aref tv (+ base 11)) mf)
-                            ;; Vertex 1
-                            (let ((o1 (+ base +gpu-vfloats+)))
-                              (declare (type fixnum o1))
-                              (setf (aref tv (+ o1 0))  x1
-                                    (aref tv (+ o1 1))  y1
-                                    (aref tv (+ o1 2))  zb
-                                    (aref tv (+ o1 3))  (aref c (+ bi 8))
-                                    (aref tv (+ o1 4))  (aref c (+ bi 5))
-                                    (aref tv (+ o1 5))  (aref c (+ bi 6))
-                                    (aref tv (+ o1 6))  (aref c (+ bi 7))
-                                    (aref tv (+ o1 7))  af
-                                    (aref tv (+ o1 8))  (aref c (+ bi 3))
-                                    (aref tv (+ o1 9))  (aref c (+ bi 4))
-                                    (aref tv (+ o1 10)) tf
-                                    (aref tv (+ o1 11)) mf))
-                            ;; Vertex 2
-                            (let ((o2 (+ base (* 2 +gpu-vfloats+))))
-                              (declare (type fixnum o2))
-                              (setf (aref tv (+ o2 0))  x2
-                                    (aref tv (+ o2 1))  y2
-                                    (aref tv (+ o2 2))  zc
-                                    (aref tv (+ o2 3))  (aref c (+ ci 8))
-                                    (aref tv (+ o2 4))  (aref c (+ ci 5))
-                                    (aref tv (+ o2 5))  (aref c (+ ci 6))
-                                    (aref tv (+ o2 6))  (aref c (+ ci 7))
-                                    (aref tv (+ o2 7))  af
-                                    (aref tv (+ o2 8))  (aref c (+ ci 3))
-                                    (aref tv (+ o2 9))  (aref c (+ ci 4))
-                                    (aref tv (+ o2 10)) tf
-                                    (aref tv (+ o2 11)) mf))
-                            (incf idx))))))
+                                  (aref tv (+ base 11)) mf
+                                  ;; Vertex 1
+                                  (aref tv (+ base 12)) x1
+                                  (aref tv (+ base 13)) y1
+                                  (aref tv (+ base 14)) zb
+                                  (aref tv (+ base 15)) (aref c (+ bi 8))
+                                  (aref tv (+ base 16)) (aref c (+ bi 5))
+                                  (aref tv (+ base 17)) (aref c (+ bi 6))
+                                  (aref tv (+ base 18)) (aref c (+ bi 7))
+                                  (aref tv (+ base 19)) af
+                                  (aref tv (+ base 20)) (aref c (+ bi 3))
+                                  (aref tv (+ base 21)) (aref c (+ bi 4))
+                                  (aref tv (+ base 22)) tf
+                                  (aref tv (+ base 23)) mf
+                                  ;; Vertex 2
+                                  (aref tv (+ base 24)) x2
+                                  (aref tv (+ base 25)) y2
+                                  (aref tv (+ base 26)) zc
+                                  (aref tv (+ base 27)) (aref c (+ ci 8))
+                                  (aref tv (+ base 28)) (aref c (+ ci 5))
+                                  (aref tv (+ base 29)) (aref c (+ ci 6))
+                                  (aref tv (+ base 30)) (aref c (+ ci 7))
+                                  (aref tv (+ base 31)) af
+                                  (aref tv (+ base 32)) (aref c (+ ci 3))
+                                  (aref tv (+ base 33)) (aref c (+ ci 4))
+                                  (aref tv (+ base 34)) tf
+                                  (aref tv (+ base 35)) mf)
+                            (incf idx)
+                            (incf base 36))))))
                   (setf (surface-tri-count s) idx)))
               ;; Software rasterizer path (headless PPM screenshots / legacy fallback)
               (progn
@@ -645,35 +644,72 @@
     (let* ((zt (+ z0 hf))
            (v (surface-view s))
            (dx (- (aref v 0) cx)) (dy (- (aref v 1) cy)) (dz (* rad (- (aref v 2) zt)))
-           (px0 (+ cx rad)) (py0 cy)
-           (px1 cx)         (py1 (+ cy rad))
-           (px2 (- cx rad)) (py2 cy)
-           (px3 cx)         (py3 (- cy rad)))
-      (declare (type f zt dx dy dz px0 py0 px1 py1 px2 py2 px3 py3))
-      (flet ((face (ax ay bx by sh)
-               (declare (type f ax ay bx by) (type fixnum sh))
-               (let ((rr (float (max 0 (min 255 (+ r sh))) 1f0))
-                     (gg (float (max 0 (min 255 (+ g sh))) 1f0))
-                     (bb (float (max 0 (min 255 (+ b sh))) 1f0)))
-                 (with-corners (s)
-                   (corner s ax ay z0 0f0 63.9f0 rr gg bb)
-                   (corner s bx by z0 63.9f0 63.9f0 rr gg bb)
-                   (corner s cx cy zt 32f0 0f0 (min 255f0 (+ rr 22f0)) (min 255f0 (+ gg 20f0)) (min 255f0 (+ bb 16f0))))
-                 (%polygon s tex :solid 256 0))))
-        (declare (inline face))
-        ;; Exact outward-normal half-space backface culling on all 4 cone faces!
-        (when (> (+ (* hf dx) (* hf dy) dz) 0f0)         (face px0 py0 px1 py1 18))
-        (when (> (+ (* (- hf) dx) (* hf dy) dz) 0f0)     (face px1 py1 px2 py2 -8))
-        (when (> (+ (* (- hf) dx) (* (- hf) dy) dz) 0f0) (face px2 py2 px3 py3 -30))
-        (when (> (+ (* hf dx) (* (- hf) dy) dz) 0f0)     (face px3 py3 px0 py0 -12))))))
+           (f0 (> (+ (* hf dx) (* hf dy) dz) 0f0))
+           (f1 (> (+ (* (- hf) dx) (* hf dy) dz) 0f0))
+           (f2 (> (+ (* (- hf) dx) (* (- hf) dy) dz) 0f0))
+           (f3 (> (+ (* hf dx) (* (- hf) dy) dz) 0f0)))
+      (declare (type floats v) (type f zt dx dy dz))
+      (when (or f0 f1 f2 f3)
+        ;; Pre-transform cone apex ONCE in view space (saves 1-3 redundant matrix transforms per cone!)
+        (let* ((in (surface-in s))
+               (fog (surface-fog s))
+               (adx (- dx)) (ady (- dy)) (adz (- zt (aref v 2)))
+               (ap-depth (+ (* adx (aref v 3)) (* ady (aref v 4)) (* adz (aref v 5))))
+               (ap-vx (+ (* adx (aref v 6)) (* ady (aref v 7))))
+               (ap-vy (+ (* adx (aref v 9)) (* ady (aref v 10)) (* adz (aref v 11))))
+               (ap-fog (max 0f0 (min 256f0 (* (- ap-depth (aref fog 3)) (aref fog 5)))))
+               (px0 (+ cx rad)) (py0 cy)
+               (px1 cx)         (py1 (+ cy rad))
+               (px2 (- cx rad)) (py2 cy)
+               (px3 cx)         (py3 (- cy rad)))
+          (declare (type floats in fog)
+                   (type f adx ady adz ap-depth ap-vx ap-vy ap-fog px0 py0 px1 py1 px2 py2 px3 py3))
+          (flet ((face (ax ay bx by sh)
+                   (declare (type f ax ay bx by) (type fixnum sh))
+                   (let ((rr (float (max 0 (min 255 (+ r sh))) 1f0))
+                         (gg (float (max 0 (min 255 (+ g sh))) 1f0))
+                         (bb (float (max 0 (min 255 (+ b sh))) 1f0)))
+                     (with-corners (s)
+                       (corner s ax ay z0 0f0 63.9f0 rr gg bb)
+                       (corner s bx by z0 63.9f0 63.9f0 rr gg bb)
+                       (let ((i (* +stride+ 2)))
+                         (declare (type fixnum i))
+                         (setf (aref in i)       ap-vx
+                               (aref in (+ i 1)) ap-vy
+                               (aref in (+ i 2)) ap-depth
+                               (aref in (+ i 3)) 32f0
+                               (aref in (+ i 4)) 0f0
+                               (aref in (+ i 5)) (min 255f0 (+ rr 22f0))
+                               (aref in (+ i 6)) (min 255f0 (+ gg 20f0))
+                               (aref in (+ i 7)) (min 255f0 (+ bb 16f0))
+                               (aref in (+ i 8)) ap-fog)
+                         (setf (surface-count s) 3)))
+                     (%polygon s tex :solid 256 0))))
+            (declare (inline face))
+            (when f0 (face px0 py0 px1 py1 18))
+            (when f1 (face px1 py1 px2 py2 -8))
+            (when f2 (face px2 py2 px3 py3 -30))
+            (when f3 (face px3 py3 px0 py0 -12))))))))
 
-(declaim (type (simple-array single-float (6)) *hex-cos* *hex-sin*))
+(declaim (type (simple-array single-float (6)) *hex-cos* *hex-sin* *hex-mid-nx* *hex-mid-ny* *hex-px* *hex-py*))
 (defparameter *hex-cos*
   (make-array 6 :element-type 'single-float
               :initial-contents (loop for i below 6 collect (float (cos (* (/ pi 180.0) (- (* 60 i) 30))) 1f0))))
 (defparameter *hex-sin*
   (make-array 6 :element-type 'single-float
               :initial-contents (loop for i below 6 collect (float (sin (* (/ pi 180.0) (- (* 60 i) 30))) 1f0))))
+(defparameter *hex-mid-nx*
+  (make-array 6 :element-type 'single-float
+              :initial-contents (loop for i below 6
+                                      for j = (if (= i 5) 0 (1+ i))
+                                      collect (* 0.5f0 (+ (aref *hex-cos* i) (aref *hex-cos* j))))))
+(defparameter *hex-mid-ny*
+  (make-array 6 :element-type 'single-float
+              :initial-contents (loop for i below 6
+                                      for j = (if (= i 5) 0 (1+ i))
+                                      collect (* 0.5f0 (+ (aref *hex-sin* i) (aref *hex-sin* j))))))
+(defparameter *hex-px* (make-array 6 :element-type 'single-float :initial-element 0f0))
+(defparameter *hex-py* (make-array 6 :element-type 'single-float :initial-element 0f0))
 
 (defun draw-hex-column (s top-tex side-tex cx cy z0 z1 rad r g b &key (side-r 52) (side-g 60) (side-b 56))
   (declare (type surface s) (type texture top-tex side-tex) (type fixnum r g b side-r side-g side-b)
@@ -682,8 +718,8 @@
         (z0 (f32 z0)) (z1 (f32 z1))
         (fr (float r 1f0)) (fg (float g 1f0)) (fb (float b 1f0)))
     (declare (type f cx cy rad z0 z1 fr fg fb))
-    (let ((hcos *hex-cos*) (hsin *hex-sin*))
-      (declare (type (simple-array single-float (6)) hcos hsin))
+    (let ((hcos *hex-cos*) (hsin *hex-sin*) (hpx *hex-px*) (hpy *hex-py*))
+      (declare (type (simple-array single-float (6)) hcos hsin hpx hpy))
       (with-corners (s)
         (dotimes (i 6)
           (let* ((co (aref hcos i)) (si (aref hsin i))
@@ -692,25 +728,27 @@
                  (u (+ 32f0 (* 30f0 co)))
                  (v (+ 32f0 (* 30f0 si)))
                  (lit (if (<= i 2) 10f0 -8f0)))
+            (setf (aref hpx i) px (aref hpy i) py)
             (corner s px py z1 u v (max 0f0 (min 255f0 (+ fr lit)))
                     (max 0f0 (min 255f0 (+ fg lit))) (max 0f0 (min 255f0 (+ fb lit)))))))
       (%polygon s top-tex :solid 256 0)
       (when (> z1 z0)
-        (let* ((v (surface-view s)) (ex (aref v 0)) (ey (aref v 1)))
-          (declare (type floats v) (type f ex ey))
+        (let* ((v (surface-view s))
+               (vx (- (aref v 0) cx))
+               (vy (- (aref v 1) cy))
+               (thresh (* rad 0.75f0))
+               (mnx *hex-mid-nx*) (mny *hex-mid-ny*))
+          (declare (type floats v) (type f vx vy thresh)
+                   (type (simple-array single-float (6)) mnx mny))
           (dotimes (i 6)
-            (let* ((j (if (= i 5) 0 (1+ i)))
-                   (x0 (+ cx (* rad (aref hcos i)))) (y0 (+ cy (* rad (aref hsin i))))
-                   (x1 (+ cx (* rad (aref hcos j)))) (y1 (+ cy (* rad (aref hsin j))))
-                   (mx (* 0.5f0 (+ x0 x1))) (my (* 0.5f0 (+ y0 y1)))
-                   (nx (- mx cx)) (ny (- my cy)))
-              (declare (type f x0 y0 x1 y1 mx my nx ny))
-              ;; Exact outward-normal half-space cull: skip the 3 back-facing cliff walls!
-              (when (> (+ (* (- ex mx) nx) (* (- ey my) ny)) 0f0)
-                (let ((sh (if (< i 3) -10 10)))
-                  (declare (type fixnum sh))
-                  (%draw-quad-solid s side-tex x0 y0 z0 x1 y1 z0 x1 y1 z1 x0 y0 z1
-                                    (max 0 (+ side-r sh)) (max 0 (+ side-g sh)) (max 0 (+ side-b sh))))))))))))
+            ;; Exact algebraic outward-normal half-space cull BEFORE loading cliff corners!
+            (when (> (+ (* vx (aref mnx i)) (* vy (aref mny i))) thresh)
+              (let ((j (if (= i 5) 0 (1+ i)))
+                    (sh (if (< i 3) -10 10)))
+                (declare (type fixnum j sh))
+                (%draw-quad-solid s side-tex (aref hpx i) (aref hpy i) z0 (aref hpx j) (aref hpy j) z0
+                                  (aref hpx j) (aref hpy j) z1 (aref hpx i) (aref hpy i) z1
+                                  (max 0 (+ side-r sh)) (max 0 (+ side-g sh)) (max 0 (+ side-b sh)))))))))))
 
 (defun draw-line-3d (s tex ax ay az bx by bz width r g b)
   (streak s tex ax ay az bx by bz width width r g b :mode :mix :alpha 235))
