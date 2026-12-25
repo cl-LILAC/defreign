@@ -2080,4 +2080,36 @@
                     (>= (s:officer-gui consort) 81)
                     (member rid (s:house-kinship-ids lph))))))))
 
+;; 147. P213 Imperial Counter-Espionage Shield & Spy Interception
+(let* ((camp (s:make-campaign* :seed 21301))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (rh (find-if (lambda (h) (not (s:house-player-p h))) (s:camp-houses camp)))
+       (rid (s:house-id rh))
+       (rc (first (s:house-cities camp rid)))
+       (gov (and rc (s:city-governor-id rc) (s:find-officer camp (s:city-governor-id rc)))))
+  (setf (s:city-academy-p rc) nil)
+  (when gov (setf (s:officer-gui gov) 50 (s:officer-traits gov) '(:disciplined)))
+  (let ((s0 (s:city-counter-spy-strength camp rc)))
+    (setf (s:city-academy-p rc) t)
+    (pushnew :signal-watchtowers (s:house-techs rh))
+    (when gov (setf (s:officer-gui gov) 88 (s:officer-loyalty gov) 80))
+    (let ((s1 (s:city-counter-spy-strength camp rc))
+          (intercepted nil)
+          (rc0 (s:house-coin rh)))
+      ;; Give player low-GUI spy & test spy interception against shielded rival city
+      (dolist (o (s:house-officers camp pid))
+        (setf (s:officer-gui o) 25 (s:officer-traits o) nil))
+      (setf (s:house-coin ph) 2000)
+      (dotimes (i 12)
+        (multiple-value-bind (st msg) (s:dispatch-spy-rumor camp rid)
+          (declare (ignore msg))
+          (when (eq st :intercepted) (setf intercepted t) (return))))
+      (check "Counter-Espionage Shield scales with High-GUI Gov/Academy/Tech & intercepts hostile spies (+45C)"
+             (and (= s0 0)
+                  (= s1 40)
+                  (s:city-counter-spy-p camp rc)
+                  intercepted
+                  (>= (s:house-coin rh) (+ rc0 45)))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

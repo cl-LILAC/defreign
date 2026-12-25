@@ -803,9 +803,17 @@
        (when (and off (s:officer-relic off) (s:house-has-tech-p (s:player-house camp) :relic-sanctuaries))
          (put c (+ x 14) row +gold+ "Sanctuary Aura: +5G +5C +4L +1Loy")
          (incf row 20))
-       (when (s:city-academy-p ct)
-         (put c (+ x 14) row +jade+ "Court Academy: Laureate Talent (+7 Stats)")
-         (incf row 20))
+       (let ((cspy (s:city-counter-spy-strength camp ct)))
+         (cond
+           ((and (s:city-academy-p ct) (>= cspy 20))
+            (put c (+ x 14) row +jade+ (format nil "Academy (+7) · Spy Shield (-~d%)" cspy))
+            (incf row 20))
+           ((s:city-academy-p ct)
+            (put c (+ x 14) row +jade+ "Court Academy: Laureate Talent (+7 Stats)")
+            (incf row 20))
+           ((>= cspy 20)
+            (put c (+ x 14) row +jade+ (format nil "Counter-Spy Shield: Active (-~d%)" cspy))
+            (incf row 20))))
        (let ((gperk (s:governor-trait-perk-summary camp ct)))
          (when gperk
            (put c (+ x 14) row +jade+ (format nil "Gov Perks: ~a" gperk))
@@ -4176,7 +4184,7 @@
                (multiple-value-bind (st msg) (s:dispatch-spy-rumor camp (s:house-id cur))
                  (if st
                      (progn
-                       (au:play-sfx (case st (:defected :oath) (:subverted :scroll) (t :click)))
+                       (au:play-sfx (case st (:defected :oath) (:subverted :scroll) (:intercepted :blockade) (t :click)))
                        (setf (dirty-3d v) t (bust-foe-for v) nil (status-line v) msg))
                      (setf (status-line v) "Spy Intrigue requires 90 Coin and a Rival House with cities."))))))
            (:gov
