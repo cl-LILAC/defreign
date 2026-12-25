@@ -2655,4 +2655,48 @@
                     (= (s:officer-val top-v) 82)
                     (= (s:house-lore ph) 65)))))))
 
+;; 167. P271 RotK X Imperial Relief Convoy & Allied City Supply Sharing (zero-alloc friendly bitmask BFS)
+(let* ((camp (s:make-campaign* :seed 27101 :player-culture :river-bureaucrats))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (wm (s:camp-map camp))
+       (set (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+       (cap (s:found-city camp (s:army-id set)))
+       (p-ban (find :banner (s:house-armies camp pid) :key #'s:army-kind))
+       ;; Pick a rival city far (> 10 hexes) from player's capital so own supply cannot reach it
+       (ally-c (find-if (lambda (c)
+                          (and (/= (s:city-house-id c) pid)
+                               (> (w:hex-distance (s:city-q cap) (s:city-r cap) (s:city-q c) (s:city-r c)) 10)))
+                        (s:camp-cities camp)))
+       (ah-id (and ally-c (s:city-house-id ally-c)))
+       (ah (and ah-id (s:find-house camp ah-id)))
+       ;; Find a passable hex at distance 2 from ally-c and > 10 from cap
+       (dst (and ally-c
+                 (find-if (lambda (hx)
+                            (and (= (w:hex-distance (s:city-q ally-c) (s:city-r ally-c) (w:hex-q hx) (w:hex-r hx)) 2)
+                                 (> (w:hex-distance (s:city-q cap) (s:city-r cap) (w:hex-q hx) (w:hex-r hx)) 10)
+                                 (member (w:hex-terrain hx) '(:plain :forest :hill))
+                                 (null (s:army-at camp (w:hex-q hx) (w:hex-r hx)))))
+                          (coerce (w:wmap-hexes wm) 'list)))))
+  (when (and p-ban ally-c dst)
+    (setf (s:army-q p-ban) (w:hex-q dst)
+          (s:army-r p-ban) (w:hex-r dst))
+    (s::refresh-supply-tethers camp)
+    (let ((sup-peace (s:army-supply p-ban))
+          (ally-pre  (s:army-allied-supply-p camp p-ban)))
+      ;; Forge Sworn Alliance -> Banner draws 100% Grain Supply from Allied City!
+      (s:set-treaty camp pid ah-id :alliance)
+      (s::refresh-supply-tethers camp)
+      (multiple-value-bind (ally-on ally-name) (s:army-allied-supply-p camp p-ban)
+        (let ((sup-ally (s:army-supply p-ban)))
+          ;; Break Alliance (:war) -> Allied Relief Convoy is immediately severed!
+          (s:set-treaty camp pid ah-id :war)
+          (s::refresh-supply-tethers camp)
+          (let ((sup-war (s:army-supply p-ban))
+                (ally-post (s:army-allied-supply-p camp p-ban)))
+            (check "RotK X Allied Relief Convoy Supply Sharing (Allied/Vassal cities & corridors) works cleanly"
+                   (and (zerop sup-peace) (not ally-pre)
+                        (= sup-ally 100) ally-on (string= ally-name (s:house-name ah))
+                        (zerop sup-war) (not ally-post)))))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
