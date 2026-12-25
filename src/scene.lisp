@@ -642,9 +642,15 @@
                          (r:draw-box surf *tex-rock* wx wy z1 34f0 34f0 10f0 122 128 126)
                          (r:draw-box surf *tex-rock* wx wy (+ z1 10f0) 22f0 22f0 74f0 138 148 146)
                          (r:draw-cone surf *tex-rock* wx wy (+ z1 84f0) 15f0 16f0 148 158 156)
-                         (when (eq (w:hex-ruin-state hx) :unexcavated)
-                           (r:sprite surf *tex-mist* (+ wx (* 20f0 (sin (* anim-phase 2f0))))
-                                     (+ wy (* 20f0 (cos (* anim-phase 2f0)))) (+ z1 54f0) 94f0 158 228 214 :mode :mix :alpha 185)))
+                         (if (eq (w:hex-ruin-state hx) :unexcavated)
+                             ;; Mysterious cyan Lost Archive aura over unexcavated monolith!
+                             (r:sprite surf *tex-mist* (+ wx (* 20f0 (sin (* anim-phase 2f0))))
+                                       (+ wy (* 20f0 (cos (* anim-phase 2f0)))) (+ z1 54f0) 94f0 158 228 214 :mode :mix :alpha 185)
+                             ;; Studied Jade-Gold Scholar Pavilion Shrine beside excavated monolith!
+                             (progn
+                               (r:draw-box surf *tex-wood* (+ wx 28f0) (+ wy 16f0) z1 22f0 22f0 18f0 146 112 76)
+                               (r:draw-cone surf *tex-roof* (+ wx 28f0) (+ wy 16f0) (+ z1 18f0) 20f0 14f0 64 114 102)
+                               (r:sprite surf *tex-mist* (+ wx 28f0) (+ wy 16f0) (+ z1 36f0) 26f0 250 206 96 :mode :add :alpha 185))))
                         (:iron
                          (r:draw-cone surf *tex-rock* (+ wx 16f0) (- wy 6f0) z1 24f0 34f0 104 114 128)
                          (r:draw-cone surf *tex-rock* (- wx 14f0) (+ wy 10f0) z1 18f0 22f0 86 92 106))
