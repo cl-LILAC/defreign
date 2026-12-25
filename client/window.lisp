@@ -27,6 +27,12 @@
 (defparameter *city-builds* #(:granary :academy :citadel-walls :settler-expedition
                               :levy-infantry :levy-ranged :levy-cavalry :levy-siege :levy-ritualist :grand-wonder))
 (defparameter *curated-seeds* #(20261224 777001 424242 888888 133799))
+(defparameter *save-slots*
+  '(("Imperial Slot 1" . "slot1.lisp")
+    ("Imperial Slot 2" . "slot2.lisp")
+    ("Imperial Slot 3" . "slot3.lisp")
+    ("Quick-Save (F5)" . "quicksave.lisp")
+    ("Auto-Save"       . "autosave.lisp")))
 (defconstant +vp-w+ 800)
 (defconstant +vp-h+ 450)
 (defconstant +bust-w+ 144)
@@ -71,6 +77,8 @@
    (setup-culture-idx :initform 0 :accessor setup-culture-idx)
    (setup-seed        :initform 20261224 :accessor setup-seed)
    (setup-preview-map :initform nil :accessor setup-preview-map)
+   (save-slot-idx     :initform 0 :accessor save-slot-idx)
+   (save-slot-meta    :initform nil :accessor save-slot-meta)
    (wego-anim   :initform 0f0 :accessor wego-anim)
    (anim-phase  :initform 0f0 :accessor anim-phase)
    (status-line :initform "Turn 1 Spring: WASD/L-Stick glides camera freely; A/Space founds Capital; L Radial; R Lenses." :accessor status-line)
@@ -292,11 +300,23 @@
              (cons "Inspect Mandate (X)"  (lambda () (setf (view-mode v) :inspect)))))
       (t
        (list (cons "Cycle Supply Lens"    (lambda () (setf (lens-idx v) 1)))
-             (cons "Cycle Loyalty Lens"   (lambda () (setf (lens-idx v) 2)))
              (cons "Open Tech & Court (Y)" (lambda () (setf (view-mode v) :ledger)))
              (cons "Inspect Lisp Rule (X)" (lambda () (setf (view-mode v) :inspect)))
+             (cons "Save / Load Slots"    (lambda () (open-save-slots v)))
              (cons "New Campaign Setup"   (lambda () (open-new-campaign-setup v)))
              (cons "Field Manual (H)"     (lambda () (setf (view-mode v) :help))))))))
+
+(defun refresh-save-slot-meta (v)
+  (setf (save-slot-meta v)
+        (mapcar (lambda (sl)
+                  (let ((p (merge-pathnames (cdr sl) (data-dir))))
+                    (cons sl (s:inspect-save-file p))))
+                *save-slots*)))
+
+(defun open-save-slots (v)
+  (refresh-save-slot-meta v)
+  (setf (view-mode v) :save-slots
+        (status-line v) "Imperial S-Expr Archive: [A] Load Slot · [X] Save Current Campaign · [B] Close"))
 
 (defun open-new-campaign-setup (v)
   (setf (setup-preview-map v) (w:make-world-map* (setup-seed v))
@@ -897,6 +917,36 @@
   (let ((camp (camp v)))
     (case (view-mode v)
       (:radial (paint-radial-wheel v c x y w h))
+      (:save-slots
+       (let* ((bw (min (- w 52) 780)) (bh (min (- h 108) 368))
+              (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2)))
+              (meta (or (save-slot-meta v) (refresh-save-slot-meta v)))
+              (n (length meta))
+              (sel (mod (save-slot-idx v) (max 1 n)))
+              (ry (+ by 56))
+              (rects nil))
+         (lacquer-box c bx by bw bh #x0e1413f6)
+         (canvas-fill-rect c (+ bx 4) (+ by 4) (- bw 8) 3 +gold+)
+         (put c (+ bx 20) (+ by 15) +gold+ "IMPERIAL S-EXPR ARCHIVE · SAVE & LOAD SLOTS (v2)")
+         (canvas-fill-rect c (+ bx 18) (+ by 40) (- bw 36) 1 +inner+)
+         (loop for entry in meta for i from 0
+               for sl = (car entry) for info = (cdr entry)
+               for active = (= i sel) do
+           (lacquer-box c (+ bx 20) ry (- bw 40) 44 (if active #x22302cff #x141b19ff))
+           (canvas-fill-rect c (+ bx 20) ry 6 44 (if info (if active +gold+ +jade+) +inner+))
+           (put c (+ bx 36) (+ ry 13) (if active +gold+ (if info +ink+ +muted+))
+                (if info
+                    (format nil "~a~16a  ~a · Y~d ~a · ~d Cities · ~d Techs"
+                            (if active "> " "  ") (car sl) (getf info :dynasty)
+                            (getf info :year) (d:season-label (getf info :season))
+                            (getf info :cities) (getf info :techs))
+                    (format nil "~a~16a  (Empty S-Expression Slot — Press [X] to Save)"
+                            (if active "> " "  ") (car sl))))
+           (push (list (+ bx 20) ry (+ bx bw -20) (+ ry 44) :save-slots i) rects)
+           (incf ry 52))
+         (setf (modal-rects v) rects)
+         (put c (+ bx 20) (+ by bh -30) +gold+
+              "[W/S] Select Slot  ·  [A / Space] Load Selected  ·  [X] Save Here  ·  [B / Esc] Close")))
       (:new-campaign
        (let* ((bw (min (- w 40) 924)) (bh (min (- h 104) 440))
               (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2)))
@@ -1442,7 +1492,7 @@
                     for idx from 0
                     do (put c (+ tx 16) (+ ty 8 (* idx 20))
                             (if (or (search "DUEL" ln) (search "shatters" ln)) +gold+ +jade+) ln)))))
-        (unless (member (view-mode v) '(:clash-prompt :battle-result :dilemma :dispatch :inspect :help :victory :ledger :city-build :new-campaign))
+        (unless (member (view-mode v) '(:clash-prompt :battle-result :dilemma :dispatch :inspect :help :victory :ledger :city-build :new-campaign :save-slots))
           (let ((dw (min 340 (floor (* w 34) 100))))
             (paint-side-drawer v c (- (+ x w) dw 10) (+ y 52) dw (- h 106)))))
 
@@ -1607,6 +1657,31 @@
             (let ((cid (d:culture-id (nth (mod (setup-culture-idx v) nc) d:*cultures*))))
               (au:play-sfx :victory)
               (reset-campaign (setup-seed v) cid))))))
+      (:save-slots
+       (let* ((n (length *save-slots*))
+              (sel (mod (save-slot-idx v) n))
+              (sl (nth sel *save-slots*))
+              (p (merge-pathnames (cdr sl) (data-dir))))
+         (case act
+           (:b (setf (view-mode v) :overland))
+           (:up (au:play-sfx :click) (setf (save-slot-idx v) (mod (+ sel (1- n)) n)))
+           (:down (au:play-sfx :click) (setf (save-slot-idx v) (mod (1+ sel) n)))
+           (:x
+            (s:save-campaign camp p)
+            (refresh-save-slot-meta v)
+            (au:play-sfx :found)
+            (setf (status-line v) (format nil "Saved campaign to ~a (~a)!" (car sl) (cdr sl))))
+           ((:a :start)
+            (if (probe-file p)
+                (progn
+                  (setf (camp v) (s:load-campaign p)
+                        (view-mode v) :overland (active-clash v) nil (battle-report v) nil
+                        (bust-for v) nil (bust-foe-for v) nil (dirty-3d v) t)
+                  (snap-to-player-start v)
+                  (au:play-sfx :victory)
+                  (setf (status-line v) (format nil "Loaded ~a (Year ~d ~a)!"
+                                                (car sl) (s:camp-year (camp v)) (d:season-label (s:camp-season (camp v))))))
+                (setf (status-line v) (format nil "~a is empty — press [X] to save here." (car sl))))))))
       (:dilemma
        (case act
          (:a
@@ -1855,6 +1930,7 @@
          (:y (au:play-sfx :click) (setf (view-mode v) :ledger (ledger-tab v) 0))
          (:help (au:play-sfx :click) (setf (view-mode v) :help))
          (:new-game (au:play-sfx :click) (open-new-campaign-setup v))
+         (:save-menu (au:play-sfx :click) (open-save-slots v))
          (:start (trigger-wego-turn v))
          (:mute (au:toggle-audio)
                 (setf (status-line v) (format nil "Procedural PipeWire SFX: ~:[MUTED~;ON~]" au:*audio-enabled*)))
@@ -1910,7 +1986,7 @@
       (104 :help) (63 :help)
       (110 :new-game)
       (103 :gov)
-      (109 :mute) (118 :snap) (#xffc2 :save) (#xffc6 :load))))
+      (109 :mute) (118 :snap) (#xffc2 :save) (#xffc3 :save-menu) (#xffc6 :load))))
 
 (defun continuous-camera-key-p (act)
   (member act '(:up :down :left :right :orbit-l :orbit-r :tilt-u :tilt-d :zoom-in :zoom-out)))
@@ -1941,8 +2017,8 @@
        (setf (drag-orbit-p v) (eql state 1)
              (drag-last-x v) sx (drag-last-y v) sy)
        t)
-      ;; Left click on Radial Wedges, City Build Queue rows, Court Decree cards, or New Campaign cultures!
-      ((and (eql state 1) (member button '(272 1)) (member (view-mode v) '(:radial :city-build :dilemma :new-campaign)))
+      ;; Left click on Radial Wedges, City Build Queue rows, Court Decree cards, Setup or Save Slots!
+      ((and (eql state 1) (member button '(272 1)) (member (view-mode v) '(:radial :city-build :dilemma :new-campaign :save-slots)))
        (let ((hit (find-if (lambda (r)
                              (and (eq (fifth r) (view-mode v))
                                   (<= (first r) sx (third r))
@@ -1954,7 +2030,8 @@
                  (:radial       (setf (radial-idx v) (sixth hit)) (handle-action v :a))
                  (:city-build   (setf (build-idx v) (sixth hit))  (handle-action v :a))
                  (:dilemma      (handle-action v (if (eq (sixth hit) :a) :a :b)))
-                 (:new-campaign (setf (setup-culture-idx v) (sixth hit)) (au:play-sfx :click) (ui-invalidate v)))
+                 (:new-campaign (setf (setup-culture-idx v) (sixth hit)) (au:play-sfx :click) (ui-invalidate v))
+                 (:save-slots   (setf (save-slot-idx v) (sixth hit)) (au:play-sfx :click) (ui-invalidate v)))
                t)
              (call-next-method))))
       ;; Left click on Ledger Tab Bar switches tab, or on any Ledger Row selects / confirms!

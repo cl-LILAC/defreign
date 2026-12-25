@@ -352,6 +352,12 @@
           (check "Mortal veteran retirement seamlessly hands off Banner command & Relic to Protégé"
                  (and new-g (not (eql new-gid old-id))
                       (eq (s:officer-relic new-g) :cinnabar-halberd)
-                      (null (s:find-officer camp old-id)))))))))
+                      (null (s:find-officer camp old-id)))))))
+
+  ;; 26. P21 Safe S-Expr Save Slot Metadata Inspection
+  (let ((meta (s:inspect-save-file "build/test-save-v2.lisp")))
+    (check "inspect-save-file safely parses Dynasty, Year, Season & Techs metadata"
+           (and meta (stringp (getf meta :dynasty)) (integerp (getf meta :year))
+                (integerp (getf meta :techs)))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
