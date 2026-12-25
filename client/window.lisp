@@ -71,6 +71,14 @@
    (bust-for    :initform nil :accessor bust-for)
    (stage-bust-foe :initform nil :accessor stage-bust-foe)
    (bust-foe-for   :initform nil :accessor bust-foe-for)
+   ;; Cached mini-map screen rect & right-drag camera state (zero-alloc hybrid pointer support)
+   (mm-x        :initform 0 :accessor mm-x)
+   (mm-y        :initform 0 :accessor mm-y)
+   (mm-cw       :initform 4 :accessor mm-cw)
+   (mm-ch       :initform 4 :accessor mm-ch)
+   (drag-orbit-p :initform nil :accessor drag-orbit-p)
+   (drag-last-x  :initform 0 :accessor drag-last-x)
+   (drag-last-y  :initform 0 :accessor drag-last-y)
    (dirty-3d    :initform t :accessor dirty-3d)
    (last-render-ms :initform 0.0f0 :accessor last-render-ms))
   (:default-initargs :weight 1 :min-w 800 :min-h 500 :focusable-p t :id :defreign))
@@ -378,6 +386,7 @@
       (canvas-fill-rect c (- cx 1) (- cy 1) 3 3 +gold+)
       (canvas-fill-rect c (- nx 2) (- ny 2) 5 5 +lacquer+))
     ;; 48x32 Hex Terrain Raster (zero-alloc direct rect blits)
+    (setf (mm-x v) mx (mm-y v) my (mm-cw v) cw (mm-ch v) ch)
     (canvas-fill-rect c (- mx 2) (- my 2) (+ map-w 4) (+ map-h 4) +border+)
     (dotimes (hr mh)
       (let ((py (+ my (* hr ch))))
@@ -827,6 +836,32 @@
          (canvas-fill-rect c (+ bx 16) (+ by bh -60) (- bw 32) 1 +inner+)
          (put c (+ bx 22) (+ by bh -50) +jade+ "[Q/E or Left/Right] Switch Formation   ·   [W/S] Cycle Battle Ritual")
          (put c (+ bx 22) (+ by bh -26) +gold+ "[A / Space] Sound War Horn & Watch 3D Auto-Battle      [X] Instant Skip (Bit-Identical)")))
+      (:help
+       (let* ((bw (min (- w 52) 820)) (bh (min (- h 108) 440))
+              (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2)))
+              (ry (+ by 48)))
+         (lacquer-box c bx by bw bh #x0e1413f6)
+         (canvas-fill-rect c (+ bx 4) (+ by 4) (- bw 8) 3 +gold+)
+         (put c (+ bx 18) (+ by 14) +gold+ "DEFREIGN FIELD MANUAL · CONTROLS & STRATEGY")
+         (put c (+ bx 20) ry +jade+ "GAMEPAD (Zero-C evdev)               KEYBOARD & HYBRID MOUSE") (incf ry 24)
+         (dolist (row '("Left Stick   Glide 3D Camera         WASD / Arrows  Glide 3D Camera"
+                        "Right Stick  Orbit / Tilt Camera     [ / ] Orbit · - / = Tilt · Z/C or Wheel Zoom"
+                        "LB / RB      Cycle Action Queue      Q / E          Cycle Action Queue"
+                        "LT           Circular Command Wheel  L              Circular Command Wheel"
+                        "RT           Cycle 5 Tactical Lenses R              Cycle Lenses (Supply/Loyalty/Yields/Fog)"
+                        "A / B        Confirm / Cancel        Space / Esc    Confirm / Cancel · Click Mini-Map to Glide"
+                        "X            Inspect Lisp S-Expr     X              Inspect & Hot-Reload Lisp Doctrines"
+                        "Y            6-Tab Empire Ledger     Y / Tab        Canon, Archives, Court, Diplomacy, Chronicle"
+                        "Start        End WeGo Season         Enter          End WeGo Season · M Mute · V Snap"
+                        "Select       PS1 Vertex Snap         F5 / F9        Quick-Save / Quick-Load S-Expr Campaign"))
+           (put c (+ bx 20) ry +ink+ row)
+           (incf ry 22))
+         (incf ry 10)
+         (put c (+ bx 20) ry +gold+ "STRATEGIC PILLARS:") (incf ry 22)
+         (put c (+ bx 20) ry +muted+ "- Cut enemy Grain Supply Tethers to starve Banner Morale; Winter freezes rivers crossable!") (incf ry 20)
+         (put c (+ bx 20) ry +muted+ "- Match Formations in War Council (+18% counter) & watch Valor-driven 1v1 Officer Duels!") (incf ry 20)
+         (put c (+ bx 20) ry +muted+ "- Win via Hegemony (65%), Mandate Wonder (8 seasons), Lost Archive Ascendancy, or Year 40 Score.")
+         (put c (+ bx 18) (+ by bh -28) +gold+ "[H / ? / B / Esc] Return to 3D Campaign")))
       (:victory
        (let* ((ph (s:player-house camp))
               (bw (min (- w 60) 720)) (bh 280)
@@ -1103,6 +1138,9 @@
                        (view-mode v) (if (s:camp-pending-clashes camp) :clash-prompt :dispatch)
                        (active-clash v) (first (s:camp-pending-clashes camp))
                        (dirty-3d v) t))))))
+      (:help
+       (when (member act '(:b :help :a))
+         (setf (view-mode v) :overland)))
       (:victory
        (case act
          ((:a :b) (setf (view-mode v) :overland (dirty-3d v) t))
@@ -1248,6 +1286,7 @@
                 (setf (status-line v) (format nil "Queue (~d/~d): ~a" (1+ (queue-idx v)) (length items) (fifth it)))))))
          (:x (au:play-sfx :click) (setf (view-mode v) :inspect (inspect-idx v) 0))
          (:y (au:play-sfx :click) (setf (view-mode v) :ledger (ledger-tab v) 0))
+         (:help (au:play-sfx :click) (setf (view-mode v) :help))
          (:start (trigger-wego-turn v))
          (:mute (au:toggle-audio)
                 (setf (status-line v) (format nil "Procedural PipeWire SFX: ~:[MUTED~;ON~]" au:*audio-enabled*)))
@@ -1300,6 +1339,7 @@
       ((#xff0d #xff8d) :start)
       (91 :orbit-l) (93 :orbit-r) (45 :tilt-d) (61 :tilt-u)
       (122 :zoom-in) (99 :zoom-out)
+      (104 :help) (63 :help)
       (109 :mute) (118 :snap) (#xffc2 :save) (#xffc6 :load))))
 
 (defun continuous-camera-key-p (act)
@@ -1318,6 +1358,58 @@
            (progn (setf (gethash kc (held-keys v)) act) (handle-action v act) t)
            (progn (handle-action v act) t)))
       (t (call-next-method)))))
+
+;;; Hybrid Pointer Support: Click Mini-Map to Glide, Scroll Wheel Zoom, Right-Drag 3D Orbit/Tilt
+(defmethod win:app-pointer-button ((app reign-app) window engine sx sy button state mods)
+  (declare (ignorable window engine mods))
+  (let* ((v (view app))
+         (wm (s:camp-map (camp v)))
+         (mw (w:wmap-w wm)) (mh (w:wmap-h wm)))
+    (cond
+      ;; Right mouse button (273 / 3) drags 3D camera orbit & tilt smoothly!
+      ((member button '(273 3))
+       (setf (drag-orbit-p v) (eql state 1)
+             (drag-last-x v) sx (drag-last-y v) sy)
+       t)
+      ;; Left click (272 / 1) on Mini-Map glides 3D camera directly to that continent hex!
+      ((and (eql state 1) (member button '(272 1))
+            (member (view-mode v) '(:overland :place-tile))
+            (plusp (mm-cw v))
+            (<= (mm-x v) sx (+ (mm-x v) (* mw (mm-cw v))))
+            (<= (mm-y v) sy (+ (mm-y v) (* mh (mm-ch v)))))
+       (let ((hq (max 0 (min (1- mw) (floor (- sx (mm-x v)) (mm-cw v)))))
+             (hr (max 0 (min (1- mh) (floor (- sy (mm-y v)) (mm-ch v))))))
+         (glide-to-hex v hq hr)
+         (au:play-sfx :click)
+         (setf (status-line v) (format nil "Gliding camera to continent hex (~d,~d)..." hq hr))
+         (ui-invalidate v)
+         t))
+      (t (call-next-method)))))
+
+(defmethod win:app-pointer-motion ((app reign-app) window engine sx sy)
+  (declare (ignorable window engine))
+  (let ((v (view app)))
+    (if (and (drag-orbit-p v) (member (view-mode v) '(:overland :place-tile)))
+        (let ((dx (- sx (drag-last-x v)))
+              (dy (- sy (drag-last-y v))))
+          (setf (drag-last-x v) sx (drag-last-y v) sy)
+          (incf (orbit v) (* (float dx 1f0) 0.008f0))
+          (setf (tilt v) (max 0.36f0 (min 1.18f0 (+ (tilt v) (* (float dy 1f0) 0.004f0))))
+                (dirty-3d v) t)
+          (ui-invalidate v)
+          t)
+        (call-next-method))))
+
+(defmethod win:app-handle-scroll ((app reign-app) window engine dx dy discrete)
+  (declare (ignorable window engine dx discrete))
+  (let ((v (view app)))
+    (if (member (view-mode v) '(:overland :place-tile))
+        (let ((step (if (minusp dy) -0.08f0 0.08f0)))
+          (setf (zoom v) (max 0.58f0 (min 1.75f0 (+ (zoom v) step)))
+                (dirty-3d v) t)
+          (ui-invalidate v)
+          t)
+        (call-next-method))))
 
 ;;; ==================== SESSION LIFECYCLE & 0 B IDLE POLLING ====================
 (define-application defreign (:title "DEFREIGN" :default-activity :dev)

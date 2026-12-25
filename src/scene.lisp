@@ -404,9 +404,14 @@
                         (draw-tree-3d surf (+ wx 26f0) (+ wy 14f0) z1 1.15f0 season)
                         (draw-tree-3d surf (- wx 4f0)  (+ wy 24f0) z1 0.85f0 season))
 
-                      ;; Craggy ink-wash mountain peaks (zero bricks!)
+                      ;; Craggy ink-wash mountain peaks (zero bricks!) + high valley mist wisps
                       (when (eq (w:hex-terrain hx) :mountain)
-                        (draw-mountain-3d surf wx wy z1 season hq hr))
+                        (draw-mountain-3d surf wx wy z1 season hq hr)
+                        (when (zerop (mod (+ hq (* hr 3)) 4))
+                          (r:sprite surf *tex-mist*
+                                    (+ wx (* 28f0 (sin (+ (* anim-phase 0.4f0) (* hq 0.9f0)))))
+                                    (+ wy (* 18f0 (cos (+ (* anim-phase 0.3f0) (* hr 0.7f0)))))
+                                    (+ z1 108f0) 118f0 226 232 224 :mode :mix :alpha 105)))
 
                       ;; Commandery tile improvements
                       (case (w:hex-improvement hx)
