@@ -2112,4 +2112,22 @@
                   intercepted
                   (>= (s:house-coin rh) (+ rc0 45)))))))
 
+;; 148. P215 Seasonal Maritime Trade Winds (+4C/+2L base, +6C/+2L w/ War-Junks, halted in Winter or Blockade)
+(let* ((camp (s:make-campaign* :seed 21501))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (st (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+       (cap (s:found-city camp (s:army-id st))))
+  (setf (s:city-port-p cap) t
+        (s:camp-season camp) :summer)
+  (multiple-value-bind (c1 l1) (s:city-trade-winds-bonus camp cap)
+    (pushnew :war-junks (s:house-techs ph))
+    (multiple-value-bind (c2 l2) (s:city-trade-winds-bonus camp cap)
+      (setf (s:camp-season camp) :winter)
+      (multiple-value-bind (c3 l3) (s:city-trade-winds-bonus camp cap)
+        (check "Seasonal Maritime Trade Winds grant +4C/+2L (+6C w/ War-Junks) in Spr/Sum & halt in Winter"
+               (and (= c1 4) (= l1 2)
+                    (= c2 6) (= l2 2)
+                    (= c3 0) (= l3 0)))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

@@ -29,7 +29,7 @@
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
-   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :city-port-blockaded-p :city-festival-p :city-counter-spy-strength :city-counter-spy-p :house-has-deposit-p
+   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :city-port-blockaded-p :city-trade-winds-bonus :city-festival-p :city-counter-spy-strength :city-counter-spy-p :house-has-deposit-p
    :count-bandit-camps :maybe-spawn-bandit-camp :suppress-bandit-camp :resolve-bandit-raids
    :house-treaty-with :house-diplomacy-summary :house-warlord-personality :run-continental-diplomacy
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :choose-tactical-formation
@@ -294,6 +294,22 @@
                    (let ((tr (house-treaty-with camp cid (army-house-id a))))
                      (not (or (eq tr :alliance) (eq tr :vassal)))))
           (return t))))))
+
+(defun city-trade-winds-bonus (camp c)
+  "Zero-alloc Seasonal Maritime Trade Winds bonus: returns (values coin lore) for an unblockaded,
+unbesieged Port City during Spring/Summer Trade Winds (+4C/+2L base; +6C/+2L with War-Junks or Salt-Silk)."
+  (declare (optimize (speed 3) (safety 1)))
+  (if (and c (city-port-p c)
+           (zerop (city-besieged-turns c))
+           (let ((s (camp-season camp))) (or (eq s :spring) (eq s :summer)))
+           (not (rivers-frozen-p camp))
+           (not (city-port-blockaded-p camp c)))
+      (let* ((hid (city-house-id c))
+             (h (find-house camp hid))
+             (boost-p (and h (or (house-has-tech-p h :war-junks)
+                                 (house-has-deposit-p camp hid :salt-silk)))))
+        (values (if boost-p 6 4) 2))
+      (values 0 0)))
 
 (defun city-festival-p (camp c)
   "Zero-alloc Civ II/RotK Imperial Festival predicate: unbesieged Pop>=6 city with Loyal Gov (>=85) & non-Heavy tax."
@@ -822,7 +838,10 @@ Signal/Mirror Optics tech (+10), and Court Academy censors (+8)."
             (:light (incf g 4) (setf co (max 0 (- co 2))))
             (:heavy (incf co 7)))
           (when (city-festival-p camp c) (incf co 4) (incf lo 2))
-          (when (city-port-blockaded-p camp c) (setf co (max 0 (- co 3))))
+          (if (city-port-blockaded-p camp c)
+              (setf co (max 0 (- co 3)))
+              (multiple-value-bind (twc twl) (city-trade-winds-bonus camp c)
+                (incf co twc) (incf lo twl)))
           (when (city-governor-id c)
             (let ((gov (find-officer camp (city-governor-id c))))
               (when (house-has-tech-p h :grand-chancellery) (incf co 4) (incf g 4))
@@ -3745,11 +3764,14 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                 (:light (incf g 4) (setf co (max 0 (- co 2))))
                 (:heavy (incf co 7)))
               (when (city-festival-p camp c) (incf co 4) (incf lo 2))
-              (when (city-port-blockaded-p camp c)
-                (setf co (max 0 (- co 3)))
-                (when (house-player-p h)
-                  (push (format nil "PORT BLOCKADE! Hostile war-junks choke maritime trade at ~a (-3 Coin)!" (city-name c))
-                        (camp-dispatch camp))))
+              (if (city-port-blockaded-p camp c)
+                  (progn
+                    (setf co (max 0 (- co 3)))
+                    (when (house-player-p h)
+                      (push (format nil "PORT BLOCKADE! Hostile war-junks choke maritime trade at ~a (-3 Coin)!" (city-name c))
+                            (camp-dispatch camp))))
+                  (multiple-value-bind (twc twl) (city-trade-winds-bonus camp c)
+                    (incf co twc) (incf lo twl)))
               (when (city-governor-id c)
                 (let ((gov (find-officer camp (city-governor-id c))))
                   (when has-gc (incf co 4) (incf g 4))
