@@ -695,7 +695,22 @@
         (setf (s:army-squads ban) '(:bastion-pike :bombard :fire-lancer :dragoon :arch-diviner))
         (let ((p1 (s:house-military-power pcamp pid)))
           (check "house-military-power sums Banner combat power & scales cleanly with Era 4 squads"
-                 (and (plusp p0) (> p1 (* p0 2)))))))
+                 (and (plusp p0) (> p1 (* p0 2))))))
+
+      ;; 46. P53 Mandate Grand Wonder Orbiting Ring & Arched Lacquer Moon Bridge Zero-GC
+      (let* ((lcamp (s:make-campaign* :seed 20261224))
+             (ph (s:player-house lcamp))
+             (st (find :settler (s:house-armies lcamp (s:house-id ph)) :key #'s:army-kind))
+             (cap (s:found-city lcamp (s:army-id st)))
+             (cq (s:city-q cap)) (cr (s:city-r cap))
+             (nb (w:hex-at (s:camp-map lcamp) (min 47 (1+ cq)) cr)))
+        (setf (s:city-wonder-p cap) t (s:city-port-p cap) t (s:city-wall-level cap) 3
+              (w:hex-terrain nb) :river (w:hex-bridge-p nb) t)
+        (sc:render-overland-3d gsurf lcamp cq cr :anim-phase 0.5f0)
+        (let ((b0 (sb-ext:get-bytes-consed)))
+          (dotimes (i 10) (sc:render-overland-3d gsurf lcamp cq cr :anim-phase (* 0.1f0 (float i 1f0))))
+          (check "Mandate Grand Wonder orbiting ring & Arched Lacquer Moon Bridge render zero-GC (< 4096 B/frame)"
+                 (< (floor (- (sb-ext:get-bytes-consed) b0) 10) 4096)))))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
