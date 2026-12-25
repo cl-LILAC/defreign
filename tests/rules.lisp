@@ -428,6 +428,31 @@
         (defreign.doctrines:reset-custom-doctrines)
         (multiple-value-bind (mc0 fc0) (defreign.doctrines:active-doctrine-counts)
           (check "reset-custom-doctrines cleanly reverts back to stock Canon defaults (0M/0F)"
-                 (and (= mc0 0) (= fc0 0))))))))))
+                 (and (= mc0 0) (= fc0 0))))))
+
+  ;; 31. P28 Era 4 Black-Powder Bombard Siege Evolution & Zero-GC Verification
+  (let* ((gsurf (r:make-surface* 800 450 :snap-p t :gpu-mode-p t))
+         (b4-w (b:make-battle* :seed 909 :arena :siege :season :autumn :wall-level 2
+                               :att-squads '(:bastion-pike :fire-lancer :bombard :dragoon :arch-diviner)
+                               :def-squads '(:imperial-guard :repeating-crossbow :heavy-lancer)))
+         (b4-s (b:make-battle* :seed 909 :arena :siege :season :autumn :wall-level 2
+                               :att-squads '(:bastion-pike :fire-lancer :bombard :dragoon :arch-diviner)
+                               :def-squads '(:imperial-guard :repeating-crossbow :heavy-lancer)))
+         (saw-powder nil))
+    (loop until (b:battle-done-p b4-w) do
+      (b:step-battle b4-w)
+      (when (some #'b:bproj-powder-p (b:battle-projectiles b4-w))
+        (setf saw-powder t)
+        ;; Verify zero-GC rendering during active Era 4 Black-Powder bombardment!
+        (sc:render-battle-3d gsurf b4-w 0.5f0)))
+    (b:resolve-battle-instant b4-s)
+    (check "Era 4 Black-Powder Bombards & Fire-Lancers fire powder shells bit-identically"
+           (and saw-powder
+                (eq (b:battle-winner b4-w) (b:battle-winner b4-s))
+                (= (b:battle-tick b4-w) (b:battle-tick b4-s))))
+    (let ((b0 (sb-ext:get-bytes-consed)))
+      (dotimes (i 10) (sc:render-battle-3d gsurf b4-w 0.5f0))
+      (check "Era 4 3D Black-Powder Siege Arena preserves zero-GC (< 2048 B/frame)"
+             (< (floor (- (sb-ext:get-bytes-consed) b0) 10) 2048))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

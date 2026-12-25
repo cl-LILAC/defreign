@@ -2433,11 +2433,14 @@
       (ui-invalidate v)
       (live-state))))
 
-(defun load-demo-battle (&key (arena :ford) (season :summer) (steps 72) (force-duel nil) (mode :battle))
+(defun load-demo-battle (&key (arena :ford) (season :summer) (steps 72) (force-duel nil) (mode :battle)
+                              (att-squads '(:bronze-spear :bronze-spear :composite-bow :bronze-chariot :war-drummer))
+                              (def-squads '(:bronze-spear :bronze-chariot :bronze-chariot :composite-bow)))
   (let ((v (active-reign-view)))
     (when v
       (let* ((bat (b:make-battle* :seed 777 :arena arena :season season :att-formation :crane-wing
                                   :def-formation :iron-wedge :att-ritual :wind-fire
+                                  :att-squads att-squads :def-squads def-squads
                                   :att-gen-name "Lin Zhao" :def-gen-name "Wei Chong"
                                   :att-val 86 :def-val 82
                                   :wall-level (if (eq arena :siege) 2 0)))
