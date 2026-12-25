@@ -38,7 +38,7 @@
    :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
    :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :banner-pave-hex :set-active-research
-   :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :demand-tribute :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
+   :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :call-ally-to-war :integrate-vassal :demand-tribute :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
    ;; WeGo Turn & Battle resolution
    :end-turn-wego :apply-battle-outcome :build-battle-report
    ;; Persistence
@@ -1376,6 +1376,79 @@
         (push amsg (camp-dispatch camp))
         (record-chronicle camp :decree amsg))
       t)))
+
+(defun call-ally-to-war (camp ally-id)
+  "Spend 60 Coin to summon a Sworn Ally into WAR against all living rivals currently at war with the Player."
+  (let* ((ph (player-house camp))
+         (pid (and ph (house-id ph)))
+         (ah (find-house camp ally-id))
+         (tr (and ph ah (house-treaty-with camp pid ally-id))))
+    (cond
+      ((or (null ph) (null ah) (not (member tr '(:alliance :vassal))))
+       (values nil "Call to Arms requires a Sworn Alliance or Vassal."))
+      ((< (house-coin ph) 60)
+       (values nil "Need 60 Coin to dispatch Imperial Coalition Summons."))
+      (t
+       (let ((joined nil))
+         (dolist (foe (camp-houses camp))
+           (let ((fid (house-id foe)))
+             (when (and (not (= fid pid)) (not (= fid ally-id))
+                        (house-has-cities-p camp fid)
+                        (eq (house-treaty-with camp pid fid) :war)
+                        (not (eq (house-treaty-with camp ally-id fid) :war)))
+               (set-treaty camp ally-id fid :war)
+               (push (house-name foe) joined))))
+         (if (null joined)
+             (values nil (format nil "~a is already fighting all your active enemies (or you are at peace)." (house-name ah)))
+             (progn
+               (decf (house-coin ph) 60)
+               (let ((msg (format nil "COALITION RALLIED! ~a answered your summons against ~{~a~^, ~} (-60C)!"
+                                  (house-name ah) (nreverse joined))))
+                 (push msg (camp-dispatch camp))
+                 (record-chronicle camp :war msg)
+                 (values (length joined) msg)))))))))
+
+(defun integrate-vassal (camp vassal-id)
+  "Peacefully absorb a loyal Vassal House (1-2 cities) into the Player's Dynasty for 200 Coin."
+  (let* ((ph (player-house camp))
+         (pid (and ph (house-id ph)))
+         (vh (find-house camp vassal-id))
+         (tr (and ph vh (house-treaty-with camp pid vassal-id)))
+         (vcities (and vh (house-cities camp vassal-id))))
+    (cond
+      ((or (null ph) (null vh) (not (eq tr :vassal)))
+       (values nil "Peaceful Integration requires a Vassal House."))
+      ((or (null vcities) (> (length vcities) 2))
+       (values nil "Vassal must hold 1-2 cities to integrate peacefully."))
+      ((< (house-coin ph) 200)
+       (values nil "Need 200 Coin to charter Peaceful Vassal Integration."))
+      (t
+       (decf (house-coin ph) 200)
+       (let ((c-cnt 0) (o-cnt 0) (wm (camp-map camp)))
+         (dolist (c vcities)
+           (incf c-cnt)
+           (setf (city-house-id c) pid
+                 (city-wonder-turns c) 0)
+           (w:do-hex-ring-within (hx wm (city-q c) (city-r c) 2)
+             (when (eql (w:hex-owner hx) vassal-id)
+               (setf (w:hex-owner hx) pid (w:hex-city-id hx) (city-id c))))
+           (claim-commandery camp c))
+         (dolist (a (house-armies camp vassal-id))
+           (setf (army-house-id a) pid))
+         (dolist (o (house-officers camp vassal-id))
+           (unless (officer-captive-by o)
+             (incf o-cnt)
+             (setf (officer-house-id o) pid
+                   (officer-loyalty o) (max 78 (officer-loyalty o)))))
+         (dolist (rid (copy-list (house-relics vh)))
+           (pushnew rid (house-relics ph))
+           (setf (house-relics vh) (remove rid (house-relics vh))))
+         (refresh-supply-tethers camp)
+         (let ((msg (format nil "VASSAL INTEGRATED! ~a merged ~d cit~@p & ~d officer~p into your Throne (-200C)!"
+                            (house-name vh) c-cnt c-cnt o-cnt o-cnt)))
+           (push msg (camp-dispatch camp))
+           (record-chronicle camp :city msg)
+           (values c-cnt msg)))))))
 
 (defun demand-tribute (camp rival-id)
   "Demand 100 Coin Tribute from a Vassal or outnumbered Rival. Returns :paid, :refused, or :war."
