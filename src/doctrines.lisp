@@ -7,7 +7,9 @@
   (:use :cl)
   (:local-nicknames (:d :defreign.data))
   (:export
-   :*custom-mandates* :*custom-formations* :*last-reload-log* :*last-reload-errors*
+   :*custom-mandates* :*custom-formations*
+   :*last-reload-log* :*last-reload-errors* :*last-reload-warnings*
+   :reload-status-summary
    :doctrines-dir :template-path
    :export-doctrine-template :export-doctrine-library
    :active-doctrine-counts :reset-custom-doctrines
@@ -23,6 +25,40 @@
 (defparameter *stock-formations* (make-hash-table :test 'eq))
 (defparameter *last-reload-log* nil)
 (defparameter *last-reload-errors* 0)
+(defparameter *last-reload-warnings* nil)
+
+(defun record-doctrine-warning (msg)
+  (push msg *last-reload-warnings*)
+  (push msg *last-reload-log*))
+
+(defun record-doctrine-error (msg)
+  (incf *last-reload-errors*)
+  (push msg *last-reload-warnings*)
+  (push msg *last-reload-log*))
+
+(defun reload-status-summary ()
+  "Return (values status-string severity) where severity is :OK, :WARN, or :ERROR."
+  (multiple-value-bind (mc fc) (active-doctrine-counts)
+    (cond
+      ((plusp *last-reload-errors*)
+       (values (format nil "RELOAD ERROR (~d): ~a"
+                       *last-reload-errors*
+                       (or (first *last-reload-warnings*)
+                           (car (last *last-reload-log*))
+                           "Parse error — safe defaults retained"))
+               :error))
+      (*last-reload-warnings*
+       (values (format nil "CLAMPED / WARNED (~d): ~a"
+                       (length *last-reload-warnings*)
+                       (first *last-reload-warnings*))
+               :warn))
+      ((plusp (+ mc fc))
+       (values (format nil "VALIDATED OK · ~dM / ~dF custom doctrine(s) live (*read-eval* NIL)" mc fc)
+               :ok))
+      (t
+       (values (or (car (last *last-reload-log*))
+                   "Stock Canon & Mandate Presets active (*read-eval* NIL sandbox)")
+               :ok)))))
 
 (defun doctrines-dir ()
   (uiop:ensure-directory-pathname
@@ -167,11 +203,13 @@ Inside DEFREIGN Inspect (X):
   (clrhash *custom-mandates*)
   (clrhash *custom-formations*)
   (setf *last-reload-errors* 0
+        *last-reload-warnings* nil
         *last-reload-log* (list "Reverted to stock Imperial Canon Mandates & Formations."))
   t)
 
 (defun to-keyword (sym)
-  (cond ((keywordp sym) sym)
+  (cond ((null sym) nil)
+        ((keywordp sym) sym)
         ((symbolp sym) (intern (symbol-name sym) :keyword))
         (t nil)))
 
@@ -189,55 +227,86 @@ Inside DEFREIGN Inspect (X):
          (rules (second (assoc :rules clauses :key #'to-keyword)))
          (mdef (and id (find id d:*mandates* :key #'d:mandate-id))))
     (unless mdef
-      (incf *last-reload-errors*)
-      (push (format nil "Skipped unknown mandate id: ~s" id) *last-reload-log*)
+      (record-doctrine-error (format nil "Skipped unknown mandate id: ~s" id))
       (return-from apply-defmandate nil))
     (snapshot-stock-mandate mdef)
-    (let ((clean-rules nil))
+    (let ((clean-rules nil) (dropped 0))
       (dolist (r rules)
-        (when (and (consp r) (>= (length r) 2))
-          (let* ((op (to-keyword (first r)))
-                 (bid (to-keyword (car (last r)))))
-            (when (and (member op '(:grain-below :no-granary :no-academy :no-port :wall-below :enemy-near :season :default))
+        (if (and (consp r) (>= (length r) 2))
+            (let* ((op (to-keyword (first r)))
+                   (bid (to-keyword (car (last r)))))
+              (if (and (member op '(:grain-below :no-granary :no-academy :no-port :wall-below :enemy-near :season :default))
                        (valid-build-id-p bid))
-              (push (cons op (append (butlast (cdr r)) (list bid))) clean-rules)))))
-      (when clean-rules
-        (setf clean-rules (nreverse clean-rules))
-        (setf (gethash id *custom-mandates*) clean-rules)
-        (when (stringp name) (setf (d:mandate-name mdef) name))
-        (when (numberp trib) (setf (d:mandate-tribute mdef) (clampf trib 0.05f0 0.50f0)))
-        (setf (d:mandate-sexpr mdef)
-              (with-output-to-string (s)
-                (let ((*print-case* :downcase) (*print-pretty* t))
-                  (format s ";; CUSTOM HOT-RELOADED DOCTRINE~%~s" form))))
-        (push (format nil "Loaded custom mandate ~a (~d rules)." id (length clean-rules)) *last-reload-log*)
-        t))))
+                  (push (cons op (append (butlast (cdr r)) (list bid))) clean-rules)
+                  (progn
+                    (incf dropped)
+                    (record-doctrine-warning
+                     (format nil "Mandate ~a: dropped invalid rule (~s -> ~s)." id op bid)))))
+            (progn
+              (incf dropped)
+              (record-doctrine-warning
+               (format nil "Mandate ~a: dropped malformed rule ~s." id r)))))
+      (unless clean-rules
+        (record-doctrine-warning
+         (format nil "Mandate ~a: 0 valid rules (~d dropped) — kept stock." id dropped))
+        (return-from apply-defmandate nil))
+      (setf clean-rules (nreverse clean-rules))
+      (setf (gethash id *custom-mandates*) clean-rules)
+      (when (stringp name) (setf (d:mandate-name mdef) name))
+      (when (numberp trib)
+        (let* ((raw (float trib 1f0))
+               (clamped (clampf raw 0.05f0 0.50f0)))
+          (when (> (abs (- raw clamped)) 0.001f0)
+            (record-doctrine-warning
+             (format nil "Mandate ~a: tribute ~,2f clamped to ~,2f [0.05..0.50]." id raw clamped)))
+          (setf (d:mandate-tribute mdef) clamped)))
+      (setf (d:mandate-sexpr mdef)
+            (with-output-to-string (s)
+              (let ((*print-case* :downcase) (*print-pretty* t))
+                (format s ";; CUSTOM HOT-RELOADED DOCTRINE~%~s" form))))
+      (push (format nil "Loaded custom mandate ~a (~d rules)." id (length clean-rules)) *last-reload-log*)
+      t)))
 
 (defun apply-defformation (form)
   (let* ((id (to-keyword (second form)))
          (clauses (cddr form))
          (fdef (and id (find id d:*formations* :key #'d:formation-id))))
     (unless fdef
-      (incf *last-reload-errors*)
-      (push (format nil "Skipped unknown formation id: ~s" id) *last-reload-log*)
+      (record-doctrine-error (format nil "Skipped unknown formation id: ~s" id))
       (return-from apply-defformation nil))
     (snapshot-stock-formation fdef)
     (let* ((name (second (assoc :name clauses :key #'to-keyword)))
            (ctr  (to-keyword (second (assoc :counters clauses :key #'to-keyword))))
-           (atk  (clampf (or (second (assoc :atk clauses :key #'to-keyword)) (d:formation-atk fdef)) 0.75f0 1.35f0))
-           (def  (clampf (or (second (assoc :def clauses :key #'to-keyword)) (d:formation-def-mult fdef)) 0.75f0 1.35f0))
-           (flk  (clampf (or (second (assoc :flank clauses :key #'to-keyword)) (d:formation-flank fdef)) 0.75f0 1.35f0))
-           (brg  (clampf (or (second (assoc :bridge clauses :key #'to-keyword)) (d:formation-bridge fdef)) 0.75f0 1.35f0))
+           (raw-atk (or (second (assoc :atk clauses :key #'to-keyword)) (d:formation-atk fdef)))
+           (raw-def (or (second (assoc :def clauses :key #'to-keyword)) (d:formation-def-mult fdef)))
+           (raw-flk (or (second (assoc :flank clauses :key #'to-keyword)) (d:formation-flank fdef)))
+           (raw-brg (or (second (assoc :bridge clauses :key #'to-keyword)) (d:formation-bridge fdef)))
+           (atk  (clampf raw-atk 0.75f0 1.35f0))
+           (def  (clampf raw-def 0.75f0 1.35f0))
+           (flk  (clampf raw-flk 0.75f0 1.35f0))
+           (brg  (clampf raw-brg 0.75f0 1.35f0))
            ;; Enforce fair balanced stat envelope (sum <= 4.55) so custom formations stay tactical!
            (tot  (+ atk def flk brg))
            (scale (if (> tot 4.55f0) (/ 4.55f0 tot) 1.0f0)))
+      (when (or (> (abs (- (float raw-atk 1f0) atk)) 0.001f0)
+                (> (abs (- (float raw-def 1f0) def)) 0.001f0)
+                (> (abs (- (float raw-flk 1f0) flk)) 0.001f0)
+                (> (abs (- (float raw-brg 1f0) brg)) 0.001f0))
+        (record-doctrine-warning
+         (format nil "Formation ~a: stat clamped to [0.75..1.35] balance envelope." id)))
+      (when (< scale 0.999f0)
+        (record-doctrine-warning
+         (format nil "Formation ~a: stat sum ~,2f > 4.55 — auto-scaled to budget." id tot)))
       (setf (d:formation-atk fdef)      (* atk scale)
             (d:formation-def-mult fdef) (* def scale)
             (d:formation-flank fdef)    (* flk scale)
             (d:formation-bridge fdef)   (* brg scale))
       (when (stringp name) (setf (d:formation-name fdef) name))
-      (when (and ctr (find ctr d:*formations* :key #'d:formation-id))
-        (setf (d:formation-counters fdef) ctr))
+      (when ctr
+        (if (find ctr d:*formations* :key #'d:formation-id)
+            (setf (d:formation-counters fdef) ctr)
+            (record-doctrine-warning
+             (format nil "Formation ~a: unknown counter target ~s kept stock." id ctr))))
       (setf (d:formation-sexpr fdef)
             (format nil ";; CUSTOM HOT-RELOADED DOCTRINE (Budget-Clamped)~%(defformation ~a~%  (:name ~s)~%  (:counters ~s)~%  (:modifiers (:atk ~,2f :def ~,2f :flank ~,2f :bridge ~,2f)))"
                     (string-downcase (symbol-name id)) (d:formation-name fdef) (d:formation-counters fdef)
@@ -253,7 +322,8 @@ Inside DEFREIGN Inspect (X):
         (*package* (find-package :defreign.doctrines))
         (count 0))
     (setf *last-reload-log* nil
-          *last-reload-errors* 0)
+          *last-reload-errors* 0
+          *last-reload-warnings* nil)
     (handler-case
         (with-input-from-string (in text)
           (loop for form = (read in nil :eof)
@@ -263,24 +333,25 @@ Inside DEFREIGN Inspect (X):
                 (case head
                   (:defmandate   (when (apply-defmandate form) (incf count)))
                   (:defformation (when (apply-defformation form) (incf count)))
-                  (t (incf *last-reload-errors*)
-                     (push (format nil "Ignored unsupported form: ~s" head) *last-reload-log*)))))))
+                  (t (record-doctrine-error (format nil "Ignored unsupported form: ~s" head))))))))
       (error (e)
-        (incf *last-reload-errors*)
-        (push (format nil "Parse error (kept safe defaults): ~a" e) *last-reload-log*)))
-    (setf *last-reload-log* (nreverse *last-reload-log*))
+        (record-doctrine-error (format nil "Parse error (kept safe defaults): ~a" e))))
+    (setf *last-reload-log* (nreverse *last-reload-log*)
+          *last-reload-warnings* (nreverse *last-reload-warnings*))
     count))
 
 (defun reload-custom-doctrines (&optional (dir (doctrines-dir)))
   "Load all .lisp doctrine files from DIR safely."
-  (let ((total 0) (errs 0) (logs nil))
+  (let ((total 0) (errs 0) (logs nil) (warns nil))
     (when (probe-file dir)
       (dolist (p (sort (copy-list (directory (merge-pathnames "*.lisp" dir))) #'string< :key #'namestring))
         (incf total (load-doctrines-from-string (uiop:read-file-string p)))
         (incf errs *last-reload-errors*)
-        (setf logs (append logs *last-reload-log*))))
+        (setf logs (append logs *last-reload-log*)
+              warns (append warns *last-reload-warnings*))))
     (setf *last-reload-log* logs
-          *last-reload-errors* errs)
+          *last-reload-errors* errs
+          *last-reload-warnings* warns)
     total))
 
 (defun find-custom-mandate-rules (mandate-id)
