@@ -6,7 +6,7 @@
 (require :asdf)
 
 (defvar *root* (directory-namestring (truename *load-truename*)))
-(defvar *files* '("src/data" "src/world" "src/battle" "src/sim"
+(defvar *files* '("src/data" "src/doctrines" "src/world" "src/battle" "src/sim"
                   "src/raster" "src/scene" "src/harness" "src/gpu"
                   "client/pad" "client/window"))
 
@@ -111,7 +111,7 @@
         (funcall (find-symbol "UNREGISTER-SESSION-POLLER" "GENERIX.SESSION") :defreign)
         (funcall (find-symbol "UNREGISTER-SESSION-HIGH-RATE-HOOK" "GENERIX.SESSION") :defreign)
         (dolist (name '("DEFREIGN.GENERIX" "DEFREIGN.PAD" "DEFREIGN.GPU" "DEFREIGN.HARNESS" "DEFREIGN.SCENE" "DEFREIGN.RASTER"
-                        "DEFREIGN.SIM" "DEFREIGN.BATTLE" "DEFREIGN.WORLD" "DEFREIGN.DATA"))
+                        "DEFREIGN.SIM" "DEFREIGN.BATTLE" "DEFREIGN.WORLD" "DEFREIGN.DOCTRINES" "DEFREIGN.DATA"))
           (let ((package (find-package name)))
             (when package
               (dolist (table '("*COMMANDS*" "*APPLICATIONS*"))

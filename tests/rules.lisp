@@ -174,6 +174,21 @@
          (and (>= (length (s:camp-chronicle camp)) 2)
               (some (lambda (e) (eq (third e) :city)) (s:camp-chronicle camp))))
   (check "Era Map Replay records yearly continent snapshots"
-         (>= (length (s:camp-snapshots camp)) 2)))
+         (>= (length (s:camp-snapshots camp)) 2))
+
+  ;; 15. M7 Rich Multi-Page Inspect (X) & Safe Sandboxed Live-Editable Lisp Doctrines
+  (let* ((cap (first (s:house-cities camp (s:house-id ph))))
+         (pages (s:inspect-pages-for-hex camp (s:city-q cap) (s:city-r cap))))
+    (check "Inspect (X) exposes multi-page live S-expressions (Mandate, City, Culture, Omen, Hex)"
+           (>= (length pages) 4)))
+  (let ((n (defreign.doctrines:load-doctrines-from-string
+             "(defmandate :fortify (:name \"Custom Test Bastion\") (:rules ((grain-below 200 :terraced-farm) (default :watchtower))))
+              (defformation :crane-wing (:atk 1.35) (:def 1.35) (:flank 1.35) (:bridge 1.35))")))
+    (check "Safe doctrine loader parses valid defmandate & defformation forms" (= n 2))
+    (let ((cw (d:find-formation :crane-wing)))
+      (check "Formation doctrine budget clamp prevents overpowered cheat stats (sum <= 4.56)"
+             (<= (+ (d:formation-atk cw) (d:formation-def-mult cw) (d:formation-flank cw) (d:formation-bridge cw)) 4.56f0)))
+    (check "Sandboxed doctrine reader rejects #. read-time eval safely without crashing"
+           (= (defreign.doctrines:load-doctrines-from-string "#.(error \"boom\")") 0))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
