@@ -81,78 +81,90 @@ void main() {
   float alpha = v_col.a;
 
   if (tid == 0) {
-    // Mineral earth / grass with subtle dark sumi hex rim accent
+    // Mineral earth / grass with painterly sumi-ink hex contour & subtle zenith sunlit lift
     float n = hash21(floor(puv * 0.25));
     float grain = hash21(floor(puv * 0.5)) * 0.08;
-    float edge = (length((v_uv.xy - 32.0) / 30.0) > 0.90) ? 0.84 : 1.0;
-    tex = (0.88 + n * 0.16 + grain) * edge;
+    float rdist = length((v_uv.xy - 32.0) / 30.0);
+    float edge = (rdist > 0.91) ? 0.78 : ((rdist > 0.85) ? 0.92 : 1.0);
+    float lift = 1.04 - 0.08 * clamp(rdist, 0.0, 1.0);
+    tex = (0.87 + n * 0.16 + grain) * edge * lift;
   } else if (tid == 1) {
-    // Terraced golden wheat / rice rows
-    float stripe = (mod(puv.y, 8.0) < 4.0) ? 1.12 : 0.84;
+    // Terraced golden wheat / rice rows with sunlit paddy water glints
+    float stripe = (mod(puv.y, 8.0) < 4.0) ? 1.14 : 0.82;
     float grain = hash21(floor(puv * 0.5)) * 0.10;
-    tex = stripe + grain - 0.05;
+    float canal = (mod(puv.y, 16.0) < 1.0) ? 1.18 : 1.0;
+    tex = (stripe + grain - 0.05) * canal;
   } else if (tid == 2) {
     // Coursed ashlar stone masonry
     float row = floor(puv.y / 8.0);
     bool sy = mod(puv.y, 8.0) < 1.0;
     bool sx = mod(puv.x + mod(row, 2.0) * 8.0, 16.0) < 1.0;
     float n = hash21(vec2(floor((puv.x + mod(row, 2.0) * 8.0) / 16.0), row));
-    tex = (sy || sx) ? 0.62 : (0.90 + n * 0.16);
+    tex = (sy || sx) ? 0.60 : (0.90 + n * 0.17);
   } else if (tid == 3) {
-    // Animated celadon river water ripples
-    float w = sin(puv.x * 0.30 + u_time * 2.2) * 0.08 + cos(puv.y * 0.22 - u_time * 1.5) * 0.06;
-    float glint = (mod(puv.x + puv.y * 2.0 + floor(u_time * 4.0), 16.0) < 1.0) ? 0.14 : 0.0;
-    tex = 0.96 + w + glint;
+    // Animated celadon river & sea water with coastal shoreline foam & warm sunlit sparkles
+    float w1 = sin(puv.x * 0.30 + u_time * 2.4) * 0.08;
+    float w2 = cos(puv.y * 0.24 - u_time * 1.7 + puv.x * 0.10) * 0.06;
+    float rdist = length((v_uv.xy - 32.0) / 30.0);
+    float foam = (rdist > 0.84 && sin(puv.x * 0.5 + puv.y * 0.4 + u_time * 2.0) > -0.15) ? 0.24 : 0.0;
+    float glint = (mod(puv.x + puv.y * 2.0 + floor(u_time * 4.5), 16.0) < 1.0) ? 0.18 : 0.0;
+    tex = 0.94 + w1 + w2 + foam + glint;
   } else if (tid == 4) {
     // Crystalline frozen winter river ice
     bool crack = (mod(puv.x + puv.y, 19.0) < 1.0) || (mod(puv.x - puv.y * 2.0 + 64.0, 23.0) < 1.0);
-    tex = crack ? 1.24 : (0.96 + hash21(floor(puv * 0.25)) * 0.08);
+    tex = crack ? 1.26 : (0.96 + hash21(floor(puv * 0.25)) * 0.09);
   } else if (tid == 5) {
     // Cedar timber planks
     bool seam = mod(puv.y, 6.0) < 1.0;
-    tex = seam ? 0.72 : (0.94 + hash21(vec2(floor(puv.x * 0.2), floor(puv.y / 6.0))) * 0.12);
+    tex = seam ? 0.70 : (0.94 + hash21(vec2(floor(puv.x * 0.2), floor(puv.y / 6.0))) * 0.13);
   } else if (tid == 6) {
     // Woven lacquer cloth + gold trim edge
     bool border = (puv.x < 4.0 || puv.x > 59.0 || puv.y < 4.0 || puv.y > 59.0);
-    tex = border ? 1.18 : (0.96 + ((mod(puv.x + puv.y, 4.0) < 2.0) ? 0.04 : -0.04));
+    tex = border ? 1.20 : (0.96 + ((mod(puv.x + puv.y, 4.0) < 2.0) ? 0.04 : -0.04));
   } else if (tid == 7) {
-    // Soft low-poly ink-celadon mist sprite
+    // Soft low-poly ink-celadon mist & warm additive lantern/torch halo
     float dist = length(v_uv.xy - vec2(32.0)) / 30.0;
     if (dist > 1.0) discard;
     float fall = (1.0 - dist);
-    tex = 1.05;
+    tex = (mode == 2) ? (1.15 + 0.35 * fall * fall) : 1.05;
     alpha = clamp(v_col.a * fall * fall, 0.0, 1.0);
   } else if (tid == 8) {
     // Sculpted skin / lamellar bust shading
     float n = hash21(floor(puv * 0.5)) * 0.06;
     tex = 0.96 + n;
   } else if (tid == 9) {
-    // Craggy ink-wash mountain slate rock with diagonal strata & snow-mist ridges
+    // Craggy ink-wash mountain slate rock with diagonal sumi strata & frost-lit upper ridges
     float diag = floor((puv.x * 0.65 + puv.y * 0.35) / 5.0);
-    float strata = hash21(vec2(diag, floor(puv.y / 10.0)));
-    float ridge = (puv.y < 14.0) ? 1.18 : 1.0;
-    float crack = (mod(puv.x * 0.7 + puv.y, 13.0) < 1.0) ? 0.76 : 1.0;
-    tex = (0.80 + strata * 0.28) * ridge * crack;
+    float strata = hash21(vec2(diag, floor(puv.y / 9.0)));
+    float ridge = (puv.y < 14.0) ? 1.24 : ((puv.y < 24.0) ? 1.08 : 1.0);
+    float crack = (mod(puv.x * 0.7 + puv.y, 12.0) < 1.0) ? 0.70 : 1.0;
+    tex = (0.78 + strata * 0.30) * ridge * crack;
   } else if (tid == 10) {
-    // Scalloped dark ceramic curved roof tiles
+    // Scalloped dark glazed ceramic curved roof tiles with sunlit ridge glints
     bool rib = mod(puv.x, 6.0) < 1.5;
     bool tier = mod(puv.y, 8.0) < 1.5;
-    tex = tier ? 0.72 : (rib ? 1.14 : 0.90);
+    float eave = (puv.y > 54.0 || puv.y < 6.0) ? 1.18 : 1.0;
+    tex = (tier ? 0.70 : (rib ? 1.16 : 0.88)) * eave;
   } else if (tid == 11) {
-    // Ink-brush pine & autumn foliage clusters
+    // Ink-brush pine & autumn foliage clusters with sunlit top crown
     float c1 = hash21(floor(puv * 0.35));
     float c2 = hash21(floor((puv + 3.0) * 0.5));
-    tex = 0.80 + c1 * 0.24 + c2 * 0.10;
+    float crown = (puv.y < 20.0) ? 1.12 : 0.96;
+    tex = (0.80 + c1 * 0.24 + c2 * 0.10) * crown;
   } else if (tid == 12) {
     // Seamless meadow grass & packed earth (for subdivided 3D battle arenas)
     float n = hash21(floor(puv * 0.25));
     float tuft = hash21(floor(puv * 0.5)) * 0.10;
-    float blade = (mod(puv.x + floor(n * 7.0), 7.0) < 1.0 && mod(puv.y, 5.0) < 2.0) ? 0.90 : 1.0;
+    float blade = (mod(puv.x + floor(n * 7.0), 7.0) < 1.0 && mod(puv.y, 5.0) < 2.0) ? 0.88 : 1.0;
     tex = (0.88 + n * 0.14 + tuft) * blade;
   }
 
   vec3 lit = clamp(v_col.rgb * tex, 0.0, 1.0);
-  vec3 fogCol = vec3(u_fog_r, u_fog_g, u_fog_b);
+  // Subtle warm golden-parchment horizon glow in distant valley fog
+  float skyH = clamp(gl_FragCoord.y / 450.0, 0.0, 1.0);
+  vec3 fogCol = mix(vec3(u_fog_r, u_fog_g, u_fog_b),
+                    vec3(min(1.0, u_fog_r + 0.07), min(1.0, u_fog_g + 0.05), u_fog_b * 0.94),
+                    skyH * 0.55);
   vec3 col = (mode == 2) ? (lit * (1.0 - v_fog)) : mix(lit, fogCol, v_fog);
 
   // Subtle early-PS2 4x4 Bayer ordered dithering (6-bit/18-bit crispness!)
