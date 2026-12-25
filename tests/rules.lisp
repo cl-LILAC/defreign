@@ -3108,4 +3108,48 @@
                         (= (s:camp-canal-turns reloaded) 4)
                         (= (s:camp-canal-cd reloaded) 12)))))))))
 
+;; 180. P313 RotK X Imperial Censorate Counter-Intelligence Sweep (-50/-70C -> +25% Spy Shield cap 75%, Rival Fog Reveal, +15L, +1 GUI/+6 Loy, 10T CD & v2 Save)
+(let* ((camp (s:make-campaign* :seed 31301 :player-culture :marsh-starseers))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (wm (s:camp-map camp))
+       (set (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+       (cap (s:found-city camp (s:army-id set)))
+       (top-g (car (sort (copy-list (s:house-officers camp pid)) #'> :key #'s:officer-gui)))
+       (gui0 (s:officer-gui top-g))
+       (loy0 (s:officer-loyalty top-g)))
+  ;; Boost cap counter-spy baseline (Academy + Signal Watchtowers) so we verify the 50 -> 75 cap lift too!
+  (setf (s:city-academy-p cap) t
+        (s:house-coin ph) 180
+        (s:house-lore ph) 10)
+  (pushnew :signal-watchtowers (s:house-techs ph))
+  ;; Clear fog on all rival cities so we can verify Fog piercing!
+  (dolist (rc (s:camp-cities camp))
+    (when (/= (s:city-house-id rc) pid)
+      (setf (w:hex-explored (w:hex-at wm (s:city-q rc) (s:city-r rc))) 0)))
+  (let ((spy0 (s:city-counter-spy-strength camp cap)))
+    (multiple-value-bind (sc disc-p) (s:imperial-sweep-cost camp pid)
+      (multiple-value-bind (target-name msg) (s:launch-counter-spy-sweep camp pid)
+        (let* ((spy1 (s:city-counter-spy-strength camp cap))
+               (tc (find target-name (s:camp-cities camp) :key #'s:city-name :test #'string=))
+               (revealed-p (and tc (= 2 (w:hex-explored (w:hex-at wm (s:city-q tc) (s:city-r tc))))))
+               (cd-ref (s:launch-counter-spy-sweep camp pid))
+               (sv-path "/tmp/defreign-test-p313-sweep.sexp"))
+          (s:save-campaign camp sv-path)
+          (let ((reloaded (s:load-campaign sv-path)))
+            (check "Imperial Censorate Counter-Intelligence Sweep (-50C Marsh -> +25% Shield, Fog Reveal, +15L, +1 GUI/+6 Loy, 10T CD & v2 Save) works cleanly"
+                   (and disc-p (= sc 50)
+                        (stringp target-name) (search "CENSORATE SWEEP" msg)
+                        (= spy1 (min 75 (+ spy0 25)))
+                        revealed-p
+                        (= (s:house-coin ph) 130)
+                        (= (s:house-lore ph) 25)
+                        (= (s:officer-gui top-g) (min 99 (1+ gui0)))
+                        (= (s:officer-loyalty top-g) (min 100 (+ loy0 6)))
+                        (= (s:camp-sweep-turns camp) 4)
+                        (= (s:camp-sweep-cd camp) 10)
+                        (null cd-ref)
+                        (= (s:camp-sweep-turns reloaded) 4)
+                        (= (s:camp-sweep-cd reloaded) 10)))))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

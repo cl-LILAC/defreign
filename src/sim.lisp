@@ -25,7 +25,7 @@
    :player-can-forecast-omen-p :rivers-frozen-p
    :camp-map :camp-houses :camp-cities :camp-armies :camp-officers
    :camp-pending-clashes :camp-dispatch :camp-victory :camp-victory-reason :camp-history
-   :camp-chronicle :camp-snapshots :camp-dilemma :camp-census-cd :camp-banquet-cd :camp-jubilee-cd :camp-exam-cd :camp-foundry-cd :camp-remount-cd :camp-conclave-cd :camp-canal-cd :camp-canal-turns :record-chronicle :record-map-snapshot
+   :camp-chronicle :camp-snapshots :camp-dilemma :camp-census-cd :camp-banquet-cd :camp-jubilee-cd :camp-exam-cd :camp-foundry-cd :camp-remount-cd :camp-conclave-cd :camp-canal-cd :camp-canal-turns :camp-sweep-cd :camp-sweep-turns :record-chronicle :record-map-snapshot
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
@@ -35,7 +35,7 @@
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :rival-mandate-threat :choose-tactical-formation
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
-   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :launch-fire-ships :imperial-census-edict :host-imperial-banquet :declare-tax-holiday :hold-imperial-exam :mobilize-imperial-foundry :remount-muster-cost :muster-imperial-remounts :imperial-conclave-cost :convene-imperial-conclave :grand-canal-cost :proclaim-grand-canal-corvee :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
+   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :launch-fire-ships :imperial-census-edict :host-imperial-banquet :declare-tax-holiday :hold-imperial-exam :mobilize-imperial-foundry :remount-muster-cost :muster-imperial-remounts :imperial-conclave-cost :convene-imperial-conclave :grand-canal-cost :proclaim-grand-canal-corvee :imperial-sweep-cost :launch-counter-spy-sweep :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
    :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :toggle-army-forced-march :requisition-field-rations :banner-refit-count :refit-banner-arms :banner-pave-hex :adjacent-hostile-walled-city :dig-siege-sap :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :royal-marriage-pact :call-ally-to-war :integrate-vassal :demand-tribute :negotiate-reparations-peace :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
@@ -177,6 +177,8 @@
   (conclave-cd 0 :type fixnum)      ; Imperial Library Scholar Conclave cooldown (8 seasons)
   (canal-cd 0 :type fixnum)         ; Imperial Grand Canal & River Dike Corvee cooldown (12 seasons)
   (canal-turns 0 :type fixnum)      ; Active Grand Canal Grain Bounty & +1 Supply Tether duration (4 seasons)
+  (sweep-cd 0 :type fixnum)         ; Imperial Censorate Counter-Intelligence Sweep cooldown (10 seasons)
+  (sweep-turns 0 :type fixnum)      ; Active Censorate Counter-Spy Shield (+25%, cap 75%) duration (4 seasons)
   (next-id 1 :type fixnum))
 
 (defun record-chronicle (camp kind text)
@@ -614,7 +616,9 @@ Signal/Mirror Optics tech (+10), and Court Academy censors (+8)."
                 (when (and ho (= (the fixnum ho) hid))
                   (incf score 10)
                   (return-from find-wt nil))))))
-        (min 50 score))))
+        (let ((sweep-p (and h (house-player-p h) (plusp (camp-sweep-turns camp)))))
+          (when sweep-p (incf score 25))
+          (min (if sweep-p 75 50) score)))))
 
 (defun city-counter-spy-p (camp c)
   "T when city C maintains an active Imperial Counter-Espionage Shield (strength >= 20)."
@@ -3269,6 +3273,67 @@ with :siege-breaker or Counterweight Siege, +6 Morale, and logs SIEGE SAP! Retur
              (record-chronicle camp :decree msg)
              (values (max 1 bridged) msg bridged))))))))
 
+(defun imperial-sweep-cost (camp &optional house-id)
+  "Return (values coin-cost disc-p) for the RotK X Imperial Censorate Counter-Intelligence Sweep Decree.
+Marsh Starseers, Court Academy holders, or Signal Watchtowers / Mirror Optics pay 50 Coin (else 70 Coin)."
+  (let* ((h (if house-id (find-house camp house-id) (player-house camp)))
+         (hid (and h (house-id h)))
+         (disc-p (and h (or (eq (house-culture-id h) :marsh-starseers)
+                            (house-has-tech-p h :signal-watchtowers)
+                            (house-has-tech-p h :mirror-optics)
+                            (some #'city-academy-p (house-cities camp hid))))))
+    (values (if disc-p 50 70) (not (null disc-p)))))
+
+(defun launch-counter-spy-sweep (camp &optional house-id)
+  "RotK X Imperial Censorate Counter-Intelligence Sweep (-50/-70 Coin, 10T CD):
+Activates 4 seasons of +25% Imperial Counter-Spy Shield (cap 75%) across all player cities,
+pierces radius-5 Fog of War around the nearest rival Commandery, grants +15 Lore, and trains
+the highest-GUI Minister (+1 GUI, +6 Loyalty). Returns (values target-name-or-t msg)."
+  (let* ((h (if house-id (find-house camp house-id) (player-house camp)))
+         (hid (and h (house-id h)))
+         (my-cities (and hid (house-cities camp hid))))
+    (multiple-value-bind (ccost disc-p) (imperial-sweep-cost camp hid)
+      (declare (ignore disc-p))
+      (cond
+        ((or (null h) (null my-cities))
+         (values nil "Imperial Censorate Sweep requires at least one founded Commandery."))
+        ((and (house-player-p h) (plusp (camp-sweep-cd camp)))
+         (values nil (format nil "Imperial Censorate Sweep recovers in ~d season~:p." (camp-sweep-cd camp))))
+        ((< (house-coin h) ccost)
+         (values nil (format nil "Need ~d Coin to mobilize the Imperial Censorate Sweep." ccost)))
+        (t
+         (decf (house-coin h) ccost)
+         (incf (house-lore h) 15)
+         (when (house-player-p h)
+           (setf (camp-sweep-cd camp) 10
+                 (camp-sweep-turns camp) 4))
+         (let* ((cap (first my-cities))
+                (cq (city-q cap)) (cr (city-r cap))
+                (target nil)
+                (best-score 999999))
+           (dolist (rc (camp-cities camp))
+             (when (/= (city-house-id rc) hid)
+               (let* ((d (w:hex-distance cq cr (city-q rc) (city-r rc)))
+                      (war-p (eq (house-treaty-with camp hid (city-house-id rc)) :war))
+                      (sc (- d (if war-p 12 0))))
+                 (when (< sc best-score)
+                   (setf best-score sc target rc)))))
+           (when target
+             (reveal-around camp hid (city-q target) (city-r target) 5))
+           (let* ((cands (remove-if #'officer-captive-by (house-officers camp hid)))
+                  (top-g (car (sort (copy-list cands) #'> :key #'officer-gui))))
+             (when top-g
+               (setf (officer-gui top-g) (min 99 (1+ (officer-gui top-g)))
+                     (officer-loyalty top-g) (min 100 (+ (officer-loyalty top-g) 6))))
+             (let ((msg (format nil "CENSORATE SWEEP! 4T +25% Spy Shield~a, +15L~a (-~dC)!"
+                                (if target (format nil " · ~a scouted" (city-name target)) "")
+                                (if top-g (format nil " · ~a +1 GUI" (officer-name top-g)) "")
+                                ccost)))
+               (when (house-player-p h)
+                 (push msg (camp-dispatch camp)))
+               (record-chronicle camp :decree msg)
+               (values (if target (city-name target) t) msg)))))))))
+
 (defun imperial-market-rates (camp &optional house-id)
   "Return (values buy-coin-cost buy-grain-gain sell-grain-cost sell-coin-gain) for the RotK X seasonal Rice Exchange:
    Autumn harvest yields cheap Grain (+105G/-60C); Winter frost yields premium Coin (+80C/-90G)."
@@ -5173,6 +5238,10 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
     (decf (camp-canal-cd camp)))
   (when (plusp (camp-canal-turns camp))
     (decf (camp-canal-turns camp)))
+  (when (plusp (camp-sweep-cd camp))
+    (decf (camp-sweep-cd camp)))
+  (when (plusp (camp-sweep-turns camp))
+    (decf (camp-sweep-turns camp)))
   (dolist (c (camp-cities camp))
     (when (plusp (city-fire-ship-cd c))
       (decf (city-fire-ship-cd c))))
@@ -5808,6 +5877,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                  :conclave-cd (camp-conclave-cd camp)
                  :canal-cd (camp-canal-cd camp)
                  :canal-turns (camp-canal-turns camp)
+                 :sweep-cd (camp-sweep-cd camp)
+                 :sweep-turns (camp-sweep-turns camp)
                  :victory (camp-victory camp) :victory-reason (camp-victory-reason camp)
                  :hex-deltas hex-deltas
                  :houses (mapcar (lambda (h)
@@ -5895,6 +5966,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                  :conclave-cd (or (getf pl :conclave-cd) 0)
                  :canal-cd (or (getf pl :canal-cd) 0)
                  :canal-turns (or (getf pl :canal-turns) 0)
+                 :sweep-cd (or (getf pl :sweep-cd) 0)
+                 :sweep-turns (or (getf pl :sweep-turns) 0)
                  :victory (getf pl :victory) :victory-reason (getf pl :victory-reason)
                  :houses (mapcar (lambda (h)
                                    (make-house :id (getf h :id) :name (getf h :name) :culture-id (getf h :culture)

@@ -892,6 +892,12 @@
          (let ((sw (hanko-seal c (+ x 18) (+ row 1) (format nil "CANAL ~dT" (s:camp-canal-turns camp)) #x1e5c52ff +jade+)))
            (put c (+ x 24 sw) (+ row 3) +jade+ "+15% Grain Harvest · +1 Supply Range"))
          (incf row 26))
+       (when (and (eql (s:city-house-id ct) (s:house-id (s:player-house camp)))
+                  (plusp (s:camp-sweep-turns camp)))
+         (canvas-fill-rect c (+ x 14) row (- w 28) 22 #x191b32ff)
+         (let ((sw (hanko-seal c (+ x 18) (+ row 1) (format nil "SWEEP ~dT" (s:camp-sweep-turns camp)) #x3a326eff +gold+)))
+           (put c (+ x 24 sw) (+ row 3) +jade+ "+25% Censorate Spy Shield (Cap 75%)"))
+         (incf row 26))
        (when (and off (s:officer-relic off) (s:house-has-tech-p (s:player-house camp) :relic-sanctuaries))
          (put c (+ x 14) row +gold+ "Sanctuary Aura: +5G +5C +4L +1Loy")
          (incf row 20))
@@ -2043,7 +2049,7 @@
                  for rarmies = (length (s:house-armies camp (s:house-id rh)))
                  for rpwr = (s:house-military-power camp (s:house-id rh))
                  for rw-city = (find-if #'s:city-wonder-p (s:house-cities camp (s:house-id rh)))
-                 while (< (+ ry 50) (+ by bh -24)) do
+                 while (< (+ ry 50) (+ by bh -114)) do
              (multiple-value-bind (pkw ptitle ptag psumm) (s:house-warlord-personality camp rh)
                (declare (ignore ptitle psumm))
                (let* ((rx0 (+ bx 14))
@@ -2098,6 +2104,37 @@
                       (ecase tr (:war +bad+) (:alliance +ok+) (:trade +gold+) (:vassal +jade+) (:peace +muted+))
                       ty-str)))
              (incf ry 56)))
+         ;; Bottom-left RotK X Imperial Censorate Counter-Intelligence Sweep Ribbon!
+         (multiple-value-bind (sw-c sw-disc) (s:imperial-sweep-cost camp pid)
+           (declare (ignore sw-disc))
+           (let* ((mx (+ bx 16)) (my (+ by bh -110))
+                  (mw (- bw 374)) (mh 62)
+                  (sw-cd (s:camp-sweep-cd camp))
+                  (sw-t  (s:camp-sweep-turns camp))
+                  (has-c (not (null (s:house-cities camp pid))))
+                  (sw-ok (and has-c (zerop sw-cd) (>= (s:house-coin ph) sw-c)))
+                  (s-note (cond ((plusp sw-t) (format nil "SWEEP ACTIVE (~dT: +25% Spy Shield · Cap 75%)" sw-t))
+                                ((plusp sw-cd) (format nil "Censorate Sweep recovers in ~d season~:p" sw-cd))
+                                (t "4T +25% Counter-Spy Shield · Pierces Rival Fog +15L"))))
+             (lacquer-box c mx my mw mh #x121522ff)
+             (put-serif c (+ mx 12) (+ my 6) +gold+ "IMPERIAL CENSORATE COUNTER-INTELLIGENCE" :style :seal)
+             (put c (+ mx 320) (+ my 6) (if (plusp sw-t) +gold+ +jade+)
+                  (let ((maxc (max 16 (floor (- mw 332) (max 7 (measure-text "M" :font :mono))))))
+                    (if (> (length s-note) maxc) (subseq s-note 0 maxc) s-note)))
+             (let ((bx0 (+ mx 12)) (by0 (+ my 28)) (bw0 (- mw 24)))
+               (canvas-fill-rect c bx0 by0 bw0 26 (if sw-ok #x232046ee #x15181eee))
+               (canvas-fill-rect c bx0 by0 bw0 1 (if sw-ok +gold+ +bronze-lo+))
+               (canvas-fill-rect c bx0 (+ by0 25) bw0 1 +bronze-lo+)
+               (canvas-fill-rect c bx0 by0 1 26 (if sw-ok +bronze-hi+ +bronze-lo+))
+               (canvas-fill-rect c (+ bx0 bw0 -1) by0 1 26 +bronze-lo+)
+               (put c (+ bx0 10) (+ by0 5) (if sw-ok +gold+ (if (plusp sw-t) +jade+ +muted+))
+                    (cond ((plusp sw-t)
+                           (format nil "[Z] CENSORATE SWEEP ACTIVE (~dT LEFT · CD ~dT)" sw-t sw-cd))
+                          ((plusp sw-cd)
+                           (format nil "[Z] Censorate Sweep Ready in ~d Season~:p (-~dC)" sw-cd sw-c))
+                          (t
+                           (format nil "[Z] Launch Censorate Sweep (-~dC) · 4T +25% Shield · Scout Rival · +15L" sw-c))))
+               (push (list bx0 by0 (+ bx0 bw0) (+ by0 26) :zoom-in) rrects))))
          ;; Live 3D Sculpted Rival Warlord Bust & Cultural Dossier Card!
          (let ((sel-h (and (plusp cnt) (nth sel items))))
            (when sel-h
@@ -4867,7 +4904,7 @@
                         (build-idx v) 0
                         (view-mode v) :city-build
                         (status-line v) (format nil "Opened City Build Queue for ~a." (s:city-name cur))))))))
-           (:zoom-in ;; [Z] Imperial Scholar Conclave (Tabs 0/1), Keju Palace Exam (Tab 2) OR Foundry Mobilization (Tab 4)!
+           (:zoom-in ;; [Z] Imperial Scholar Conclave (Tabs 0/1), Keju Exam (Tab 2), Censorate Sweep (Tab 3) OR Foundry (Tab 4)!
             (cond
               ((or (= tab 0) (= tab 1))
                (multiple-value-bind (ok msg) (s:convene-imperial-conclave camp pid)
@@ -4877,6 +4914,11 @@
                (multiple-value-bind (laur msg) (s:hold-imperial-exam camp pid)
                  (au:play-sfx (if laur :exam :click))
                  (when laur (setf (bust-for v) nil))
+                 (setf (status-line v) msg)))
+              ((= tab 3)
+               (multiple-value-bind (ok msg) (s:launch-counter-spy-sweep camp pid)
+                 (au:play-sfx (if ok :spy :click))
+                 (when ok (setf (dirty-3d v) t))
                  (setf (status-line v) msg)))
               ((= tab 4)
                (multiple-value-bind (ok msg) (s:mobilize-imperial-foundry camp pid)
