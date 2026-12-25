@@ -1876,31 +1876,75 @@
                                (cond (reforged-p #x172b24ee) (has-rel #x2c2214ee) (t #x181e1dee))
                                (cond (reforged-p +ok+) (has-rel +gold+) (t +muted+))
                                :refit-arms)))))))))
-        (3 ;; DIPLOMACY (CIV II TREATIES + LIVE 3D RIVAL WARLORD BUST DOSSIER!)
+        (3 ;; DIPLOMACY (CIV II TREATIES + ROTK X CARVED WARLORD PLAQUES & 3D BUST DOSSIER!)
          (put c (+ bx 18) ry +jade+ "Rival Houses · [A] Cycle · [G] Gift -80C · [C] Ally · [P] Marriage/Reparations · [T] Spy · [L] Vassal")
-         (incf ry 30)
-         (loop for rh in items for i from 0
-               for is-sel = (= i sel)
-               for tr = (s:house-treaty-with camp pid (s:house-id rh))
-               for kin-p = (not (null (member (s:house-id rh) (s:house-kinship-ids ph))))
-               for cdef = (d:find-culture (s:house-culture-id rh))
-               for rcities = (length (s:house-cities camp (s:house-id rh)))
-               for rarmies = (length (s:house-armies camp (s:house-id rh)))
-               for rw-city = (find-if #'s:city-wonder-p (s:house-cities camp (s:house-id rh)))
-               for ptag = (nth-value 2 (s:house-warlord-personality camp rh))
-               while (< ry (+ by bh -40)) do
-           (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 4) (- bw 370) 28 #x243430ff))
-           (push (list (+ bx 14) (- ry 4) (+ bx bw -356) (+ ry 24) i) rrects)
-           (put c (+ bx 20) ry (if is-sel +gold+ +ink+)
-                (format nil "~a~11a | ~20a | [~4a] | ~2dC ~2dA |"
-                        (if is-sel "> " "  ") (s:house-name rh) (d:culture-name cdef) ptag rcities rarmies))
-           (put c (+ bx 574) ry (if rw-city +bad+ (ecase tr (:war +bad+) (:alliance +ok+) (:trade +gold+) (:vassal +jade+) (:peace +muted+)))
-                (format nil "~8a ~a~a~a"
-                        (string-upcase (symbol-name tr))
-                        (case tr (:trade "+10C") (:alliance "+8C+4L") (:vassal "+14C+12G") (t ""))
-                        (if kin-p " [KIN]" "")
-                        (if rw-city (format nil " [W~d/24]" (s:city-wonder-turns rw-city)) "")))
-           (incf ry 32))
+         (incf ry 28)
+         (let ((lw (- bw 370)))
+           (loop for rh in items for i from 0
+                 for is-sel = (= i sel)
+                 for tr = (s:house-treaty-with camp pid (s:house-id rh))
+                 for kin-p = (not (null (member (s:house-id rh) (s:house-kinship-ids ph))))
+                 for cdef = (d:find-culture (s:house-culture-id rh))
+                 for ccol = (d:culture-color cdef)
+                 for rcities = (length (s:house-cities camp (s:house-id rh)))
+                 for rarmies = (length (s:house-armies camp (s:house-id rh)))
+                 for rpwr = (s:house-military-power camp (s:house-id rh))
+                 for rw-city = (find-if #'s:city-wonder-p (s:house-cities camp (s:house-id rh)))
+                 while (< (+ ry 50) (+ by bh -24)) do
+             (multiple-value-bind (pkw ptitle ptag psumm) (s:house-warlord-personality camp rh)
+               (declare (ignore ptitle psumm))
+               (let* ((rx0 (+ bx 14))
+                      (row-bg (if is-sel #x1f322cff #x121917ee))
+                      (tr-lbl (ecase tr (:war "WAR") (:alliance "ALLY") (:trade "TRDE") (:vassal "VASS") (:peace "PEAC")))
+                      (tr-bg  (ecase tr (:war #x82241eff) (:alliance #x1f5c44ff) (:trade #x78561aff) (:vassal #x4e2b66ff) (:peace #x2b3634ff)))
+                      (tr-rim (ecase tr (:war +gold+) (:alliance +jade+) (:trade +gold+) (:vassal +gold+) (:peace +border+)))
+                      (p-bg   (ecase pkw (:conqueror +lacquer+) (:fortifier #x3d485cff) (:schemer #x4f2c5cff) (:merchant #x245c48ff)))
+                      (fc-u32 (logior (ash (first ccol) 24) (ash (second ccol) 16) (ash (third ccol) 8) #xff))
+                      (ty-str (case tr
+                                (:trade    "+10C/T Commerce")
+                                (:alliance "+8C +4L/T Mutual Def")
+                                (:vassal   "+14C +12G/T Fealty")
+                                (:war      "At War · Routes Cut")
+                                (t         "Peace · Open Border"))))
+                 (canvas-fill-rect c rx0 (- ry 2) lw 50 row-bg)
+                 (canvas-fill-rect c rx0 (- ry 2) lw 1 (if is-sel +bronze-hi+ +inner+))
+                 (canvas-fill-rect c rx0 (+ ry 47) lw 1 (if is-sel +bronze-lo+ +inner+))
+                 (when is-sel
+                   (canvas-fill-rect c rx0 (- ry 2) 3 50 +gold+)
+                   (canvas-fill-rect c (+ rx0 lw -1) (- ry 2) 1 50 +bronze-lo+))
+                 (push (list rx0 (- ry 2) (+ rx0 lw) (+ ry 48) i) rrects)
+                 ;; Row Line 1: Treaty Seal + Personality Seal + Culture Swatch + Serif House Name + Alert Seals
+                 (let* ((sw1 (hanko-seal c (+ rx0 8) (+ ry 3) tr-lbl tr-bg tr-rim))
+                        (sw2 (hanko-seal c (+ rx0 14 sw1) (+ ry 3) ptag p-bg +gold+))
+                        (nx (+ rx0 22 sw1 sw2))
+                        (right-edge (+ rx0 lw -8)))
+                   ;; Culture emblem swatch
+                   (canvas-fill-rect c nx (+ ry 7) 10 10 fc-u32)
+                   (canvas-fill-rect c nx (+ ry 7) 10 1 +gold+)
+                   ;; Right-aligned Wonder Threat & Kinship mini-seals
+                   (when rw-city
+                     (let* ((wlbl (format nil "W ~d/24" (s:city-wonder-turns rw-city)))
+                            (ww (+ 12 (measure-serif c wlbl :style :seal))))
+                       (decf right-edge ww)
+                       (hanko-seal c right-edge (+ ry 3) wlbl #x92201aff +gold+)
+                       (decf right-edge 6)))
+                   (when kin-p
+                     (let ((kw (+ 12 (measure-serif c "KIN" :style :seal))))
+                       (decf right-edge kw)
+                       (hanko-seal c right-edge (+ ry 3) "KIN" #x682c42ff +gold+)
+                       (decf right-edge 6)))
+                   ;; Crisp DejaVu Serif House Name
+                   (put-serif c (+ nx 16) (+ ry 4) (if is-sel +gold+ +ink+)
+                              (fit-serif-text c (s:house-name rh) (max 80 (- right-edge (+ nx 20))) :style :head)
+                              :style :head))
+                 ;; Row Line 2: Culture, Cities/Banners/Power & Treaty Yield
+                 (put c (+ rx0 10) (+ ry 27) +muted+
+                      (format nil "~a · ~d Cit · ~d Bnr · Pwr ~d"
+                              (d:culture-name cdef) rcities rarmies rpwr))
+                 (put c (+ rx0 lw -186) (+ ry 27)
+                      (ecase tr (:war +bad+) (:alliance +ok+) (:trade +gold+) (:vassal +jade+) (:peace +muted+))
+                      ty-str)))
+             (incf ry 56)))
          ;; Live 3D Sculpted Rival Warlord Bust & Cultural Dossier Card!
          (let ((sel-h (and (plusp cnt) (nth sel items))))
            (when sel-h
@@ -3107,7 +3151,7 @@
             (brass-divider c (+ bx 20) ry (- bw 40)) (incf ry 8)
             (put-serif c (+ bx 20) ry +gold+ "Battle Geography, Armory Refit, Sworn Oaths & MVP Honor Medals" :style :head) (incf ry 23)
             (put c (+ bx 24) ry +ink+  "- Geography & Deposits: Forest (+15% Def HP) · Hill (+12% Def ATK) · Iron/Horses/Ley-Stone/Salt-Silk.") (incf ry 20)
-            (put c (+ bx 24) ry +ink+  "- Oaths & Field Camps: Paired wins forge +10% ATK/HP Oaths; [G] Entrench adds +20% Def HP palisade.") (incf ry 20)
+            (put c (+ bx 24) ry +ink+  "- Oaths, Saps & Heroic Rally: Sworn Oath (+10%) · [T] Siege Sap (-30% Gate) · VAL 86+ Last-Stand Rally!") (incf ry 20)
             (put c (+ bx 24) ry +ink+  "- Armory Refit [P] & Veterans: Upgrade squads (-45C/-25S); 3W/6W earn VET I (+4%) / II (+8% ATK,+4% HP)!") (incf ry 22)
             (brass-divider c (+ bx 20) ry (- bw 40)) (incf ry 8)
             (put-serif c (+ bx 20) ry +gold+ "Seasonal & Celestial Omen Battle Modifiers (Watch == Skip Exact)" :style :head) (incf ry 23)
