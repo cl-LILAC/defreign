@@ -1318,7 +1318,17 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
      :title "Sunken Imperial Bronze Tripod"
      :body "Fishermen pull a carved antiquity ritual bronze tripod from the river silt — an auspicious sign of Heaven's Mandate."
      :opt-a "Dredge & Enshrine the Tripod (-70 Coin -30 Grain · +55 Lore, +8 Court Loy & Relic!)"
-     :opt-b "Record the Auspicious Omen (+95 Coin & +30 Lore into Imperial Annals)")))
+     :opt-b "Record the Auspicious Omen (+95 Coin & +30 Lore into Imperial Annals)")
+    (:id :imperial-courier-relay
+     :title "Imperial Courier Relay Post"
+     :body "Royal road-wardens propose paving flagstone relay stations around the Capital to speed dispatches, caravans, and armies."
+     :opt-a "Build Courier Relay Stations (-45 Coin -35 Stone · Pave Capital Roads & +8 Morale!)"
+     :opt-b "Collect Frontier Road Tolls (+80 Coin & +40 Grain into Imperial Treasury)")
+    (:id :autumn-moon-pavilion
+     :title "Autumn Moon Poetry Pavilion"
+     :body "Renowned calligraphers and court sages gather beneath the lantern-lit lakeside pavilion to compose odes to your dynasty."
+     :opt-a "Host Moon-Viewing Conclave (-50 Coin · +52 Lore, +6 All Court Loy & +2 Top STW!)"
+     :opt-b "Commission Court Scroll Copies (+35 Lore & +45 Coin into Imperial Stores)")))
 
 (defun roll-court-dilemma (camp)
   (let ((d (d:rng-pick (camp-rng camp) *court-dilemmas*)))
@@ -1739,6 +1749,41 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
                (incf (house-coin ph) 95)
                (incf (house-lore ph) 30)
                (setf msg "Recorded the auspicious bronze tripod omen (+95 Coin, +30 Lore into Imperial Annals)."))))
+        (:imperial-courier-relay
+         (if (and (eq choice :a) (>= (house-coin ph) 45) (>= (house-stone ph) 35))
+             (let* ((cap (car (last (house-cities camp pid))))
+                    (paved 0))
+               (decf (house-coin ph) 45)
+               (decf (house-stone ph) 35)
+               (when cap
+                 (w:do-hex-ring-within (hx (camp-map camp) (city-q cap) (city-r cap) 1)
+                   (when (and (not (member (w:hex-terrain hx) '(:sea :mountain :river)))
+                              (not (w:hex-road-p hx)))
+                     (setf (w:hex-road-p hx) t)
+                     (incf paved))))
+               (dolist (a (house-armies camp pid))
+                 (when (eq (army-kind a) :banner)
+                   (setf (army-morale a) (min 100 (+ (army-morale a) 8)))))
+               (setf msg (format nil "COURIER RELAY BUILT! Paved ~d flagstone highway hexes around Capital & Banners +8 Morale!" paved)))
+             (progn
+               (incf (house-coin ph) 80)
+               (incf (house-grain ph) 40)
+               (setf msg "Collected imperial highway patrol tolls (+80 Coin, +40 Grain into Treasury)."))))
+        (:autumn-moon-pavilion
+         (if (and (eq choice :a) (>= (house-coin ph) 50))
+             (let* ((offs (house-officers camp pid))
+                    (top (car (sort (copy-list offs) #'> :key #'officer-stw))))
+               (decf (house-coin ph) 50)
+               (incf (house-lore ph) 52)
+               (dolist (o offs)
+                 (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 6))))
+               (when top (setf (officer-stw top) (min 99 (+ (officer-stw top) 2))))
+               (setf msg (format nil "MOON PAVILION CONCLAVE! +52 Lore, +6 All Court Loy & ~a +2 STW!"
+                                 (if top (officer-name top) "Chief Minister"))))
+             (progn
+               (incf (house-lore ph) 35)
+               (incf (house-coin ph) 45)
+               (setf msg "Archived lakeside pavilion verse scrolls (+35 Lore, +45 Coin)."))))
         (:rival-ransom-offer
          (let* ((rid (getf dil :rival-id))
                 (rh (and rid (find-house camp rid)))
