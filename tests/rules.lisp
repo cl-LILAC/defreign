@@ -471,6 +471,16 @@
       (check "Completing Mandate Grand Wonder triggers Continental Anti-Wonder Coalition"
              (and (s:city-wonder-p cap)
                   (plusp warring-rivals)
-                  (some (lambda (line) (search "ANTI-WONDER COALITION" line)) (s:camp-dispatch wcamp))))))))))
+                  (some (lambda (line) (search "ANTI-WONDER COALITION" line)) (s:camp-dispatch wcamp))))))
+
+  ;; 33. P30 Dynastic Fall (:defeat) Detection When Player Loses All Cities & Settlers
+  (let* ((dcamp (s:make-campaign* :seed 20261224))
+         (ph (s:player-house dcamp))
+         (pid (s:house-id ph)))
+    (setf (s:camp-armies dcamp) (remove-if (lambda (a) (and (eql (s:army-house-id a) pid) (eq (s:army-kind a) :settler)))
+                                           (s:camp-armies dcamp)))
+    (s:end-turn-wego dcamp)
+    (check "Dynastic Fall (:defeat) triggers cleanly when player has 0 cities and 0 Settlers after Turn 1"
+           (eq (s:camp-victory dcamp) :defeat)))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
