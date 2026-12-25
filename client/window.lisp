@@ -2652,7 +2652,7 @@
                            "RT           Cycle 6 Tactical Lenses R              Lenses · Rush-Buy · Tribute · Export Annals"
                            "A / B        Confirm / Cancel        Space / Esc    Confirm · Battle Freeze-Pause · Left-Click"
                            "X            Inspect Lisp S-Expr     X              Inspect & Hot-Reload Lisp · Lane/Chronicle Filter"
-                           "Y            6-Tab Empire Ledger     Y / Tab        Canon · Archives [G] · Court · Diplomacy [T] Spy"
+                           "Y            6-Tab Empire Ledger     Y / Tab        Canon [G] · Court [U/P] · Diplomacy [P] Spoils"
                            "Start        End WeGo Season         Enter          End WeGo · F Toggle Banner/City · N New · M Mute"
                            "Select       PS1 Vertex Snap         1/2/3 Battle   Live 3D Camera Presets · F5/F6/F9 5-Slot Saves"))
               (put c (+ bx 20) ry +ink+ row)
@@ -2661,17 +2661,17 @@
             (brass-divider c (+ bx 20) ry (- bw 40)) (incf ry 8)
             (put-serif c (+ bx 20) ry +gold+ "Hybrid Mouse & Quick-Stance Shortcuts" :style :head) (incf ry 23)
             (put c (+ bx 20) ry +muted+ "- Click any 3D hex, Era Medallion, or Mini-Map to glide/jump; Right-Drag orbits & tilts freely.") (incf ry 20)
-            (put c (+ bx 20) ry +muted+ "- All 6 Ledger tabs, War Council, Battle Playback, Tile Architect, Build Queue & Inspect are clickable!") (incf ry 20)
-            (put c (+ bx 20) ry +muted+ "- [F] Banner/City · [G] Entrench/Counter · [U] Forced March · [B] Rations/Granary · [T] Tax/Road/Oath/Spy."))
+            (put c (+ bx 20) ry +muted+ "- All 6 Ledger tabs, Era I-IV Mastery Strip, War Council, Battle Playback & Inspect are clickable!") (incf ry 20)
+            (put c (+ bx 20) ry +muted+ "- [F] Banner/City · [G] Entrench/Mandate · [U] March/Promote · [P] Refit/Reforge/Peace · [B] Relief."))
            (1
             (put-serif c (+ bx 20) ry +gold+ "Formation Counter-Triangle (+18% Attack & Morale Advantage)" :style :head) (incf ry 24)
             (put c (+ bx 24) ry +jade+ "MAIN LINE:   Crane Wing  >  Iron Wedge  >  Tortoise Wall  >  Crane Wing") (incf ry 21)
             (put c (+ bx 24) ry +jade+ "MANEUVER:    Crescent    >  Fish Scale  >  River Ambush   >  Crescent") (incf ry 24)
             (brass-divider c (+ bx 20) ry (- bw 40)) (incf ry 8)
-            (put-serif c (+ bx 20) ry +gold+ "Battle Geography, Strategic Deposits, Sworn Oaths & Field Camps" :style :head) (incf ry 23)
-            (put c (+ bx 24) ry +ink+  "- Terrain Geography: Forest Field Arenas grant +15% Def HP; Hill Arenas grant +12% Def ATK.") (incf ry 20)
-            (put c (+ bx 24) ry +ink+  "- Deposit Mastery: Iron (+8% HP) · Horses (+8% ATK) · Ley-Stone (+5 Shock) · Salt-Silk (+10% Coin).") (incf ry 20)
-            (put c (+ bx 24) ry +ink+  "- Sworn Oath & Entrench [G]: Paired wins forge +10% ATK/HP Oaths; Timber Palisade grants +20% Def HP.") (incf ry 22)
+            (put-serif c (+ bx 20) ry +gold+ "Battle Geography, Armory Refit, Sworn Oaths & MVP Honor Medals" :style :head) (incf ry 23)
+            (put c (+ bx 24) ry +ink+  "- Geography & Deposits: Forest (+15% Def HP) · Hill (+12% Def ATK) · Iron/Horses/Ley-Stone/Salt-Silk.") (incf ry 20)
+            (put c (+ bx 24) ry +ink+  "- Oaths & Field Camps: Paired wins forge +10% ATK/HP Oaths; [G] Entrench adds +20% Def HP palisade.") (incf ry 20)
+            (put c (+ bx 24) ry +ink+  "- Armory Refit [P] & Medals: Upgrade Era I-IV squads (-45C/-25S); earn carved After-Action Medals!") (incf ry 22)
             (brass-divider c (+ bx 20) ry (- bw 40)) (incf ry 8)
             (put-serif c (+ bx 20) ry +gold+ "Seasonal & Celestial Omen Battle Modifiers (Watch == Skip Exact)" :style :head) (incf ry 23)
             (dolist (ol '("- Winter / Early Frost:   Rivers freeze crossable; Ranged reach -12%, Infantry HP +6%."
@@ -2684,11 +2684,11 @@
             (put-serif c (+ bx 20) ry +gold+ "4 Prepared Battle Rituals (Astrologer / Arch-Diviner Lieutenants)" :style :head) (incf ry 22)
             (put c (+ bx 24) ry +muted+ "Wind-Fire (scorch) · Freeze-Ford (chill) · Soothe-Panic (rally morale) · Battle-Fog (shield arrows)"))
            (t
-            (put-serif c (+ bx 20) ry +gold+ "Statecraft, Mentorship, Logistics, Bandits & Festivals" :style :head) (incf ry 23)
-            (dolist (ll '("- Coalition & Vassals: [C] Ally Call-to-Arms (-60C) · [L] Integrate Vassal (-200C) · [T] Spy Intrigue (-90C)!"
-                          "- Court Craft (Tab 2): [T] Oath Banquet (-60C) · [R] Elder Mentorship (-45C, +4/+2 & Trait) · Academy Laureates!"
-                          "- Banner Logistics: [U] Forced March (+1 Hex, -20G) · [B] Field Rations (-55C) or City Granary Relief (-65G)!"
-                          "- Field & Frontier: [T] Pave Road/Moon Bridge (-45S -35C) · Storm Bandit Camps (+95C/+50G/+15L) · Festivals!"))
+            (put-serif c (+ bx 20) ry +gold+ "Statecraft, Imperial Court, Highways & Frontier Command" :style :head) (incf ry 23)
+            (dolist (ll '("- Diplomacy (Tab 3): Warlord Archetypes (CONQ/WARD/SCHM/MAGN) · [P] Peace+Spoils · [C] Ally · [T] Spy."
+                          "- Court Craft (Tab 2): [U] Rank I/II Promote · [P] Masterwork Relic (+4) · [T] Banquet · [R] Mentor."
+                          "- Highways & Logistics: Connected Stone Roads/Moon Bridges grant +1 free step [HWY +1]; [U] March!"
+                          "- Frontier & Cities: [G] 1-Click Mandate · [B] Rations/Granary Relief · Bandit Camps · 18 Dilemmas."))
               (put c (+ bx 24) ry +ink+ ll)
               (incf ry 21))
             (incf ry 6)
