@@ -819,6 +819,13 @@
                          (and (listp ws) (listp ps)))))
           (check "AI-vs-AI dynamic continental diplomacy evolves wars, pacts & Chronicle deterministically"
                  (and (>= wires-a 2) (= wires-a wires-b) sum-ok))))
+
+      ;; 54. P66 Native Studio Engine Telemetry Benchmark
+      (let ((bm (defreign.harness:run-engine-benchmark :w 800 :h 450)))
+        (check "run-engine-benchmark reports near-zero-GC active 3D overland/battle & fast WeGo sim"
+               (and (< (getf bm :overland-bytes) 4096)
+                    (< (getf bm :battle-bytes) 2048)
+                    (< (getf bm :sim-turn-ms) 15.0d0))))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
