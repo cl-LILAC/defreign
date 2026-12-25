@@ -37,7 +37,7 @@
    ;; Player & Governor commands
    :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :imperial-census-edict :host-imperial-banquet :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
-   :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :toggle-army-forced-march :requisition-field-rations :banner-refit-count :refit-banner-arms :banner-pave-hex :set-active-research
+   :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :toggle-army-forced-march :requisition-field-rations :banner-refit-count :refit-banner-arms :banner-pave-hex :adjacent-hostile-walled-city :dig-siege-sap :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :royal-marriage-pact :call-ally-to-war :integrate-vassal :demand-tribute :negotiate-reparations-peace :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
    ;; WeGo Turn & Battle resolution
    :end-turn-wego :apply-battle-outcome :build-battle-report
@@ -2117,6 +2117,60 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
                (push msg (camp-dispatch camp))
                (record-chronicle camp :city msg))
              (values cnt msg))))))))
+
+(defun adjacent-hostile-walled-city (camp a)
+  "Return the nearest non-allied/non-vassal walled rival city within hex-distance 1 of Banner A, or NIL."
+  (when (and a (eq (army-kind a) :banner) (not (army-embarked-p a)))
+    (let ((hid (army-house-id a))
+          (aq (army-q a)) (ar (army-r a)))
+      (dolist (c (camp-cities camp) nil)
+        (when (and (/= (city-house-id c) hid)
+                   (>= (city-wall-level c) 1)
+                   (= (w:hex-distance aq ar (city-q c) (city-r c)) 1)
+                   (not (member (house-treaty-with camp hid (city-house-id c)) '(:alliance :vassal))))
+          (return c))))))
+
+(defun dig-siege-sap (camp army-id)
+  "RotK X Tactical Siege Breaching Sap: Banner adjacent to a hostile walled city digs undermining sap trenches
+(-45C -30S; -30C -20S w/ :siege-breaker or :master-builder) -> +2 siege turns (Gate -30%), cracks Lv.2+ wall -1
+with :siege-breaker or Counterweight Siege, +6 Morale, and logs SIEGE SAP! Returns (values city msg)."
+  (let* ((a (find-army camp army-id))
+         (h (and a (find-house camp (army-house-id a))))
+         (ag (and a (army-general-id a) (find-officer camp (army-general-id a))))
+         (rc (and a (adjacent-hostile-walled-city camp a)))
+         (disc-p (and ag (or (officer-has-trait-p ag :siege-breaker) (officer-has-trait-p ag :master-builder))))
+         (ccost (if disc-p 30 45))
+         (scost (if disc-p 20 30)))
+    (cond
+      ((or (null a) (null h) (not (eq (army-kind a) :banner)))
+       (values nil "Select a Banner Army to dig Siege Breaching Saps."))
+      ((null rc)
+       (values nil "Move adjacent to a hostile walled city to undermine its fortifications."))
+      ((>= (city-besieged-turns rc) 4)
+       (values nil (format nil "~a's walls are already maximally undermined (Siege T~d)!" (city-name rc) (city-besieged-turns rc))))
+      ((or (< (house-coin h) ccost) (< (house-stone h) scost))
+       (values nil (format nil "Siege Breaching Sap requires ~d Coin and ~d Stone." ccost scost)))
+      (t
+       (decf (house-coin h) ccost)
+       (decf (house-stone h) scost)
+       (unless (eq (house-treaty-with camp (house-id h) (city-house-id rc)) :war)
+         (set-treaty camp (house-id h) (city-house-id rc) :war))
+       (setf (city-besieged-turns rc) (min 4 (+ (city-besieged-turns rc) 2))
+             (army-morale a) (min 100 (+ (army-morale a) 6))
+             (army-entrenched-p a) nil)
+       (let ((cracked nil))
+         (when (and (>= (city-wall-level rc) 2)
+                    (or (and ag (officer-has-trait-p ag :siege-breaker))
+                        (house-has-tech-p h :counterweight-siege)))
+           (decf (city-wall-level rc))
+           (setf cracked t))
+         (let ((msg (format nil "SIEGE SAP! ~a undermined ~a (-~dC -~dS -> Siege T~d, Gate -~d%~a)!"
+                            (army-name a) (city-name rc) ccost scost
+                            (city-besieged-turns rc) (min 55 (* 15 (city-besieged-turns rc)))
+                            (if cracked (format nil ", Wall cracked to Lv.~d" (city-wall-level rc)) ""))))
+           (when (house-player-p h) (push msg (camp-dispatch camp)))
+           (record-chronicle camp :battle msg)
+           (values rc msg)))))))
 
 (defun banner-pave-hex (camp army-id)
   "Order Banner Army field engineers to pave an Imperial Stone Road on land or erect a permanent Arched Moon Bridge on a river (-45 Stone, -35 Coin)."
