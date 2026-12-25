@@ -776,8 +776,8 @@
             (let ((res (s:resolve-dilemma dcamp ch)))
               (unless (and (stringp res) (null (s:camp-dilemma dcamp)))
                 (setf all-ok nil)))))
-        (check "All 36 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
-               (and (= (length s::*court-dilemmas*) 36) all-ok)))
+        (check "All 38 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
+               (and (= (length s::*court-dilemmas*) 38) all-ok)))
 
       ;; 51. P60 Cartographic 48x32 Continent Scroll Map PPM Export
       (let* ((wcamp (s:make-campaign* :seed 20261224))
@@ -2829,5 +2829,31 @@
                         (= (s:house-lore ph) (+ l0 35))
                         (some (lambda (e) (search "IMPERIAL KEJU EXAM!" (fourth e)))
                               (s:camp-chronicle camp))))))))))
+
+;; 172. P286 Imperial Keju Palace Examination & Dragon-Banner Consecration Dilemmas (38 Total!)
+(let* ((camp (s:make-campaign* :seed 28601 :player-culture :river-bureaucrats))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (edil (find :keju-palace-exam s::*court-dilemmas* :key (lambda (x) (getf x :id))))
+       (gdil (find :dragon-banner-consecration s::*court-dilemmas* :key (lambda (x) (getf x :id)))))
+  (let* ((set (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+         (ban (find :banner (s:house-armies camp pid) :key #'s:army-kind)))
+    (s:found-city camp (s:army-id set))
+    (setf (s:house-coin ph) 250 (s:house-lore ph) 10
+          (s:army-wins ban) 3 (s:army-morale ban) 70)
+    (let ((oc0 (length (s:house-officers camp pid))))
+      (setf (s:camp-dilemma camp) edil)
+      (let ((m1 (s:resolve-dilemma camp :a)))
+        (setf (s:camp-dilemma camp) gdil)
+        (let ((m2 (s:resolve-dilemma camp :a)))
+          (check "Keju Palace Exam (Elite Laureate/+30L) & Dragon-Banner Consecration (+3 Wins/Guard Tier 2/+12 Mor) work cleanly"
+                 (and edil gdil
+                      (search "KEJU TOP LAUREATE" m1)
+                      (= (length (s:house-officers camp pid)) (1+ oc0))
+                      (search "DRAGON-BANNER CONSECRATED" m2)
+                      (= (s:army-wins ban) 6)
+                      (= (s:army-guard-tier ban) 2)
+                      (= (s:army-morale ban) 82)
+                      (= (s:house-lore ph) 60))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

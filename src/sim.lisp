@@ -1505,7 +1505,17 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
      :title "Imperial Harvest Jubilee Festival"
      :body "Provincial magistrates petition to proclaim a golden lantern harvest jubilee across your Capital and rural commanderies."
      :opt-a "Proclaim Grand Jubilee (-60C · Cap +1Pop/+25P, +6 All Loy, +35L)"
-     :opt-b "Stockpile Imperial Granaries (+90 Grain & +25 Capital Prod)")))
+     :opt-b "Stockpile Imperial Granaries (+90 Grain & +25 Capital Prod)")
+    (:id :keju-palace-exam
+     :title "Imperial Keju Palace Examination"
+     :body "Brilliant provincial scholars gather at the Jade Gate seeking an extraordinary Palace Examination to enter Imperial service."
+     :opt-a "Convene Palace Exam (-55C · Top Laureate G84+/S82+ & +30 Lore)"
+     :opt-b "Publish Classical Commentaries (+45 Lore & +5 All Court Loyalty)")
+    (:id :dragon-banner-consecration
+     :title "Imperial Dragon-Banner Consecration"
+     :body "Veterans of your foremost Banner petition to consecrate a gilded Imperial Dragon-Standard beneath the ancestral drums."
+     :opt-a "Consecrate Dragon-Standard (-50C · Banner +3 Wins, +12 Mor, +20L)"
+     :opt-b "Drill Garrison Reserves (+40 Stone & +25 Capital Production)")))
 
 (defun roll-court-dilemma (camp)
   (let ((d (d:rng-pick (camp-rng camp) *court-dilemmas*)))
@@ -2110,6 +2120,39 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
                  (incf (house-grain ph) 90)
                  (when cap (incf (city-prod-bank cap) 25))
                  (setf msg "Stockpiled the Imperial Granaries (+90 Grain & +25 Capital Production).")))))
+        (:keju-palace-exam
+         (if (and (eq choice :a) (>= (house-coin ph) 55))
+             (let ((o (spawn-officer camp pid :role :astrologer)))
+               (decf (house-coin ph) 55)
+               (incf (house-lore ph) 30)
+               (setf (officer-gui o) (min 96 (max 84 (+ (officer-gui o) 14)))
+                     (officer-stw o) (min 95 (max 82 (+ (officer-stw o) 12)))
+                     (officer-loyalty o) (max 90 (officer-loyalty o)))
+               (unless (member :omen-reader (officer-traits o))
+                 (push :omen-reader (officer-traits o)))
+               (setf msg (format nil "KEJU TOP LAUREATE! ~a (G~d S~d · Loy ~d) entered court & +30 Lore (-55C)!"
+                                 (officer-name o) (officer-gui o) (officer-stw o) (officer-loyalty o))))
+             (let ((offs (house-officers camp pid)))
+               (incf (house-lore ph) 45)
+               (dolist (o offs)
+                 (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 5))))
+               (setf msg "Published classical commentaries across the academies (+45 Lore & +5 All Court Loyalty)."))))
+        (:dragon-banner-consecration
+         (let* ((banners (remove-if-not (lambda (a) (eq (army-kind a) :banner)) (house-armies camp pid)))
+                (top-b (car (sort (copy-list banners) #'> :key #'army-wins)))
+                (cap (first (house-cities camp pid))))
+           (if (and (eq choice :a) (>= (house-coin ph) 50) top-b)
+               (progn
+                 (decf (house-coin ph) 50)
+                 (incf (house-lore ph) 20)
+                 (incf (army-wins top-b) 3)
+                 (setf (army-morale top-b) (min 100 (+ (army-morale top-b) 12)))
+                 (setf msg (format nil "DRAGON-BANNER CONSECRATED! ~a elevated to ~d Battle Honors (Tier ~d) & +12 Morale (-50C)!"
+                                   (army-name top-b) (army-wins top-b) (army-guard-tier top-b))))
+               (progn
+                 (incf (house-stone ph) 40)
+                 (when cap (incf (city-prod-bank cap) 25))
+                 (setf msg "Drilled capital garrison reserves (+40 Stone & +25 Capital Production).")))))
         (:rival-ransom-offer
          (let* ((rid (getf dil :rival-id))
                 (rh (and rid (find-house camp rid)))
