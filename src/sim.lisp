@@ -17,7 +17,7 @@
    :city-governor-id :city-mandate :city-tax-rate :city-queue :city-prod-bank :city-besieged-turns
    :army :army-id :army-name :army-house-id :army-kind :army-q :army-r :army-prev-q :army-prev-r
    :army-target-q :army-target-r :army-general-id :army-lt1-id :army-lt2-id
-   :army-squads :army-formation :army-ritual :army-morale :army-supply :army-supply-path :army-embarked-p
+   :army-squads :army-formation :army-ritual :army-morale :army-supply :army-supply-path :army-embarked-p :army-entrenched-p
    :house :house-id :house-name :house-culture-id :house-player-p :house-grain :house-stone :house-coin :house-lore
    :house-techs :house-active-tech :house-tech-progress :house-discovered-archives :house-treaties :house-relics
    :pending-clash :clash-att-army-id :clash-def-army-id :clash-city-id :clash-q :clash-r :clash-battle
@@ -36,7 +36,7 @@
    ;; Player & Governor commands
    :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
-   :order-army-march :set-army-formation :set-army-ritual :set-active-research
+   :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :demand-tribute :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
    ;; WeGo Turn & Battle resolution
    :end-turn-wego :apply-battle-outcome :build-battle-report
@@ -108,7 +108,8 @@
   (morale 100 :type fixnum)
   (supply 100 :type fixnum)
   (supply-path nil :type list)
-  (embarked-p nil :type boolean))
+  (embarked-p nil :type boolean)
+  (entrenched-p nil :type boolean))
 
 (defstruct house
   (id 0 :type fixnum)
@@ -1051,9 +1052,19 @@
 (defun order-army-march (camp army-id tq tr)
   (let ((a (find-army camp army-id)))
     (when (and a (w:in-bounds-p (camp-map camp) tq tr))
-      (setf (army-target-q a) tq (army-target-r a) tr)
+      (setf (army-target-q a) tq (army-target-r a) tr
+            (army-entrenched-p a) nil)
       (push (list :march (camp-turn camp) army-id tq tr) (camp-history camp))
       t)))
+
+(defun toggle-army-entrench (camp army-id)
+  "Toggle Entrenched Field Camp stance on a land Banner Army (+20% Def HP, +8 Morale/T; breaks on march)."
+  (let ((a (find-army camp army-id)))
+    (when (and a (eq (army-kind a) :banner) (not (army-embarked-p a)))
+      (let ((nv (not (army-entrenched-p a))))
+        (setf (army-entrenched-p a) nv)
+        (when nv (setf (army-target-q a) nil (army-target-r a) nil))
+        nv))))
 
 (defun set-army-formation (camp army-id form-id)
   (let ((a (find-army camp army-id)))
@@ -1625,6 +1636,7 @@
                       (if (officer-has-trait-p dg :disciplined) 1.10f0 1.0f0)
                       (if (officer-has-trait-p dg :iron-wall) 1.15f0 1.0f0)
                       (if near-fort-p 1.15f0 1.0f0)
+                      (if (and def-a (army-entrenched-p def-a)) 1.20f0 1.0f0)
                       (if def-oath-p 1.10f0 1.0f0)))
          (att-atk-m (* (if (and (eq arena :water) (house-has-tech-p ah :deep-water-fleets)) 1.15f0 1.0f0)
                        (if (and (eq arena :ford) (house-has-tech-p ah :river-ambush-lore)) 1.10f0 1.0f0)
@@ -2199,7 +2211,7 @@
                    (return))
                   ;; Clear move
                   (t
-                   (setf (army-q a) nq (army-r a) nr)
+                   (setf (army-q a) nq (army-r a) nr (army-entrenched-p a) nil)
                    (let ((hx (w:hex-at wm nq nr)))
                      (setf (army-embarked-p a) (and (member (w:hex-terrain hx) '(:river :sea)) t))
                      (when (and (eq (w:hex-deposit hx) :monolith) (eq (w:hex-ruin-state hx) :unexcavated))
@@ -2259,7 +2271,7 @@
               (setf (army-morale a) (max 20 (- (army-morale a) loss)))
               (when (house-player-p h)
                 (push (format nil "SUPPLY CUT: ~a is starving (-~d Morale)!" (army-name a) loss) (camp-dispatch camp))))
-            (setf (army-morale a) (min 100 (+ (army-morale a) 6))))))
+            (setf (army-morale a) (min 100 (+ (army-morale a) (if (army-entrenched-p a) 14 6)))))))
 
     ;; 4. Economy (All 56 Canon Techs Wired!), City Pop Growth, Queues & Dual Tech Research
     (dolist (h (camp-houses camp))
@@ -2660,7 +2672,8 @@
                                          :tq (army-target-q a) :tr (army-target-r a)
                                          :gen (army-general-id a) :lt1 (army-lt1-id a) :lt2 (army-lt2-id a)
                                          :squads (army-squads a) :form (army-formation a) :rit (army-ritual a)
-                                         :morale (army-morale a) :supply (army-supply a) :embarked (army-embarked-p a)))
+                                         :morale (army-morale a) :supply (army-supply a)
+                                         :embarked (army-embarked-p a) :entrenched (army-entrenched-p a)))
                                  (camp-armies camp))
                  :officers (mapcar (lambda (o)
                                      (list :id (officer-id o) :name (officer-name o) :house (officer-house-id o)
@@ -2730,7 +2743,8 @@
                                               :general-id (getf a :gen) :lt1-id (getf a :lt1) :lt2-id (getf a :lt2)
                                               :squads (getf a :squads) :formation (getf a :form) :ritual (getf a :rit)
                                               :morale (getf a :morale) :supply (or (getf a :supply) 100)
-                                              :embarked-p (getf a :embarked)))
+                                              :embarked-p (getf a :embarked)
+                                              :entrenched-p (and (getf a :entrenched) t)))
                                  (getf pl :armies))
                  :officers (mapcar (lambda (o)
                                      (make-officer :id (getf o :id) :name (getf o :name) :house-id (getf o :house)
