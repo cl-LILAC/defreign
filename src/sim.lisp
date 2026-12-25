@@ -297,10 +297,11 @@
                      (not (or (eq tr :alliance) (eq tr :vassal)))))
           (return t))))))
 
-(declaim (type (simple-array (unsigned-byte 32) (2048)) *road-vgen*)
+(declaim (type (simple-array (unsigned-byte 32) (2048)) *road-vgen* *road-goal*)
          (type (simple-array fixnum (2048)) *road-queue*)
          (type (unsigned-byte 32) *road-gen*))
 (defparameter *road-vgen*  (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *road-goal*  (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *road-queue* (make-array 2048 :element-type 'fixnum :initial-element 0))
 (defparameter *road-gen*   0)
 
@@ -309,21 +310,22 @@
   (declare (optimize (speed 3) (safety 1)))
   (when (null c) (return-from city-road-connected-p nil))
   (let* ((hid (city-house-id c))
+         (cid (city-id c))
          (wm (camp-map camp))
          (w (the (integer 0 256) (w:wmap-w wm)))
          (hexes (w:wmap-hexes wm))
          (cq (city-q c))
          (cr (city-r c))
          (other-cnt 0))
-    (declare (type fixnum hid cq cr other-cnt)
+    (declare (type fixnum hid cid cq cr other-cnt)
              (type (integer 0 256) w)
              (type (simple-array t (*)) hexes))
     ;; Fast O(cities) exit when house has only 1 city
     (dolist (oc (camp-cities camp))
-      (when (and (= (city-house-id oc) hid) (/= (city-id oc) (city-id c)))
+      (when (and (= (city-house-id oc) hid) (/= (city-id oc) cid))
         (incf other-cnt)))
     (when (zerop other-cnt) (return-from city-road-connected-p nil))
-    ;; Fast O(6) exit when no adjacent hex has a road, bridge, or friendly city
+    ;; Fast O(6) exit when no adjacent hex has a road or bridge
     (let ((has-adj nil))
       (w:do-hex-neighbors (nq nr wm cq cr)
         (let ((nhx (aref hexes (+ nq (the (integer 0 65536) (* nr w))))))
@@ -331,7 +333,9 @@
             (setf has-adj t))))
       (unless has-adj (return-from city-road-connected-p nil)))
     ;; Zero-alloc generation-stamped BFS along paved roads & Moon Bridges (max 24 steps)
+    ;; Pre-stamp all other friendly cities into *road-goal* for O(1) arrival checks inside BFS!
     (let ((vgen *road-vgen*)
+          (goal *road-goal*)
           (queue *road-queue*)
           (gen (logand #xffffffff (1+ *road-gen*)))
           (start-idx (+ cq (the (integer 0 65536) (* cr w))))
@@ -339,11 +343,21 @@
       (declare (type (unsigned-byte 32) gen)
                (type (integer 0 65536) start-idx)
                (type (integer 0 2048) head tail))
-      (when (zerop gen) (fill vgen 0) (setf gen 1))
+      (when (zerop gen)
+        (fill vgen 0)
+        (fill goal 0)
+        (setf gen 1))
       (setf *road-gen* gen
             (aref vgen start-idx) gen
             (aref queue 0) (logior cq (ash cr 8))
             tail 1)
+      (dolist (oc (camp-cities camp))
+        (when (and (= (city-house-id oc) hid) (/= (city-id oc) cid))
+          (let ((oidx (+ (the (integer 0 256) (city-q oc))
+                         (the (integer 0 65536) (* (the (integer 0 256) (city-r oc)) w)))))
+            (declare (type (integer 0 65536) oidx))
+            (when (< oidx 2048)
+              (setf (aref goal oidx) gen)))))
       (loop while (< head tail) do
         (let* ((pqr (aref queue head))
                (pq (logand pqr #xff))
@@ -359,12 +373,9 @@
                   (let* ((nhx (aref hexes nidx))
                          (nho (w:hex-owner nhx)))
                     (when (or (null nho) (= (the fixnum nho) hid))
-                      ;; Check if we reached another friendly city!
-                      (dolist (oc (camp-cities camp))
-                        (when (and (= (city-house-id oc) hid)
-                                   (/= (city-id oc) (city-id c))
-                                   (= (city-q oc) nq) (= (city-r oc) nr))
-                          (return-from city-road-connected-p t)))
+                      ;; O(1) friendly-city arrival check!
+                      (when (= (aref goal nidx) gen)
+                        (return-from city-road-connected-p t))
                       (when (and (or (w:hex-road-p nhx) (w:hex-bridge-p nhx))
                                  (< tail 2048))
                         (setf (aref vgen nidx) gen
