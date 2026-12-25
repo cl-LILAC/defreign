@@ -9,7 +9,8 @@
    :officer :officer-id :officer-name :officer-house-id :officer-age :officer-max-age
    :officer-cmd :officer-val :officer-gui :officer-stw :officer-loyalty :officer-ambition
    :officer-traits :officer-relic :officer-city-id :officer-army-id :officer-captive-by :officer-bust-seed
-   :officer-wins :officer-duels :officer-sieges :officer-epithet
+   :officer-wins :officer-duels :officer-sieges :officer-oath-ids :officer-epithet
+   :forge-sworn-oath :army-oath-bonus-p
    :predict-governor-build :governor-trait-perk-summary :army-combat-power :house-military-power :house-has-tech-p
    :city :city-id :city-name :city-house-id :city-q :city-r :city-pop :city-wall-level
    :city-granary-p :city-academy-p :city-port-p :city-wonder-p :city-wonder-turns
@@ -63,7 +64,8 @@
   (bust-seed 1 :type fixnum)
   (wins 0 :type fixnum)
   (duels 0 :type fixnum)
-  (sieges 0 :type fixnum))
+  (sieges 0 :type fixnum)
+  (oath-ids nil :type list))
 
 (defstruct city
   (id 0 :type fixnum)
@@ -1438,6 +1440,35 @@
 (defun officer-has-trait-p (o trait)
   (and o (member trait (officer-traits o)) t))
 
+(defun forge-sworn-oath (camp o1-id o2-id)
+  "Forge a Sworn Brotherhood Oath between two same-house officers (+6 Loyalty each, +10% battle cohesion)."
+  (let ((o1 (find-officer camp o1-id))
+        (o2 (find-officer camp o2-id)))
+    (when (and o1 o2 (not (eql o1-id o2-id))
+               (eql (officer-house-id o1) (officer-house-id o2))
+               (not (member o2-id (officer-oath-ids o1))))
+      (pushnew o2-id (officer-oath-ids o1))
+      (pushnew o1-id (officer-oath-ids o2))
+      (setf (officer-loyalty o1) (min 100 (+ (officer-loyalty o1) 6))
+            (officer-loyalty o2) (min 100 (+ (officer-loyalty o2) 6)))
+      (let* ((h (find-house camp (officer-house-id o1)))
+             (msg (format nil "SWORN OATH! ~a & ~a swore brotherhood on the field (+10% ATK/HP cohesion when paired)!"
+                          (officer-name o1) (officer-name o2))))
+        (record-chronicle camp :court msg)
+        (when (and h (house-player-p h))
+          (push msg (camp-dispatch camp))))
+      t)))
+
+(defun army-oath-bonus-p (camp a)
+  "T when Army A's General shares a Sworn Brotherhood Oath with at least one Lieutenant in the same Banner."
+  (let ((gid (and a (army-general-id a))))
+    (when gid
+      (let ((g (find-officer camp gid)))
+        (and g
+             (or (and (army-lt1-id a) (member (army-lt1-id a) (officer-oath-ids g)))
+                 (and (army-lt2-id a) (member (army-lt2-id a) (officer-oath-ids g))))
+             t)))))
+
 (defun choose-tactical-formation (h arena opponent-formation &key general-gui default-formation rng)
   "Select a smart tactical battle formation for an AI house based on arena, tech, officer guile, and counter-triangle."
   (let* ((cdef (d:find-culture (house-culture-id h)))
@@ -1485,10 +1516,13 @@
                        (append (list inf inf rng)
                                (when (>= (city-wall-level def-c) 2) (list inf))
                                (when (>= (city-pop def-c) 6) (list rng))))))
-         ;; Apply Canon, Lost Archive & Officer Trait modifiers deterministically!
+         ;; Apply Canon, Lost Archive, Officer Trait & Sworn Brotherhood Oath modifiers deterministically!
+         (att-oath-p (army-oath-bonus-p camp att-a))
+         (def-oath-p (and def-a (army-oath-bonus-p camp def-a)))
          (att-hp-m (* (if (house-has-tech-p ah :blood-bronze-plates) 1.15f0 1.0f0)
                       (if (house-has-tech-p ah :imperial-drills) 1.10f0 1.0f0)
-                      (if (officer-has-trait-p ag :disciplined) 1.10f0 1.0f0)))
+                      (if (officer-has-trait-p ag :disciplined) 1.10f0 1.0f0)
+                      (if att-oath-p 1.10f0 1.0f0)))
          (near-fort-p (some (lambda (fhx)
                               (and (eq (w:hex-improvement fhx) :frontier-fort)
                                    (eql (w:hex-owner fhx) (house-id dh))))
@@ -1497,17 +1531,20 @@
                       (if (house-has-tech-p dh :imperial-drills) 1.10f0 1.0f0)
                       (if (officer-has-trait-p dg :disciplined) 1.10f0 1.0f0)
                       (if (officer-has-trait-p dg :iron-wall) 1.15f0 1.0f0)
-                      (if near-fort-p 1.15f0 1.0f0)))
+                      (if near-fort-p 1.15f0 1.0f0)
+                      (if def-oath-p 1.10f0 1.0f0)))
          (att-atk-m (* (if (and (eq arena :water) (house-has-tech-p ah :deep-water-fleets)) 1.15f0 1.0f0)
                        (if (and (eq arena :ford) (house-has-tech-p ah :river-ambush-lore)) 1.10f0 1.0f0)
                        (if (and (eq arena :ford) (officer-has-trait-p ag :ford-warden)) 1.12f0 1.0f0)
                        (if (and (eq arena :water) (officer-has-trait-p ag :river-rat)) 1.12f0 1.0f0)
-                       (if (officer-has-trait-p ag :shock-rider) 1.10f0 1.0f0)))
+                       (if (officer-has-trait-p ag :shock-rider) 1.10f0 1.0f0)
+                       (if att-oath-p 1.10f0 1.0f0)))
          (def-atk-m (* (if (and (eq arena :water) (house-has-tech-p dh :deep-water-fleets)) 1.15f0 1.0f0)
                        (if (and (eq arena :ford) (house-has-tech-p dh :river-ambush-lore)) 1.10f0 1.0f0)
                        (if (and (eq arena :ford) (officer-has-trait-p dg :ford-warden)) 1.12f0 1.0f0)
                        (if (and (eq arena :water) (officer-has-trait-p dg :river-rat)) 1.12f0 1.0f0)
-                       (if (officer-has-trait-p dg :shock-rider) 1.10f0 1.0f0)))
+                       (if (officer-has-trait-p dg :shock-rider) 1.10f0 1.0f0)
+                       (if def-oath-p 1.10f0 1.0f0)))
          (att-shock (+ (if (house-has-tech-p ah :eclipsed-banners) 10f0 0f0)
                        (if (house-has-tech-p ah :star-cartography) 4f0 0f0)
                        (if (and (eq (army-ritual att-a) :wind-fire) (house-has-tech-p ah :ashen-wind-sails)) 6f0 0f0)
@@ -1649,7 +1686,14 @@
                         (officer-val ag) (min 99 (+ (officer-val ag) (if duel-win 4 2)))
                         (officer-loyalty ag) (min 100 (+ (officer-loyalty ag) (if (or duel-win dc) 6 4))))))
               (when l1 (incf (officer-wins l1)) (setf (officer-cmd l1) (min 99 (+ (officer-cmd l1) 1)) (officer-gui l1) (min 99 (+ (officer-gui l1) 1)) (officer-loyalty l1) (min 100 (+ (officer-loyalty l1) 3))))
-              (when l2 (incf (officer-wins l2)) (setf (officer-cmd l2) (min 99 (+ (officer-cmd l2) 1)) (officer-gui l2) (min 99 (+ (officer-gui l2) 1)) (officer-loyalty l2) (min 100 (+ (officer-loyalty l2) 3))))))
+              (when l2 (incf (officer-wins l2)) (setf (officer-cmd l2) (min 99 (+ (officer-cmd l2) 1)) (officer-gui l2) (min 99 (+ (officer-gui l2) 1)) (officer-loyalty l2) (min 100 (+ (officer-loyalty l2) 3))))
+              ;; Organic RotK Sworn Brotherhood Oath when General & Lt triumph together!
+              (when (and ag (or (>= (officer-wins ag) 2) (plusp (officer-duels ag))))
+                (cond
+                  ((and l1 (not (member (officer-id l1) (officer-oath-ids ag))))
+                   (forge-sworn-oath camp (officer-id ag) (officer-id l1)))
+                  ((and l2 (not (member (officer-id l2) (officer-oath-ids ag))))
+                   (forge-sworn-oath camp (officer-id ag) (officer-id l2)))))))
           (when def
             (when (and (b:battle-captured-p bat) (army-general-id def) att)
               (let ((g (find-officer camp (army-general-id def))))
@@ -2469,7 +2513,8 @@
                                            :loyalty (officer-loyalty o) :amb (officer-ambition o) :traits (officer-traits o)
                                            :relic (officer-relic o) :city (officer-city-id o) :army (officer-army-id o)
                                            :captive (officer-captive-by o) :bust (officer-bust-seed o)
-                                           :wins (officer-wins o) :duels (officer-duels o) :sieges (officer-sieges o)))
+                                           :wins (officer-wins o) :duels (officer-duels o) :sieges (officer-sieges o)
+                                           :oaths (officer-oath-ids o)))
                                    (camp-officers camp)))
            out)))))
   path)
@@ -2538,7 +2583,8 @@
                                                    :relic (getf o :relic) :city-id (getf o :city) :army-id (getf o :army)
                                                    :captive-by (getf o :captive) :bust-seed (getf o :bust)
                                                    :wins (or (getf o :wins) 0) :duels (or (getf o :duels) 0)
-                                                   :sieges (or (getf o :sieges) 0)))
+                                                   :sieges (or (getf o :sieges) 0)
+                                                   :oath-ids (getf o :oaths)))
                                    (getf pl :officers)))))
       (dolist (c (camp-cities camp)) (claim-commandery camp c))
       ;; Re-apply exact saved hex ownership (for overlapping borders & forward Frontier Forts)

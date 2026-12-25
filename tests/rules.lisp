@@ -1089,6 +1089,41 @@
                   (setf all-eq nil)))))
           (check "Single-BFS-per-house supply field is 100% bit-identical to per-army BFS across friendly, enemy & blocked hexes"
                  all-eq)))
+
+      ;; 66. P93 RotK Sworn Brotherhood Oaths (+10% Battle Cohesion, Loyalty Boost, Chronicle & Save/Load)
+      (let* ((ocamp (s:make-campaign* :seed 20261224))
+             (ph (s:player-house ocamp))
+             (pid (s:house-id ph))
+             (st (find :settler (s:house-armies ocamp pid) :key #'s:army-kind))
+             (cap (s:found-city ocamp (s:army-id st)))
+             (ban (find :banner (s:house-armies ocamp pid) :key #'s:army-kind))
+             (gen (s:find-officer ocamp (s:army-general-id ban)))
+             (lt1 (s:find-officer ocamp (s:army-lt1-id ban)))
+             (opath "build/test-oath-save.lisp"))
+        (declare (ignore cap))
+        (setf (s:officer-wins gen) 1
+              (s:officer-loyalty gen) 72
+              (s:officer-loyalty lt1) 70)
+        (let* ((bat-pre (s::make-clash-battle ocamp ban nil (first (s:camp-cities ocamp)) (s:army-q ban) (s:army-r ban)))
+               (hp-pre  (b:bsquad-max-hp (find :att (b:battle-squads bat-pre) :key #'b:bsquad-side)))
+               (bat0 (b:make-battle* :seed 91 :arena :field :att-squads '(:bastion-pike :bastion-pike :bastion-pike) :def-squads '(:bronze-spear)))
+               (cl (s::make-pending-clash :att-army-id (s:army-id ban) :def-army-id nil :city-id nil
+                                          :q (s:army-q ban) :r (s:army-r ban) :battle bat0)))
+          (push cl (s:camp-pending-clashes ocamp))
+          (s:apply-battle-outcome ocamp cl)
+          (let* ((oath-ok (s:army-oath-bonus-p ocamp ban))
+                 (bat-post (s::make-clash-battle ocamp ban nil (first (s:camp-cities ocamp)) (s:army-q ban) (s:army-r ban)))
+                 (hp-post  (b:bsquad-max-hp (find :att (b:battle-squads bat-post) :key #'b:bsquad-side))))
+            (s:save-campaign ocamp opath)
+            (let* ((ocamp2 (s:load-campaign opath))
+                   (ban2 (s:find-army ocamp2 (s:army-id ban))))
+              (check "Sworn Brotherhood Oath forges organically on victory, grants +10% ATK/HP cohesion & persists in v2 saves"
+                     (and oath-ok
+                          (member (s:officer-id lt1) (s:officer-oath-ids gen))
+                          (>= (s:officer-loyalty gen) 80)
+                          (> hp-post hp-pre)
+                          (s:army-oath-bonus-p ocamp2 ban2)
+                          (some (lambda (e) (search "SWORN OATH!" (fourth e))) (s:camp-chronicle ocamp))))))))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

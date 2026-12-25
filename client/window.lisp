@@ -402,8 +402,9 @@
              (lt2 (and (s:army-lt2-id a) (s:find-officer camp (s:army-lt2-id a)))))
          (when (or lt1 lt2)
            (put c (+ x 14) row +gold+
-                (format nil "Lts: ~{~a~^, ~}"
-                        (remove nil (list (and lt1 (s:officer-name lt1)) (and lt2 (s:officer-name lt2))))))
+                (format nil "Lts: ~{~a~^, ~}~a"
+                        (remove nil (list (and lt1 (s:officer-name lt1)) (and lt2 (s:officer-name lt2))))
+                        (if (s:army-oath-bonus-p camp a) " [OATH +10%]" "")))
            (incf row 19)))
        (put c (+ x 14) row +ink+ (format nil "Supply Tether: ~d%   Morale: ~d%" (s:army-supply a) (s:army-morale a))) (incf row 18)
        (paint-bar c (+ x 14) row (- w 28) 10 (s:army-supply a) (if (zerop (s:army-supply a)) +bad+ +ok+)) (incf row 18)
@@ -1608,7 +1609,10 @@
              ;; Left Wing: Attacker General & Stats
              (put c (+ bx 126) (+ by 48) +gold+ (b:battle-att-name bat))
              (put c (+ bx 126) (+ by 70) +ink+  (format nil "Gen. ~a" (b:battle-att-gen-name bat)))
-             (put c (+ bx 126) (+ by 92) +jade+ (format nil "VAL ~d · Morale ~d%" (b:battle-att-val bat) (round (b:battle-att-morale bat))))
+             (put c (+ bx 126) (+ by 92) +jade+
+                  (format nil "VAL ~d · Morale ~d%~a"
+                          (b:battle-att-val bat) (round (b:battle-att-morale bat))
+                          (if (and att-a (s:army-oath-bonus-p camp att-a)) " · OATH +10%" "")))
              (put c (+ bx 126) (+ by 114) +muted+ (format nil "Formation: ~a" (d:formation-name att-f)))
              (put c (+ bx 126) (+ by 134) +jade+ (format nil "Ritual: ~a" (if (b:battle-att-ritual bat) (d:ritual-name (d:find-ritual (b:battle-att-ritual bat))) "None")))
              ;; Right Wing: Defender General & Stats
