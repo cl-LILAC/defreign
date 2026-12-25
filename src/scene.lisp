@@ -1230,7 +1230,7 @@
           (:summer (values 156 152 104))
           (:autumn (values 186 154 96))
           (:winter (values 174 186 184)))
-    ;; Distant ink-wash shan-shui horizon peaks, foothills & pines (always behind arena ground)
+    ;; Distant ink-wash shan-shui horizon peaks, drifting valley mist clouds, celestial omen sky & pines!
     (r:with-z-bias (surf 2600f0)
       (let ((mr (if (eq season :winter) 168 128))
             (mg (if (eq season :winter) 178 130))
@@ -1239,10 +1239,36 @@
         (r:draw-cone surf *tex-rock* -220 -290 0 96 108 (- mr 10) (- mg 8) (- mb 6))
         (r:draw-cone surf *tex-rock*  -85 -340 0 165 192 (+ mr 4) (+ mg 4) (+ mb 4))
         (r:draw-cone surf *tex-rock*   95 -295 0 92 104 (- mr 8) (- mg 6) (- mb 4))
-        (r:draw-cone surf *tex-rock*  235 -330 0 158 178 (- mr 4) (- mg 4) mb))
+        (r:draw-cone surf *tex-rock*  235 -330 0 158 178 (- mr 4) (- mg 4) mb)
+        ;; Drifting shan-shui ink-wash mist clouds gliding across the distant mountain foothills
+        (dotimes (mi 3)
+          (let* ((fmi (float mi 1f0))
+                 (mx (+ -250f0 (* fmi 250f0) (* 36f0 (sin (+ (* anim-phase 0.25f0) (* fmi 1.7f0))))))
+                 (mz (+ 22f0 (* fmi 10f0))))
+            (r:sprite surf *tex-mist* mx -284f0 mz 155f0
+                      (if (eq season :autumn) 236 226) (if (eq season :autumn) 220 234) (if (eq season :autumn) 198 228)
+                      :mode :mix :alpha 122))))
       (draw-tree-3d surf -350 -205 0 1.2f0 season)
       (draw-tree-3d surf -295 -225 0 1.0f0 season)
       (draw-tree-3d surf  325 -210 0 1.15f0 season))
+    ;; Celestial Omen Sky Phenomenon framed cleanly in the mountain valley horizon below the Battle HUD!
+    (let ((omen (b:battle-omen bat)))
+      (when (member omen '(:blood-eclipse :amber-comet :pale-aurora))
+        (r:with-z-bias (surf 2000f0)
+          (case omen
+            (:blood-eclipse
+             (r:sprite surf *tex-mist* 215f0 -285f0 46f0 86f0 236 74 44 :mode :add :alpha 235)
+             (r:sprite surf *tex-mist* 215f0 -284f0 46f0 52f0 254 148 68 :mode :add :alpha 230)
+             (r:sprite surf *tex-mist* 215f0 -283f0 46f0 36f0 22  10 14 :mode :mix :alpha 252))
+            (:amber-comet
+             (let ((cx (+ -215f0 (* 24f0 (sin (* anim-phase 0.5f0))))))
+               (r:streak surf *tex-ice* cx -285f0 44f0 (- cx 96f0) -285f0 70f0 16f0 4f0 250 188 78 :mode :add :alpha 205)
+               (r:sprite surf *tex-mist* cx -285f0 44f0 46f0 255 218 112 :mode :add :alpha 240)))
+            (:pale-aurora
+             (dotimes (ai 4)
+               (let ((ax (+ -240f0 (* (float ai 1f0) 155f0))))
+                 (r:streak surf *tex-ice* ax -285f0 26f0 (+ ax 82f0) -285f0 (+ 58f0 (* 12f0 (sin (+ (* anim-phase 1.4f0) (float ai 1f0)))))
+                           28f0 10f0 112 238 208 :mode :add :alpha 145))))))))
     (case arena
       (:water
        (r:with-z-bias (surf 1400f0)

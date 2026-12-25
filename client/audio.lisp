@@ -59,7 +59,7 @@
         (write-le16 buf (+ 44 (* i 2)) s)))))
 
 (defparameter *all-cues*
-  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin))
+  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade))
 
 (defun synthesize-cue-wav (cue)
   "Synthesize a procedural antiquity SFX cue to 16-bit mono PCM WAV bytes."
@@ -79,7 +79,9 @@
                 (:revolt  0.65f0)
                 (:scroll  0.26f0)
                 (:omen    0.72f0)
-                (:coin    0.24f0)))
+                (:coin    0.24f0)
+                (:plunder 0.48f0)
+                (:blockade 0.62f0)))
          (n (round (* dur *sample-rate*)))
          (samples (make-array n :element-type 'single-float :initial-element 0f0))
          (twopi (* 2.0d0 pi))
@@ -214,7 +216,23 @@
                                    (t (- ti 0.12d0))))
                          (env (* (min 1.0d0 (* lt 180.0d0)) (exp (* -22.0d0 lt)))))
                     (* 0.22d0 env (+ (sin (* twopi nf lt))
-                                     (* 0.30d0 (sin (* twopi (* 1.49d0 nf) lt))))))))))
+                                     (* 0.30d0 (sin (* twopi (* 1.49d0 nf) lt)))))))
+                 (:plunder
+                  ;; Imperial Treasury War Indemnity: low bronze triumph gong + shimmering cash-coin cascade!
+                  (let* ((gong (* (min 1.0d0 (* ti 60.0d0)) (exp (* -5.5d0 ti))
+                                  (+ (* 0.65d0 (sin (* twopi 196.0d0 ti)))
+                                     (* 0.35d0 (sin (* twopi 293.7d0 ti))))))
+                         (clink-f (cond ((< ti 0.12d0) 1760.0d0) ((< ti 0.24d0) 2349.3d0) (t 2637.0d0)))
+                         (lt (mod ti 0.12d0))
+                         (coins (* (min 1.0d0 (* lt 160.0d0)) (exp (* -20.0d0 lt))
+                                   (sin (* twopi clink-f lt)))))
+                    (* 0.28d0 (+ (* 0.60d0 gong) (* 0.40d0 coins)))))
+                 (:blockade
+                  ;; Resonant harbor bronze fog-bell + hollow wooden hull resonance (D3 + A3 beating)
+                  (let ((env (* (min 1.0d0 (* ti 35.0d0)) (exp (* -3.6d0 ti)))))
+                    (* 0.32d0 env (+ (sin (* twopi 146.8d0 ti))
+                                     (* 0.58d0 (sin (* twopi 149.2d0 ti)))
+                                     (* 0.42d0 (sin (* twopi 220.0d0 ti))))))))))
         (setf (aref samples i) (float val 1f0))))
     (encode-pcm16-wav samples)))
 
