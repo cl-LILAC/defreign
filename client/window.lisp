@@ -379,7 +379,11 @@
            (incf row 19)))
        (put c (+ x 14) row +ink+ (format nil "Supply Tether: ~d%   Morale: ~d%" (s:army-supply a) (s:army-morale a))) (incf row 18)
        (paint-bar c (+ x 14) row (- w 28) 10 (s:army-supply a) (if (zerop (s:army-supply a)) +bad+ +ok+)) (incf row 18)
-       (put c (+ x 14) row +muted+ (format nil "Squads (~d):" (length (s:army-squads a)))) (incf row 19)
+       (multiple-value-bind (pwr era) (s:army-combat-power camp a)
+         (put c (+ x 14) row +muted+
+              (format nil "Squads (~d) · Era ~a · Pwr ~d"
+                      (length (s:army-squads a)) (nth (max 0 (min 3 (1- era))) '("I" "II" "III" "IV")) pwr)))
+       (incf row 19)
        (dolist (uid (subseq (s:army-squads a) 0 (min 5 (length (s:army-squads a)))))
          (let ((ud (d:find-unit uid)))
            (put c (+ x 22) row +ink+ (format nil "- ~a" (if ud (d:unit-name ud) uid)))
@@ -408,6 +412,12 @@
                (put c (+ x 118) (+ row 84) +jade+
                     (format nil "~a" (string-capitalize (substitute #\Space #\- (symbol-name (first (s:officer-traits off)))))))))
          (incf row 116))
+       (when (plusp (s:city-besieged-turns ct))
+         (let ((pen (min 55 (* 15 (s:city-besieged-turns ct)))))
+           (canvas-fill-rect c (+ x 14) row (- w 28) 22 #x2b1210ff)
+           (put c (+ x 20) (+ row 3) +bad+
+                (format nil "BESIEGED T~d · Gate -~d% · Prod -50%" (s:city-besieged-turns ct) pen))
+           (incf row 26)))
        (put c (+ x 14) row +muted+ "City & Commandery Queue:") (incf row 20)
        (if (s:city-queue ct)
            (dolist (qi (subseq (s:city-queue ct) 0 (min 3 (length (s:city-queue ct)))))

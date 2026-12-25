@@ -10,7 +10,7 @@
    :officer-cmd :officer-val :officer-gui :officer-stw :officer-loyalty :officer-ambition
    :officer-traits :officer-relic :officer-city-id :officer-army-id :officer-captive-by :officer-bust-seed
    :officer-wins :officer-duels :officer-sieges
-   :predict-governor-build
+   :predict-governor-build :army-combat-power
    :city :city-id :city-name :city-house-id :city-q :city-r :city-pop :city-wall-level
    :city-granary-p :city-academy-p :city-port-p :city-wonder-p :city-wonder-turns
    :city-governor-id :city-mandate :city-queue :city-prod-bank :city-besieged-turns
@@ -204,6 +204,19 @@
                   (* 60 (length (house-relics h)))
                   (if (some #'city-wonder-p cities) 400 0))))
     (if (house-has-tech-p h :celestial-accord) (* 2 base) base)))
+
+(defun army-combat-power (camp a)
+  "Estimate Banner Army combat strength & highest squad Era as (values power max-era)."
+  (let* ((gen (and (army-general-id a) (find-officer camp (army-general-id a))))
+         (val (if gen (officer-val gen) 60))
+         (max-era 1)
+         (raw 0))
+    (dolist (uid (army-squads a))
+      (let ((ud (or (d:find-unit uid) (first d:*unit-defs*))))
+        (setf max-era (max max-era (d:unit-era ud)))
+        (incf raw (+ (d:unit-hp ud) (* 3 (d:unit-atk ud)) (* 2 (d:unit-def ud))))))
+    (values (max 10 (round (* raw (/ (+ 70 val) 130f0) (/ (max 30 (army-morale a)) 100f0))))
+            max-era)))
 
 (defun reveal-around (camp hid q r radius)
   (let ((bit (ash 1 (mod hid 30))))
@@ -1041,12 +1054,22 @@
                 (queue-city-build camp (city-id c) pick (and tile (w:hex-q tile)) (and tile (w:hex-r tile))))
               (run-governor-mandate camp c)))))
 
-    ;; 4. Banner Army Campaign Orders (Relieve Besieged Cities, Excavate Monoliths, Storm War Targets!)
+    ;; 3b. Allied & Vassal Houses share border scouting vision with the Player!
+    (let ((ph (player-house camp)))
+      (when (and ph (member (house-treaty-with camp (house-id ph) hid) '(:alliance :vassal)))
+        (dolist (c cities) (reveal-around camp (house-id ph) (city-q c) (city-r c) 4))))
+
+    ;; 4. Banner Army Campaign Orders (Relieve Besieged Home/Allied Cities, Excavate Monoliths, Storm War Targets!)
     (dolist (a banners)
       (setf (army-formation a) (d:culture-formation cdef))
       (when (and (null (army-ritual a)) (house-has-tech-p h :wind-calling))
         (setf (army-ritual a) (if (eq cid :marsh-starseers) :battle-fog :wind-fire)))
       (let* ((besieged-home (find-if (lambda (c) (plusp (city-besieged-turns c))) cities))
+             (besieged-ally (find-if (lambda (c)
+                                       (and (plusp (city-besieged-turns c))
+                                            (not (eql (city-house-id c) hid))
+                                            (member (house-treaty-with camp hid (city-house-id c)) '(:alliance :vassal))))
+                                     (camp-cities camp)))
              (wonder-threat (find-if (lambda (ec)
                                        (and (city-wonder-p ec)
                                             (not (eql (city-house-id ec) hid))
@@ -1072,6 +1095,8 @@
         (cond
           (besieged-home
            (setf (army-target-q a) (city-q besieged-home) (army-target-r a) (city-r besieged-home)))
+          ((and besieged-ally (>= (army-morale a) 60))
+           (setf (army-target-q a) (city-q besieged-ally) (army-target-r a) (city-r besieged-ally)))
           ((and target-ec
                 (>= (army-morale a) (if (>= (city-wall-level target-ec) 2) 68 62))
                 (>= (army-supply a) 50)
