@@ -22,7 +22,7 @@
         +jade+    #x5a9e8fff +ok+      #x63c291ff +bad+      #xe35c4aff
         +rival+   #x4b70abff +veil+    #x0b0f0fd8))
 
-(defparameter *lenses* #(:clean :supply :loyalty :yields :fog))
+(defparameter *lenses* #(:clean :supply :loyalty :yields :diplomacy :fog))
 (defparameter *tile-builds* #(:terraced-farm :river-port :iron-mine :stone-road :watchtower :frontier-fort))
 (defparameter *city-builds* #(:granary :academy :citadel-walls :settler-expedition
                               :levy-infantry :levy-ranged :levy-cavalry :levy-siege :levy-ritualist :grand-wonder))
@@ -671,8 +671,8 @@
                (put c (+ cx-card 16) (+ cy-card 210) +jade+ "[A] Stipend (+16 Loy, 60C)")
                (put c (+ cx-card 16) (+ cy-card 230) +jade+ "[G] Appoint Governor")
                (put c (+ cx-card 16) (+ cy-card 248) +jade+ "[L] Assign Lt (+1/6 Banner)")))))
-        (3 ;; DIPLOMACY (LEAN CIV II TREATIES)
-         (put c (+ bx 18) ry +jade+ "Procedural Cultural Rival Houses · [A] Cycle Treaty (Peace/Trade/Alliance/War) · [X] Toggle War/Peace")
+        (3 ;; DIPLOMACY (CIV II TREATIES + LIVE 3D RIVAL WARLORD BUST DOSSIER!)
+         (put c (+ bx 18) ry +jade+ "Rival Houses · [A] Cycle Treaty · [G] Silk Gift (-80C) · [X] War/Peace · [L] Demand Vassal")
          (incf ry 30)
          (loop for rh in items for i from 0
                for is-sel = (= i sel)
@@ -681,13 +681,59 @@
                for rcities = (length (s:house-cities camp (s:house-id rh)))
                for rarmies = (length (s:house-armies camp (s:house-id rh)))
                while (< ry (+ by bh -40)) do
-           (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 4) (- bw 28) 28 #x243430ff))
+           (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 4) (- bw 370) 28 #x243430ff))
            (put c (+ bx 20) ry (if is-sel +gold+ +ink+)
-                (format nil "~a~22a | ~18a | Cities: ~2d  Armies: ~2d | Treaty: "
+                (format nil "~a~12a | ~20a | ~2dC ~2dA | "
                         (if is-sel "> " "  ") (s:house-name rh) (d:culture-name cdef) rcities rarmies))
-           (put c (+ bx 680) ry (ecase tr (:war +bad+) (:alliance +ok+) (:trade +gold+) (:vassal +jade+) (:peace +muted+))
+           (put c (+ bx 516) ry (ecase tr (:war +bad+) (:alliance +ok+) (:trade +gold+) (:vassal +jade+) (:peace +muted+))
                 (string-upcase (symbol-name tr)))
-           (incf ry 30)))
+           (incf ry 32))
+         ;; Live 3D Sculpted Rival Warlord Bust & Cultural Dossier Card!
+         (let ((sel-h (and (plusp cnt) (nth sel items))))
+           (when sel-h
+             (let* ((cw-card 322) (ch-card 302)
+                    (cx-card (+ bx bw (- cw-card) -18))
+                    (cy-card (+ by 76))
+                    (cdef (d:find-culture (s:house-culture-id sel-h)))
+                    (tr (s:house-treaty-with camp pid (s:house-id sel-h)))
+                    (r-off (first (s:house-officers camp (s:house-id sel-h))))
+                    (quote-txt
+                      (cond
+                        ((eq tr :vassal) "\"We kneel beneath your Imperial Seal.\"")
+                        ((eq tr :war)
+                         (case (s:house-culture-id sel-h)
+                           (:steppe-horselords "\"Our hoofbeats shall shatter your gates!\"")
+                           (:mountain-smiths   "\"Our bronze rams will test your masonry!\"")
+                           (:marsh-starseers   "\"The river mist shall swallow your banners!\"")
+                           (t                  "\"Your usurpation ends at the next ford!\"")))
+                        ((member tr '(:trade :alliance))
+                         "\"May our grain barges ply the river in harmony.\"")
+                        (t "\"Keep your banners on your side of the valley.\""))))
+               (lacquer-box c cx-card cy-card cw-card ch-card #x131b19ff)
+               (canvas-fill-rect c (+ cx-card 4) (+ cy-card 4) (- cw-card 8) 2 +gold+)
+               (when r-off
+                 (unless (stage-bust-foe v) (setf (stage-bust-foe v) (make-rgba-canvas +bust-w+ +bust-h+)))
+                 (unless (eq (bust-foe-for v) r-off)
+                   (setf (bust-foe-for v) r-off)
+                   (sc:render-officer-bust-3d (surf-bust v) r-off :yaw -0.25f0)
+                   (upload-surface (surf-bust v) (stage-bust-foe v)))
+                 (canvas-fill-rect c (+ cx-card 14) (+ cy-card 16) 98 108 #x0a0f0eff)
+                 (blit-nearest c (stage-bust-foe v) (surf-bust v) (+ cx-card 16) (+ cy-card 18) 94 104))
+               (put c (+ cx-card 120) (+ cy-card 20) +gold+ (s:house-name sel-h))
+               (put c (+ cx-card 120) (+ cy-card 42) +jade+ (d:culture-name cdef))
+               (put c (+ cx-card 120) (+ cy-card 64) +ink+
+                    (format nil "Form: ~a" (d:formation-name (d:find-formation (d:culture-formation cdef)))))
+               (put c (+ cx-card 120) (+ cy-card 86) (ecase tr (:war +bad+) (:alliance +ok+) (:trade +gold+) (:vassal +jade+) (:peace +muted+))
+                    (format nil "Treaty: ~a" (string-upcase (symbol-name tr))))
+               (put c (+ cx-card 120) (+ cy-card 108) +muted+
+                    (format nil "Techs: ~d · Score ~d" (length (s:house-techs sel-h)) (s:house-score camp sel-h)))
+               (let ((qy (+ cy-card 138)))
+                 (dolist (ln (wrap-text quote-txt 34))
+                   (put c (+ cx-card 16) qy +ink+ ln)
+                   (incf qy 20)))
+               (put c (+ cx-card 16) (+ cy-card 212) +jade+ "[G] Silk Gift (-80C -> Upgrade)")
+               (put c (+ cx-card 16) (+ cy-card 234) +gold+ "[L] Demand Vassal (if <=1 City)")
+               (put c (+ cx-card 16) (+ cy-card 256) +muted+ "[A] Cycle · [X] Toggle War/Peace")))))
         (4 ;; COMMANDERY CITIES & 4 VICTORY PATHS
          (let* ((all-c (max 1 (length (s:camp-cities camp))))
                 (my-c (length items))
@@ -1580,33 +1626,47 @@
                        (view-mode v) :city-build
                        (status-line v) (format nil "Opened City Build Queue for ~a." (s:city-name cur)))))))
            (:gov
-            (when (and (= tab 2) cur (null (s:officer-captive-by cur)))
-              (let* ((my-cities (s:house-cities camp pid))
-                     (cur-c (s:city-at camp (cur-q v) (cur-r v)))
-                     (target (or (and cur-c (eql (s:city-house-id cur-c) pid)
-                                      (not (eql (s:city-governor-id cur-c) (s:officer-id cur))) cur-c)
-                                 (find-if (lambda (ct) (null (s:city-governor-id ct))) my-cities)
-                                 (find-if (lambda (ct) (not (eql (s:city-governor-id ct) (s:officer-id cur)))) my-cities))))
-                (if (and target (s:appoint-governor camp (s:city-id target) (s:officer-id cur) (s:city-mandate target)))
-                    (progn (au:play-sfx :found)
-                           (setf (status-line v) (format nil "Appointed ~a as Governor of ~a!"
-                                                         (s:officer-name cur) (s:city-name target))))
-                    (setf (status-line v) "Cannot appoint Governor (need another city or non-General officer).")))))
+            (cond
+              ((and (= tab 2) cur (null (s:officer-captive-by cur)))
+               (let* ((my-cities (s:house-cities camp pid))
+                      (cur-c (s:city-at camp (cur-q v) (cur-r v)))
+                      (target (or (and cur-c (eql (s:city-house-id cur-c) pid)
+                                       (not (eql (s:city-governor-id cur-c) (s:officer-id cur))) cur-c)
+                                  (find-if (lambda (ct) (null (s:city-governor-id ct))) my-cities)
+                                  (find-if (lambda (ct) (not (eql (s:city-governor-id ct) (s:officer-id cur)))) my-cities))))
+                 (if (and target (s:appoint-governor camp (s:city-id target) (s:officer-id cur) (s:city-mandate target)))
+                     (progn (au:play-sfx :found)
+                            (setf (status-line v) (format nil "Appointed ~a as Governor of ~a!"
+                                                          (s:officer-name cur) (s:city-name target))))
+                     (setf (status-line v) "Cannot appoint Governor (need another city or non-General officer)."))))
+              ((and (= tab 3) cur)
+               (let ((nxt (s:send-diplomatic-gift camp (s:house-id cur))))
+                 (if nxt
+                     (progn (au:play-sfx :found)
+                            (setf (status-line v) (format nil "Silk Gift (-80C) secured ~a with ~a!"
+                                                          (string-upcase (symbol-name nxt)) (s:house-name cur))))
+                     (setf (status-line v) "Need 80 Coin & non-Allied Rival to send Diplomatic Silk Gift."))))))
            (:rt
             (when (and (= tab 2) cur (s:officer-captive-by cur))
               (s:resolve-captive camp (s:officer-id cur) :execute)
               (setf (status-line v) (format nil "Executed captive ~a (-3 Loyalty across court)." (s:officer-name cur)))))
            (:lt
-            (when (and (= tab 2) cur (null (s:officer-captive-by cur)))
-              (let* ((cur-a (s:army-at camp (cur-q v) (cur-r v)))
-                     (target (or (and cur-a (eql (s:army-house-id cur-a) pid) (eq (s:army-kind cur-a) :banner) cur-a)
-                                 (find-if (lambda (ar) (eq (s:army-kind ar) :banner))
-                                          (s:house-armies camp pid)))))
-                (if (and target (s:assign-lieutenant camp (s:army-id target) (s:officer-id cur)))
-                    (progn (au:play-sfx :found)
-                           (setf (status-line v) (format nil "Assigned ~a as Lieutenant of ~a (+1/6 stats)!"
-                                                         (s:officer-name cur) (s:army-name target))))
-                    (setf (status-line v) "Cannot assign Lieutenant (need a Banner Army and non-General officer)."))))))))
+            (cond
+              ((and (= tab 2) cur (null (s:officer-captive-by cur)))
+               (let* ((cur-a (s:army-at camp (cur-q v) (cur-r v)))
+                      (target (or (and cur-a (eql (s:army-house-id cur-a) pid) (eq (s:army-kind cur-a) :banner) cur-a)
+                                  (find-if (lambda (ar) (eq (s:army-kind ar) :banner))
+                                           (s:house-armies camp pid)))))
+                 (if (and target (s:assign-lieutenant camp (s:army-id target) (s:officer-id cur)))
+                     (progn (au:play-sfx :found)
+                            (setf (status-line v) (format nil "Assigned ~a as Lieutenant of ~a (+1/6 stats)!"
+                                                          (s:officer-name cur) (s:army-name target))))
+                     (setf (status-line v) "Cannot assign Lieutenant (need a Banner Army and non-General officer)."))))
+              ((and (= tab 3) cur)
+               (if (s:demand-vassalage camp (s:house-id cur))
+                   (progn (au:play-sfx :victory)
+                          (setf (status-line v) (format nil "~a knelt in permanent VASSALAGE!" (s:house-name cur))))
+                   (setf (status-line v) "Vassalage refused (requires >= 3 cities & Rival reduced to <= 1 city)."))))))))
       (:radial
        (let ((acts (radial-actions v)))
          (case act

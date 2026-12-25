@@ -31,7 +31,7 @@
    ;; Player & Governor commands
    :found-city :queue-city-build :appoint-governor :bestow-stipend :equip-relic :assign-lieutenant
    :order-army-march :set-army-formation :set-army-ritual :set-active-research
-   :set-treaty :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
+   :set-treaty :send-diplomatic-gift :demand-vassalage :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
    ;; WeGo Turn & Battle resolution
    :end-turn-wego :apply-battle-outcome :build-battle-report
    ;; Persistence
@@ -708,6 +708,34 @@
             (pb (assoc hid-a (house-treaties hb))))
         (if pa (setf (cdr pa) status) (push (cons hid-b status) (house-treaties ha)))
         (if pb (setf (cdr pb) status) (push (cons hid-a status) (house-treaties hb))))
+      t)))
+
+(defun send-diplomatic-gift (camp rival-id)
+  "Send an 80 Coin silk & bronze gift to RIVAL-ID, improving treaty status by one step."
+  (let* ((ph (player-house camp)) (pid (house-id ph))
+         (rh (find-house camp rival-id)))
+    (when (and ph rh (not (eql pid rival-id)) (>= (house-coin ph) 80))
+      (let* ((cur (house-treaty-with camp pid rival-id))
+             (nxt (case cur (:war :peace) (:peace :trade) (:trade :alliance) (t cur))))
+        (unless (eq nxt cur)
+          (decf (house-coin ph) 80)
+          (set-treaty camp pid rival-id nxt)
+          (record-chronicle camp :decree
+                            (format nil "Silk envoy secured ~a with ~a (-80 Coin)."
+                                    (string-capitalize (symbol-name nxt)) (house-name rh)))
+          nxt)))))
+
+(defun demand-vassalage (camp rival-id)
+  "Demand Vassalage submission from a weakened Rival (<= 1 city when player holds >= 3 cities)."
+  (let* ((ph (player-house camp)) (pid (house-id ph))
+         (rh (find-house camp rival-id))
+         (my-c (length (house-cities camp pid)))
+         (rc   (length (house-cities camp rival-id))))
+    (when (and ph rh (not (eql pid rival-id))
+               (not (eq (house-treaty-with camp pid rival-id) :vassal))
+               (>= my-c 3) (<= rc 1))
+      (set-treaty camp pid rival-id :vassal)
+      (record-chronicle camp :decree (format nil "~a knelt in Vassalage before your throne!" (house-name rh)))
       t)))
 
 (defun recruit-regional-officer (camp city-id)

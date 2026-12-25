@@ -289,6 +289,20 @@
       (check "v2 S-expr save/load preserves hex improvements, roads, bridges & active dilemma"
              (and (eq (w:hex-improvement lhx) :frontier-fort)
                   (w:hex-road-p lhx) (w:hex-bridge-p lhx)
-                  (not (null (s:camp-dilemma loaded))))))))
+                  (not (null (s:camp-dilemma loaded)))))))
+
+  ;; 22. P13 Diplomatic Silk Gift & Demand Vassalage
+  (let* ((riv (find-if-not #'s:house-player-p (s:camp-houses camp)))
+         (pid (s:house-id ph)))
+    (when riv
+      (incf (s:house-coin ph) 200)
+      (s:set-treaty camp pid (s:house-id riv) :peace)
+      (let ((c0 (s:house-coin ph)))
+        (check "send-diplomatic-gift spends 80 Coin and upgrades Peace -> Trade Pact"
+               (and (eq (s:send-diplomatic-gift camp (s:house-id riv)) :trade)
+                    (= (s:house-coin ph) (- c0 80))
+                    (eq (s:house-treaty-with camp pid (s:house-id riv)) :trade))))
+      (check "demand-vassalage refuses when player has fewer than 3 cities"
+             (null (s:demand-vassalage camp (s:house-id riv)))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
