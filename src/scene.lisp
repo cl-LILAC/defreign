@@ -155,16 +155,31 @@
                  (if (eq cid :steppe-horselords) 132 70)
                  (if (eq cid :steppe-horselords) 72  76))
     ;; 4 Corner Bastion Watchtowers
-    (dolist (off '((-46f0 . -42f0) (46f0 . -42f0) (-46f0 . 42f0) (46f0 . 42f0)))
-      (r:draw-box surf wall-tex (+ wx (car off)) (+ wy (cdr off)) (+ z0 8f0) 20f0 20f0 (+ wh 14f0)
-                  (max 0 (- wr 10)) (max 0 (- wg 10)) (max 0 (- wb 8)))
-      (unless (eq cid :mountain-smiths) ; Mountain Iron-Smiths use flat crenellated basalt keeps!
-        (r:with-z-bias (surf -18f0)
-          (r:draw-cone surf (if (eq cid :steppe-horselords) *tex-cloth* *tex-roof*)
-                       (+ wx (car off)) (+ wy (cdr off)) (+ z0 22f0 wh) 16f0 13f0
-                       (if (eq cid :steppe-horselords) 186 68)
-                       (if (eq cid :steppe-horselords) 148 74)
-                       (if (eq cid :steppe-horselords) 84  80)))))
+    (let ((winter-p (eq (s:camp-season camp) :winter)))
+      (when winter-p
+        ;; Crisp porcelain Winter snow-drifts resting atop the 4 citadel curtain walls!
+        (r:with-z-bias (surf -14f0)
+          (r:draw-box surf *tex-ice* wx (- wy 42f0) (+ z0 8f0 wh) 100f0 10f0 3f0 226 236 238)
+          (r:draw-box surf *tex-ice* wx (+ wy 42f0) (+ z0 8f0 wh) 100f0 10f0 3f0 226 236 238)
+          (r:draw-box surf *tex-ice* (- wx 46f0) wy (+ z0 8f0 wh) 10f0 90f0 3f0 222 232 234)
+          (r:draw-box surf *tex-ice* (+ wx 46f0) wy (+ z0 8f0 wh) 10f0 90f0 3f0 222 232 234)
+          ;; Snow-frost crown atop the Southern Gatehouse roof eaves
+          (r:draw-cone surf *tex-ice* wx (+ wy 42f0) (+ z0 31f0 wh) 20f0 12f0 230 238 242)))
+      (dolist (off '((-46f0 . -42f0) (46f0 . -42f0) (-46f0 . 42f0) (46f0 . 42f0)))
+        (r:draw-box surf wall-tex (+ wx (car off)) (+ wy (cdr off)) (+ z0 8f0) 20f0 20f0 (+ wh 14f0)
+                    (max 0 (- wr 10)) (max 0 (- wg 10)) (max 0 (- wb 8)))
+        (if (eq cid :mountain-smiths) ; Mountain Iron-Smiths use flat crenellated basalt keeps!
+            (when winter-p
+              (r:with-z-bias (surf -16f0)
+                (r:draw-box surf *tex-ice* (+ wx (car off)) (+ wy (cdr off)) (+ z0 22f0 wh) 18f0 18f0 3.5f0 226 236 238)))
+            (r:with-z-bias (surf -18f0)
+              (r:draw-cone surf (if (eq cid :steppe-horselords) *tex-cloth* *tex-roof*)
+                           (+ wx (car off)) (+ wy (cdr off)) (+ z0 22f0 wh) 16f0 13f0
+                           (if (eq cid :steppe-horselords) 186 68)
+                           (if (eq cid :steppe-horselords) 148 74)
+                           (if (eq cid :steppe-horselords) 84  80))
+              (when winter-p
+                (r:draw-cone surf *tex-ice* (+ wx (car off)) (+ wy (cdr off)) (+ z0 28f0 wh) 11f0 8f0 230 238 242))))))
     ;; Distinct Regional Inner Commandery Citadel Keep!
     (let ((dusk-alpha (if (member (s:camp-season camp) '(:autumn :winter)) 215 155))
           (grand-p (or (>= (s:city-wall-level c) 2) (>= (s:city-pop c) 6))))
@@ -1116,10 +1131,16 @@
                              (r:draw-box surf *tex-water* (+ wx 4f0)  (+ wy 22f0) (+ z1 2f0) 14f0 8f0 3f0 82 162 154)
                              (r:draw-box surf *tex-wood* (- wx 22f0) (- wy 12f0) z1 24f0 18f0 16f0 168 134 86)
                              (r:draw-cone surf *tex-roof* (- wx 22f0) (- wy 12f0) (+ z1 16f0) 20f0 12f0 96 78 52)
+                             (when (eq season :spring)
+                               ;; Spring blossoming orchard tree beside the terraced farmhouse!
+                               (r:draw-box surf *tex-wood* (- wx 34f0) (+ wy 10f0) z1 4f0 4f0 12f0 112 78 52)
+                               (r:draw-cone surf *tex-cloth* (- wx 34f0) (+ wy 10f0) (+ z1 11f0) 13f0 15f0 236 168 184))
                              (when (eq season :autumn)
-                               ;; Golden harvest wheat sheaves + glowing vermilion harvest lantern pole!
+                               ;; Golden harvest wheat sheaves, crimson persimmon orchard tree & glowing harvest lantern!
                                (r:draw-cone surf *tex-wheat* (+ wx 24f0) (+ wy 16f0) (+ z1 6f0) 8f0 12f0 232 194 92)
                                (r:draw-cone surf *tex-wheat* (+ wx 12f0) (+ wy 18f0) (+ z1 6f0) 7f0 11f0 226 184 86)
+                               (r:draw-box surf *tex-wood* (- wx 34f0) (+ wy 10f0) z1 4f0 4f0 12f0 104 72 48)
+                               (r:draw-cone surf *tex-cloth* (- wx 34f0) (+ wy 10f0) (+ z1 11f0) 13f0 16f0 218 112 46)
                                (r:draw-box surf *tex-wood* (- wx 8f0) (- wy 16f0) z1 3f0 3f0 24f0 112 82 54)
                                (r:draw-box surf *tex-cloth* (- wx 8f0) (- wy 16f0) (+ z1 22f0) 7f0 7f0 8f0 228 74 48)
                                (r:sprite surf *tex-mist* (- wx 8f0) (- wy 16f0) (+ z1 26f0) 24f0 254 196 88 :mode :add :alpha 185)
@@ -1164,6 +1185,12 @@
                              (r:draw-cone surf *tex-roof* (+ wx 18f0) wy (+ z1 32f0) 20f0 12f0 66 72 78)
                              (r:draw-box surf *tex-wood* (- wx 32f0) (- wy 12f0) (+ z1 14f0) 4f0 4f0 24f0 118 88 58)
                              (r:sprite surf *tex-mist* (- wx 32f0) (- wy 12f0) (+ z1 40f0) 22f0 250 198 92 :mode :add :alpha 175)
+                             ;; Stacked timber cargo crates, crimson-gold silk trade bale & harbor loading jib crane!
+                             (r:draw-box surf *tex-wood* (- wx 10f0) (- wy 8f0) (+ z1 14f0) 11f0 10f0 9f0 176 136 86)
+                             (r:draw-box surf *tex-wood* (- wx 19f0) (+ wy 2f0) (+ z1 14f0) 9f0 9f0 8f0 154 114 72)
+                             (r:draw-box surf *tex-cloth* (- wx 10f0) (- wy 8f0) (+ z1 23f0) 8f0 8f0 6f0 194 64 52)
+                             (r:draw-box surf *tex-wood* (- wx 4f0) (+ wy 12f0) (+ z1 14f0) 4f0 4f0 22f0 116 86 56)
+                             (r:draw-box surf *tex-wood* (- wx 12f0) (+ wy 16f0) (+ z1 32f0) 18f0 4f0 4f0 126 94 62)
                              ;; Moored river skiff bobbing beside pier
                              (let ((sb (* 2.5f0 (sin (* anim-phase 4f0)))))
                                (r:draw-box surf *tex-wood* (- wx 22f0) (+ wy 24f0) (+ z1 2f0 sb) 28f0 12f0 7f0 122 90 58)
