@@ -974,7 +974,17 @@
      :title "Wandering Veteran Spear-Captain Seeks Banner"
      :body "A grizzled frontier captain and his sworn halberdiers bow before the throne, offering blades hardened in a dozen border sieges."
      :opt-a "Enlist Veteran Vanguard (-95 Coin · Recruit VAL 86+ Hero & Era Infantry Squad!)"
-     :opt-b "Gift Travel Rations (-20 Grain · +22 Lore & +4 Loyalty across Court)")))
+     :opt-b "Gift Travel Rations (-20 Grain · +22 Lore & +4 Loyalty across Court)")
+    (:id :lantern-fair
+     :title "Imperial Lantern Fair & Artisan Guilds"
+     :body "Lantern-makers, bronze-casters, and silk weavers petition to hold a seven-night Imperial Fair beneath your capital's ramparts."
+     :opt-a "Sponsor Imperial Lantern Fair (-45 Coin · Capital +1 Pop, +26 Lore, +6 Court Loy!)"
+     :opt-b "Collect Guild Booth Levies (+95 Coin & +40 Grain into Imperial Stores)")
+    (:id :river-dike-crisis
+     :title "Great River Embankment Swells"
+     :body "Torrential highland snowmelt strains the valley's earthen levees; magistrates warn the downstream granaries face flooding."
+     :opt-a "Reinforce Stone Dikes (-55 Stone · +85 Grain, Capital +30 Prod, Top Gov +4 STW!)"
+     :opt-b "Divert into Marsh Basin (-35 Grain · +32 Lore Hydraulics & +50 Coin Timber)")))
 
 (defun roll-court-dilemma (camp)
   (let ((d (d:rng-pick (camp-rng camp) *court-dilemmas*)))
@@ -1170,6 +1180,46 @@
                (dolist (o (house-officers camp pid))
                  (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 4))))
                (setf msg "Honored wandering veterans with travel rations (+22 Lore, +4 Court Loyalty)."))))
+        (:lantern-fair
+         (let ((cap (first (house-cities camp pid))))
+           (if (and (eq choice :a) (>= (house-coin ph) 45))
+               (progn
+                 (decf (house-coin ph) 45)
+                 (incf (house-lore ph) 26)
+                 (incf (house-tech-progress ph) 26)
+                 (when cap
+                   (if (< (city-pop cap) 12)
+                       (incf (city-pop cap))
+                       (incf (city-prod-bank cap) 30)))
+                 (dolist (o (house-officers camp pid))
+                   (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 6))))
+                 (dolist (a (house-armies camp pid))
+                   (setf (army-morale a) (min 100 (+ (army-morale a) 10))))
+                 (setf msg (format nil "LANTERN FAIR! Sky-lanterns illuminated ~a (+1 Pop, +26 Lore, +6 Court Loyalty)!"
+                                   (if cap (city-name cap) "the capital"))))
+               (progn
+                 (incf (house-coin ph) 95)
+                 (incf (house-grain ph) 40)
+                 (setf msg "Collected Lantern Fair guild booth levies (+95 Coin, +40 Grain).")))))
+        (:river-dike-crisis
+         (let* ((cap (first (house-cities camp pid)))
+                (top-g (car (sort (copy-list (house-officers camp pid)) #'> :key #'officer-stw))))
+           (if (and (eq choice :a) (>= (house-stone ph) 55))
+               (progn
+                 (decf (house-stone ph) 55)
+                 (incf (house-grain ph) 85)
+                 (when cap (incf (city-prod-bank cap) 30))
+                 (when top-g
+                   (setf (officer-stw top-g) (min 99 (+ (officer-stw top-g) 4))
+                         (officer-loyalty top-g) (min 100 (+ (officer-loyalty top-g) 6))))
+                 (setf msg (format nil "STONE DIKES HELD! Protected valley granaries (+85G, +30 Prod~a)!"
+                                   (if top-g (format nil ", ~a +4 STW" (officer-name top-g)) ""))))
+               (progn
+                 (setf (house-grain ph) (max 0 (- (house-grain ph) 35)))
+                 (incf (house-lore ph) 32)
+                 (incf (house-tech-progress ph) 32)
+                 (incf (house-coin ph) 50)
+                 (setf msg "Diverted floodwaters into marsh channels (-35G, +32 Lore Hydraulics, +50 Coin).")))))
         (:rival-peace-offer
          (let* ((rid (getf dil :rival-id))
                 (rh (and rid (find-house camp rid)))
