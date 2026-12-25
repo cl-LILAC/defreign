@@ -228,7 +228,9 @@
          (banquets-hosted 0)
          (saps-dug 0)
          (jubilees-held 0)
-         (exams-held 0))
+         (exams-held 0)
+         (fireships-fired 0)
+         (foundries-mob 0))
     ;; 1. Found Capital / Frontier Cities with any Settler Expedition
     (dolist (a (copy-list armies))
       (when (eq (s:army-kind a) :settler)
@@ -246,6 +248,12 @@
                                  (eq (s:house-treaty-with camp pid (s:house-id oh)) :war)))
                           (s:camp-houses camp))))
       (dolist (c cities)
+        ;; Red Cliffs Fire-Ship Ambush against hostile water fleets approaching our waterfront cities!
+        (when (and (zerop (s:city-fire-ship-cd c))
+                   (>= (s:house-coin ph) 240)
+                   (s:city-fire-ship-targets camp c))
+          (when (s:launch-fire-ships camp (s:city-id c))
+            (incf fireships-fired)))
         (when (and (plusp (s:city-besieged-turns c)) (>= (s:house-coin ph) 220))
           (let ((def-b (find-if (lambda (a)
                                   (and (eql (s:army-house-id a) pid)
@@ -367,6 +375,14 @@
                (not (some (lambda (c) (plusp (s:city-besieged-turns c))) cities)))
       (when (s:hold-imperial-exam camp pid)
         (incf exams-held)))
+    ;; RotK X Imperial Arsenal & Foundry Mobilization: forge Stone, boost Prod & auto-refit outdated squads when flush!
+    (when (and (>= (length cities) 3)
+               (zerop (s:camp-foundry-cd camp))
+               (>= (s:house-coin ph) 320)
+               (or (< (s:house-stone ph) 420) (>= (length (s:house-techs ph)) 6))
+               (not (some (lambda (c) (plusp (s:city-besieged-turns c))) cities)))
+      (when (s:mobilize-imperial-foundry camp pid)
+        (incf foundries-mob)))
     ;; RotK X Imperial Grand Court Banquet: rally low-loyalty court or boost lore/loyalty with surplus Coin!
     (when (and (zerop (s:camp-banquet-cd camp))
                (>= (s:house-coin ph) 110))
@@ -518,7 +534,7 @@
               (monolith      (s:order-army-march camp (s:army-id a) (w:hex-q monolith) (w:hex-r monolith)))
               ((and rcity (>= (length (s:army-squads a)) 3))
                (s:order-army-march camp (s:army-id a) (s:city-q rcity) (s:city-r rcity))))))))
-    (values market-traded banquets-hosted saps-dug jubilees-held exams-held)))
+    (values market-traded banquets-hosted saps-dug jubilees-held exams-held fireships-fired foundries-mob)))
 
 (defun campaign-summary-plist (camp)
   (let* ((ph (s:player-house camp))
@@ -543,14 +559,16 @@
   "Play up to MAX-TURNS autonomously and return detailed pacing & balance telemetry."
   (let* ((camp (s:make-campaign* :seed seed :player-culture player-culture))
          (t0 (get-internal-real-time))
-         (battles 0) (ambushes 0) (first-clash nil) (first-archive nil) (rumors 0) (revolts 0) (supply-cuts 0) (oaths 0) (market-trades 0) (banquets 0) (saps 0) (rallies 0) (jubilees 0) (ally-convoys 0) (exams 0))
+         (battles 0) (ambushes 0) (first-clash nil) (first-archive nil) (rumors 0) (revolts 0) (supply-cuts 0) (oaths 0) (market-trades 0) (banquets 0) (saps 0) (rallies 0) (jubilees 0) (ally-convoys 0) (exams 0) (fireships 0) (foundries 0))
     (loop while (and (null (s:camp-victory camp)) (< (s:camp-turn camp) max-turns)) do
-      (multiple-value-bind (mt bq sp jb ex) (bot-step-player camp)
+      (multiple-value-bind (mt bq sp jb ex fs fd) (bot-step-player camp)
         (incf market-trades mt)
         (incf banquets bq)
         (incf saps sp)
         (incf jubilees jb)
-        (incf exams ex))
+        (incf exams ex)
+        (incf fireships fs)
+        (incf foundries fd))
       (s:end-turn-wego camp)
       (let ((pid (s:house-id (s:player-house camp))))
         (dolist (a (s:camp-armies camp))
@@ -631,6 +649,8 @@
                     :jubilees jubilees
                     :ally-convoys ally-convoys
                     :exams exams
+                    :fireships fireships
+                    :foundries foundries
                     :guard-banners guard-banners
                     :dragon-banners dragon-banners
                     :nemeses nemeses
@@ -663,7 +683,7 @@
         (tot-turns 0) (tot-battles 0) (rows nil))
     (format t "~&=== DEFREIGN 4-Culture Matrix (~d seeds x 4 cultures, max ~d turns) ===~%" count max-turns)
     (dolist (cul '(:river-bureaucrats :steppe-horselords :mountain-smiths :marsh-starseers))
-      (let ((m 0) (h 0) (a 0) (sc 0) (df 0) (tsum 0) (bsum 0) (ambsum 0) (osum 0) (msum 0) (bqsum 0) (sapsum 0) (ralsum 0) (jubsum 0) (convsum 0) (exsum 0) (gbsum 0) (dbsum 0) (nemsum 0) (bcnsum 0) (rnsum 0) (mtsum 0) (mstsum 0) (vsum 0) (ksum 0) (empsum 0))
+      (let ((m 0) (h 0) (a 0) (sc 0) (df 0) (tsum 0) (bsum 0) (ambsum 0) (osum 0) (msum 0) (bqsum 0) (sapsum 0) (ralsum 0) (jubsum 0) (convsum 0) (exsum 0) (fssum 0) (fdsum 0) (gbsum 0) (dbsum 0) (nemsum 0) (bcnsum 0) (rnsum 0) (mtsum 0) (mstsum 0) (vsum 0) (ksum 0) (empsum 0))
         (dotimes (i count)
           (let* ((seed (+ 7000 (* i 37)))
                  (res (run-bot-campaign :seed seed :player-culture cul :max-turns max-turns)))
@@ -678,6 +698,8 @@
             (incf jubsum (or (getf res :jubilees) 0))
             (incf convsum (or (getf res :ally-convoys) 0))
             (incf exsum (or (getf res :exams) 0))
+            (incf fssum (or (getf res :fireships) 0))
+            (incf fdsum (or (getf res :foundries) 0))
             (incf gbsum (or (getf res :guard-banners) 0))
             (incf dbsum (or (getf res :dragon-banners) 0))
             (incf nemsum (or (getf res :nemeses) 0))
@@ -698,11 +720,12 @@
               (t (incf df)))))
         (let ((win-pct (floor (* 100 (+ m h a sc)) (max 1 count)))
               (avg-t (/ (float tsum 1.0) (float (max 1 count) 1.0))))
-          (format t "  ~18a | Win=~3d% (~2dM ~2dH ~2dA ~2dS ~2dD) | AvgT=~5,1f | B=~5d | Ex=~3d | Grd=~3d (~2dD) | Jub=~3d~%"
-                  cul win-pct m h a sc df avg-t bsum exsum gbsum dbsum jubsum)
+          (format t "  ~18a | Win=~3d% (~2dM ~2dH ~2dA ~2dS ~2dD) | AvgT=~5,1f | B=~5d | Fnd=~3d | Fsh=~2d | Grd=~3d~%"
+                  cul win-pct m h a sc df avg-t bsum fdsum fssum gbsum)
           (push (list :culture cul :win-pct win-pct :mandate m :hegemony h :ascendancy a :score sc :defeat df
                       :avg-turns avg-t :battles bsum :ambushes ambsum :banquets bqsum :saps sapsum :rallies ralsum
-                      :jubilees jubsum :ally-convoys convsum :exams exsum :guard-banners gbsum :dragon-banners dbsum
+                      :jubilees jubsum :ally-convoys convsum :exams exsum :fireships fssum :foundries fdsum
+                      :guard-banners gbsum :dragon-banners dbsum
                       :nemeses nemsum :beacons bcnsum :road-net-cities rnsum
                       :metropolises mtsum :masteries mstsum :emperors empsum
                       :oaths osum :market-trades msum :veterans vsum :kinships ksum)
