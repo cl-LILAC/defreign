@@ -1874,55 +1874,92 @@
            (put c (+ btn-x 24) (+ btn-y 5) +gold+ "[A / Space / Enter] Continue Campaign")
            (setf (modal-rects v) (list (list btn-x btn-y (+ btn-x btn-w) (+ btn-y 28) :battle-result :a))))))
       (:help
-       (let* ((bw (min (- w 52) 840)) (bh (min (- h 108) 454))
+       (let* ((bw (min (- w 44) 880)) (bh (min (- h 96) 494))
               (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2)))
-              (pg (mod (help-page v) 2))
-              (ry (+ by 50)))
+              (pg (mod (help-page v) 3))
+              (ry (+ by 52))
+              (hrects nil))
          (lacquer-box c bx by bw bh #x0e1413f6)
          (canvas-fill-rect c (+ bx 4) (+ by 4) (- bw 8) 3 +gold+)
-         (put c (+ bx 18) (+ by 14) +gold+
-              (if (zerop pg)
-                  "DEFREIGN FIELD MANUAL (1/2) · CONTROLS & HOTKEYS"
-                  "DEFREIGN FIELD MANUAL (2/2) · WARFARE, RITUALS & STATECRAFT"))
-         (if (zerop pg)
-             (progn
-               (put c (+ bx 20) ry +jade+ "GAMEPAD (Zero-C evdev)               KEYBOARD & HYBRID MOUSE") (incf ry 24)
-               (dolist (row '("Left Stick   Glide 3D Camera         WASD / Arrows  Glide 3D Camera · 1-4 Jump City · 0 Capital"
-                              "Right Stick  Orbit / Tilt Camera     [ / ] Orbit · - / = Tilt · Z/C or Wheel Zoom"
-                              "LB / RB      Cycle Action Queue      Q / E          Cycle Action Queue (Besieged & Cut First)"
-                              "LT           Circular Command Wheel  L              Circular Command Wheel / Lt / Demand Vassal"
-                              "RT           Cycle 6 Tactical Lenses R              Lenses / Rush-Buy / Demand Tribute"
-                              "A / B        Confirm / Cancel        Space / Esc    Confirm / Battle Freeze-Pause · Mouse Click"
-                              "X            Inspect Lisp S-Expr     X              Inspect & Hot-Reload Lisp · Lane/Chronicle Filter"
-                              "Y            6-Tab Empire Ledger     Y / Tab        Canon, Archives [G Radar], Court [G/C/L], Diplomacy"
-                              "Start        End WeGo Season         Enter          End WeGo · N New Campaign · M Mute · V Snap"
-                              "Select       PS1 Vertex Snap         F5 / F6 / F9   Quick-Save · 5-Slot Archive · Quick-Load"))
-                 (put c (+ bx 20) ry +ink+ row)
-                 (incf ry 22))
-               (incf ry 10)
-               (put c (+ bx 20) ry +gold+ "QUICK TIPS:") (incf ry 22)
-               (put c (+ bx 20) ry +muted+ "- On Archives tab press [G] for Monolith Radar; on Court tab press [G] on Captives to Interrogate!") (incf ry 20)
-               (put c (+ bx 20) ry +muted+ "- On Diplomacy tab press [G] Silk Gift (-80C), [C] Alliance (-120C), [R] Tribute (+100C), [L] Vassal."))
-             (progn
-               (put c (+ bx 20) ry +gold+ "FORMATION COUNTER-TRIANGLE (+18% Attack & Morale Advantage in War Council):") (incf ry 24)
-               (put c (+ bx 24) ry +jade+ "MAIN LINE:   Crane Wing  >  Iron Wedge  >  Tortoise Wall  >  Crane Wing") (incf ry 22)
-               (put c (+ bx 24) ry +jade+ "MANEUVER:    Crescent    >  Fish Scale  >  River Ambush   >  Crescent") (incf ry 28)
-               (put c (+ bx 20) ry +gold+ "4 PREPARED BATTLE RITUALS (Channeled by Astrologer / Arch-Diviner Lieutenants):") (incf ry 24)
-               (dolist (rl '("- Wind-Fire:   Crimson gale scorches enemy frontline & amplifies ranged volleys."
-                             "- Freeze-Ford: Glacial frost shards chill attackers & slow cavalry charges."
-                             "- Soothe-Panic: Golden-jade rally pillars restore allied Banner Morale mid-clash."
-                             "- Battle-Fog:  Celadon ink-wash mist shields squads from enemy archers & bombards."))
-                 (put c (+ bx 24) ry +ink+ rl)
-                 (incf ry 20))
-               (incf ry 10)
-               (put c (+ bx 20) ry +gold+ "LOGISTICS, OMENS & 4 VICTORY PATHS:") (incf ry 22)
-               (dolist (sl '("- Supply Raiding: Stand a Banner on an orange enemy tether (:supply lens) for +35 Grain & -10 Morale!"
-                             "- Bronze Astrolabe: Forecasts next season's Celestial Omen 1 turn early in HUD & Dispatch."
-                             "- Allied Relief: Sworn Allies & Vassals share scouting vision and march to relieve your besieged cities."
-                             "- Victory: Hegemony (65% Cities) · Mandate Wonder (12 Seasons) · Lost Archive Ascendancy · Year 40 Score."))
-                 (put c (+ bx 24) ry +muted+ sl)
-                 (incf ry 20))))
-         (put c (+ bx 18) (+ by bh -28) +gold+ "[Left/Right or A/D] Switch Page  ·  [H / ? / B / Esc] Return to 3D Campaign")))
+         (put c (+ bx 18) (+ by 15) +gold+
+              (case pg
+                (0 "DEFREIGN FIELD MANUAL (1/3) · CONTROLS, CAMERA & HYBRID MOUSE")
+                (1 "DEFREIGN FIELD MANUAL (2/3) · WARFARE, SEASONS, OMENS & OATHS")
+                (t "DEFREIGN FIELD MANUAL (3/3) · LOGISTICS, STATECRAFT & DOCTRINES")))
+         (canvas-fill-rect c (+ bx 16) (+ by 40) (- bw 32) 1 +inner+)
+         (case pg
+           (0
+            (put c (+ bx 20) ry +jade+ "GAMEPAD (Zero-C evdev)               KEYBOARD & HYBRID MOUSE") (incf ry 24)
+            (dolist (row '("Left Stick   Glide 3D Camera         WASD / Arrows  Glide 3D Camera · 1-4 Jump City · 0 Capital"
+                           "Right Stick  Orbit / Tilt Camera     [ / ] Orbit · - / = Tilt · Z/C or Wheel Zoom · Right-Drag"
+                           "LB / RB      Cycle Action Queue      Q / E          Cycle Action Queue (Besieged & Cut First)"
+                           "LT           Circular Command Wheel  L              Command Wheel · Lt · Demand Vassal"
+                           "RT           Cycle 6 Tactical Lenses R              Lenses · Rush-Buy · Tribute · Export Annals"
+                           "A / B        Confirm / Cancel        Space / Esc    Confirm · Battle Freeze-Pause · Left-Click"
+                           "X            Inspect Lisp S-Expr     X              Inspect & Hot-Reload Lisp · Lane/Chronicle Filter"
+                           "Y            6-Tab Empire Ledger     Y / Tab        Canon · Archives [G] · Court · Diplomacy · Victory"
+                           "Start        End WeGo Season         Enter          End WeGo · F Toggle Banner/City · N New · M Mute"
+                           "Select       PS1 Vertex Snap         1/2/3 Battle   Live 3D Camera Presets · F5/F6/F9 5-Slot Saves"))
+              (put c (+ bx 20) ry +ink+ row)
+              (incf ry 23))
+            (incf ry 10)
+            (put c (+ bx 20) ry +gold+ "HYBRID MOUSE SHORTCUTS:") (incf ry 22)
+            (put c (+ bx 20) ry +muted+ "- Click any 3D hex or the Continent Mini-Map to glide smoothly; Right-Drag orbits & tilts freely.") (incf ry 20)
+            (put c (+ bx 20) ry +muted+ "- All 6 Ledger tabs, War Council, Battle Playback, City Build Queue & Inspect Modal are clickable!") (incf ry 20)
+            (put c (+ bx 20) ry +muted+ "- Press [F] (or click the Banner/City bar) when a Banner garrisons inside a friendly Commandery."))
+           (1
+            (put c (+ bx 20) ry +gold+ "FORMATION COUNTER-TRIANGLE (+18% Attack & Morale Advantage in War Council):") (incf ry 24)
+            (put c (+ bx 24) ry +jade+ "MAIN LINE:   Crane Wing  >  Iron Wedge  >  Tortoise Wall  >  Crane Wing") (incf ry 22)
+            (put c (+ bx 24) ry +jade+ "MANEUVER:    Crescent    >  Fish Scale  >  River Ambush   >  Crescent") (incf ry 26)
+            (put c (+ bx 20) ry +gold+ "SWORN BROTHERHOOD OATHS & EMERGENCY LEVIES:") (incf ry 22)
+            (put c (+ bx 24) ry +ink+  "- Sworn Oath: Victorious General + Lieutenant organically swear an Oath (+6 Loyalty & +10% ATK/HP!).") (incf ry 20)
+            (put c (+ bx 24) ry +ink+  "- Emergency Garrison Levy: Spend 140C in Radial [L] to rally instant Era troops into a besieged Banner.") (incf ry 26)
+            (put c (+ bx 20) ry +gold+ "SEASONAL & CELESTIAL OMEN BATTLE MODIFIERS (Watch == Instant Skip Bit-Identical):") (incf ry 22)
+            (dolist (ol '("- Winter / Early Frost:   Rivers freeze crossable; Ranged reach -12%, Infantry HP +6%."
+                          "- Amber Comet / Eclipse:  Fierce heavens grant +6% Battle ATK & +6 Ritual shock damage."
+                          "- Jade Spring Rain:       Lush vitality grants +15% Grain harvest, +2 Loyalty & +6% Battle HP."
+                          "- Pale Aurora:            Crystal-clear skies extend Archer/Crossbow/Bombard reach by +10%."))
+              (put c (+ bx 24) ry +ink+ ol)
+              (incf ry 20))
+            (incf ry 8)
+            (put c (+ bx 20) ry +gold+ "4 PREPARED BATTLE RITUALS (Astrologer / Arch-Diviner Lieutenants):") (incf ry 22)
+            (put c (+ bx 24) ry +muted+ "Wind-Fire (scorch) · Freeze-Ford (chill) · Soothe-Panic (rally morale) · Battle-Fog (shield arrows)"))
+           (t
+            (put c (+ bx 20) ry +gold+ "FRONTIER LOGISTICS, SUPPLY RAIDING & SILK ROAD TREATIES:") (incf ry 22)
+            (dolist (ll '("- Frontier Forts:  Forward Grain Supply Depots (extend tether range) & +15% Defender Battle HP."
+                          "- Watchtowers:     Reveal Radius-5 permanent Fog-of-War vision across contested mountain & river passes."
+                          "- Supply Raiding:  Stand a Banner on an orange enemy tether (:supply lens) for +35 Grain & -10 Morale!"
+                          "- Silk Road Pacts: Trade (+10C/T) · Mutual Defense Alliance (+8C/+4L & Siege Relief) · Vassal (+14C/+12G)."))
+              (put c (+ bx 24) ry +ink+ ll)
+              (incf ry 21))
+            (incf ry 8)
+            (put c (+ bx 20) ry +gold+ "4 ASYMMETRIC CULTURAL HERITAGE PASSIVES:") (incf ry 22)
+            (dolist (cl '("- River Bureaucrats: +1 Grain Supply Tether Range across river valleys."
+                          "- Steppe Horse-Lords: +10% Cavalry & Horse-Archer Battle Attack Power."
+                          "- Mountain Iron-Smiths: +15% Stone Quarry & Citadel Fortification Production."
+                          "- Marsh Star-Seers:  Innate Celestial Omen Forecast (+1 turn early) & +15% Lore Generation."))
+              (put c (+ bx 24) ry +jade+ cl)
+              (incf ry 20))
+            (incf ry 8)
+            (put c (+ bx 20) ry +gold+ "SANDBOXED LISP DOCTRINES ([X]) & 4 IMPERIAL VICTORY PATHS:") (incf ry 22)
+            (put c (+ bx 24) ry +ink+  "- Live Lisp Doctrines: Export starter library in [X], edit defmandate/defformation, hot-reload (*read-eval* NIL).") (incf ry 20)
+            (put c (+ bx 24) ry +muted+ "- 4 Victories: Hegemony (65% Cities) · Mandate Wonder (12 Seasons) · Lost Archive Ascendancy · Y40 Score.")))
+         ;; Clickable Bottom Navigation Footer (Prev / Next / Return)
+         (let ((fy (+ by bh -40)))
+           (canvas-fill-rect c (+ bx 16) (- fy 8) (- bw 32) 1 +inner+)
+           (flet ((hbtn (bx0 bw0 lbl bg fg act)
+                    (canvas-fill-rect c bx0 fy bw0 28 bg)
+                    (canvas-fill-rect c bx0 fy bw0 1 +inner+)
+                    (canvas-fill-rect c bx0 (+ fy 27) bw0 1 +inner+)
+                    (canvas-fill-rect c bx0 fy 1 28 +inner+)
+                    (canvas-fill-rect c (+ bx0 bw0 -1) fy 1 28 +inner+)
+                    (put c (+ bx0 10) (+ fy 6) fg lbl)
+                    (push (list bx0 fy (+ bx0 bw0) (+ fy 28) :help act) hrects)))
+             (hbtn (+ bx 18)          146 "[<] Prev Page" #x1c2220ee +ink+  :left)
+             (hbtn (+ bx 174)         146 "Next Page [>]" #x1a2d28ee +gold+ :right)
+             (put  c (+ bx 340) (+ fy 6) +muted+ (format nil "Page ~d / 3 · [Left/Right] Flip" (1+ pg)))
+             (hbtn (+ bx bw -196)     178 "[Esc] Return to Map" #x221614ee +ink+ :b)))
+         (setf (modal-rects v) hrects)))
       (:victory
        (let* ((ph (s:player-house camp))
               (pid (s:house-id ph))
@@ -2525,8 +2562,11 @@
                          (dirty-3d v) t)))))))
       (:help
        (cond
-         ((member act '(:left :right :lb :rb))
-          (setf (help-page v) (mod (1+ (help-page v)) 2))
+         ((member act '(:left :lb))
+          (setf (help-page v) (mod (+ (help-page v) 2) 3))
+          (au:play-sfx :scroll))
+         ((member act '(:right :rb))
+          (setf (help-page v) (mod (1+ (help-page v)) 3))
           (au:play-sfx :scroll))
          ((member act '(:b :help :a))
           (setf (view-mode v) :overland))))
@@ -3019,8 +3059,8 @@
        (setf (drag-orbit-p v) (eql state 1)
              (drag-last-x v) sx (drag-last-y v) sy)
        t)
-      ;; Left click on Radial Wedges, City Build Queue rows, Court Decree cards, War Council, Battle Controls, After-Action, Inspect, Victory, Setup or Save Slots!
-      ((and (eql state 1) (member button '(272 1)) (member (view-mode v) '(:radial :city-build :dilemma :clash-prompt :battle :battle-result :inspect :victory :new-campaign :save-slots)))
+      ;; Left click on Radial Wedges, City Build Queue rows, Court Decree cards, War Council, Battle Controls, After-Action, Inspect, Help, Victory, Setup or Save Slots!
+      ((and (eql state 1) (member button '(272 1)) (member (view-mode v) '(:radial :city-build :dilemma :clash-prompt :battle :battle-result :inspect :help :victory :new-campaign :save-slots)))
        (let ((hit (find-if (lambda (r)
                              (and (eq (fifth r) (view-mode v))
                                   (<= (first r) sx (third r))
@@ -3038,6 +3078,7 @@
                  (:battle        (handle-action v (sixth hit)))
                  (:battle-result (handle-action v :a))
                  (:inspect       (handle-action v (sixth hit)))
+                 (:help          (handle-action v (sixth hit)))
                  (:victory       (handle-action v (sixth hit)))
                  (:new-campaign  (setf (setup-culture-idx v) (sixth hit)) (au:play-sfx :click) (ui-invalidate v))
                  (:save-slots    (setf (save-slot-idx v) (sixth hit)) (au:play-sfx :click) (ui-invalidate v)))
