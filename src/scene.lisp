@@ -961,6 +961,21 @@
                                 (when (>= yl 2)
                                   (r:draw-box surf *tex-cloth* px (+ wy 28f0) (+ z1 10f0) 10f0 10f0 (* 4f0 (float (min 6 yl) 1f0)) 104 232 204)))))))
 
+                      ;; :fog Tactical Lens — Glowing Celadon Scout Outpost Rings on Watchtowers & Frontier Forts (0 B/frame)!
+                      (when (and (eq lens :fog) explored
+                                 (member (w:hex-improvement hx) '(:watchtower :frontier-fort)))
+                        (let ((pulse (* 6f0 (sin (+ (* anim-phase 3.2f0) (* 0.02f0 wx))))))
+                          (r:with-z-bias (surf 38f0)
+                            (let ((rad (* +hex-rad+ 0.86f0)) (rz (+ z1 4f0)))
+                              (dotimes (ei 6)
+                                (let ((ej (if (= ei 5) 0 (1+ ei))))
+                                  (r:draw-line-3d surf *tex-cloth*
+                                                  (+ wx (* rad (aref r:*hex-cos* ei))) (+ wy (* rad (aref r:*hex-sin* ei))) rz
+                                                  (+ wx (* rad (aref r:*hex-cos* ej))) (+ wy (* rad (aref r:*hex-sin* ej))) rz
+                                                  7f0 96 232 192)))))
+                          (r:draw-box surf *tex-cloth* wx wy (+ z1 18f0) 6f0 6f0 56f0 104 236 198)
+                          (r:sprite surf *tex-mist* wx wy (+ z1 76f0 pulse) 46f0 112 242 208 :mode :add :alpha 175)))
+
                       ;; Historic 3D Duel & Battle-Site Memorial Stele + Crossed Bronze Spears (zero-alloc!)
                       (when (and (w:hex-battle-memorial hx) (null (s:city-at camp hq hr)))
                         (r:draw-box surf *tex-stone* (- wx 26f0) (+ wy 22f0) z1 18f0 12f0 6f0 156 150 138)
@@ -1010,7 +1025,60 @@
             (dolist (c (s:camp-cities camp))
               (when (and (<= q0 (s:city-q c) q1) (<= r0 (s:city-r c) r1))
                 (multiple-value-bind (wx wy) (hex-world-xy (s:city-q c) (s:city-r c))
-                  (draw-city-3d surf wx wy (hex-top-z (w:hex-at wm (s:city-q c) (s:city-r c))) c camp anim-phase))))
+                  (let ((cz (hex-top-z (w:hex-at wm (s:city-q c) (s:city-r c)))))
+                    (draw-city-3d surf wx wy cz c camp anim-phase)
+                    ;; :loyalty Tactical Lens — 3D City Loyalty Rings & Pulsing Crimson Revolt-Risk Warning Beacons (0 B/frame)!
+                    (when (eq lens :loyalty)
+                      (let* ((gov (and (s:city-governor-id c) (s:find-officer camp (s:city-governor-id c))))
+                             (eff-loy (cond ((plusp (s:city-besieged-turns c)) 40)
+                                            (gov (s:officer-loyalty gov))
+                                            (t 78)))
+                             (revolt-p (< eff-loy 58))
+                             (warn-p (< eff-loy 75))
+                             (rr (cond (revolt-p 246) (warn-p 242) (t 96)))
+                             (gg (cond (revolt-p 72)  (warn-p 192) (t 226)))
+                             (bb (cond (revolt-p 56)  (warn-p 78)  (t 172)))
+                             (rad (* +hex-rad+ (if revolt-p (+ 0.90f0 (* 0.06f0 (sin (* anim-phase 5f0)))) 0.88f0)))
+                             (rz (+ cz 5f0)))
+                        (r:with-z-bias (surf 36f0)
+                          (dotimes (ei 6)
+                            (let ((ej (if (= ei 5) 0 (1+ ei))))
+                              (r:draw-line-3d surf *tex-cloth*
+                                              (+ wx (* rad (aref r:*hex-cos* ei))) (+ wy (* rad (aref r:*hex-sin* ei))) rz
+                                              (+ wx (* rad (aref r:*hex-cos* ej))) (+ wy (* rad (aref r:*hex-sin* ej))) rz
+                                              (if revolt-p 11f0 8f0) rr gg bb))))
+                        (when revolt-p
+                          (r:draw-box surf *tex-cloth* wx wy (+ cz 22f0) 8f0 8f0 96f0 242 74 58)
+                          (dotimes (si 3)
+                            (let* ((phase (mod (+ (* anim-phase 0.9f0) (* (float si 1f0) 0.33f0)) 1f0))
+                                   (ang (+ (* anim-phase 2.2f0) (* (float si 1f0) 2.094f0)))
+                                   (sx (+ wx (* 22f0 (cos ang))))
+                                   (sy (+ wy (* 22f0 (sin ang))))
+                                   (sz (+ cz 52f0 (* 68f0 phase))))
+                              (r:sprite surf *tex-mist* sx sy sz 34f0 248 92 64 :mode :add :alpha 205))))
+                        (when (and warn-p (not revolt-p))
+                          (r:sprite surf *tex-mist* wx wy (+ cz 84f0 (* 5f0 (sin (* anim-phase 3f0)))) 46f0 246 196 84 :mode :add :alpha 160))))))))
+
+            ;; :fog Tactical Lens — Pulsing Crimson Hostile Incursion Threat Rings around enemy Banners (0 B/frame)!
+            (when (eq lens :fog)
+              (let ((pid (s:house-id (s:player-house camp))))
+                (dolist (a (s:camp-armies camp))
+                  (let ((aq (s:army-q a)) (ar (s:army-r a)) (hid (s:army-house-id a)))
+                    (when (and (not (= hid pid))
+                               (not (member (s:house-treaty-with camp pid hid) '(:alliance :vassal)))
+                               (<= q0 aq q1) (<= r0 ar r1)
+                               (logtest pbit (w:hex-explored (w:hex-at wm aq ar))))
+                      (multiple-value-bind (ax ay) (hex-world-xy aq ar)
+                        (let* ((az (+ (hex-top-z (w:hex-at wm aq ar)) 5f0))
+                               (rad (* +hex-rad+ (+ 0.86f0 (* 0.06f0 (sin (* anim-phase 4.5f0)))))))
+                          (r:with-z-bias (surf 36f0)
+                            (dotimes (ei 6)
+                              (let ((ej (if (= ei 5) 0 (1+ ei))))
+                                (r:draw-line-3d surf *tex-cloth*
+                                                (+ ax (* rad (aref r:*hex-cos* ei))) (+ ay (* rad (aref r:*hex-sin* ei))) az
+                                                (+ ax (* rad (aref r:*hex-cos* ej))) (+ ay (* rad (aref r:*hex-sin* ej))) az
+                                                10f0 244 76 58))))
+                          (r:sprite surf *tex-mist* ax ay (+ az 82f0 (* 6f0 (sin (* anim-phase 3.5f0)))) 54f0 246 86 64 :mode :add :alpha 190))))))))
 
             ;; Visible 3D Grain Supply Caravans & Living Silk Road Merchant Caravans (0 B/frame!)
             (dolist (a (s:camp-armies camp))
