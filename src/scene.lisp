@@ -3503,7 +3503,34 @@
         (r:streak surf *tex-rock* -54f0 -16f0 134f0 -74f0 -14f0 116f0 7.0f0 2.0f0 212 218 228)
         (r:draw-box surf *tex-cloth* -53f0 -15f0 132f0 8f0 7f0 6f0 238 196 84)
         ;; Flowing crimson silk war-tassel beneath halberd collar
-        (r:streak surf *tex-cloth* -53f0 -15f0 128f0 -60f0 -12f0 96f0 5.5f0 2.2f0 208 48 38)))
+        (r:streak surf *tex-cloth* -53f0 -15f0 128f0 -60f0 -12f0 96f0 5.5f0 2.2f0 208 48 38))
+      ;; P318: Grand Censorate Upturned Indigo-Obsidian Cloak Collar & Spy-Seal Clasp (High-GUI >= 84 or :ambusher)
+      (when (and (not captive-p)
+                 (or (>= (s:officer-gui off) 84)
+                     (member :ambusher (s:officer-traits off))))
+        ;; High swept obsidian-indigo censorate mantle collar framing back of neck & shoulders
+        (draw-tapered-prism surf *tex-roof* 0f0 -18f0 40f0 70f0 74f0 12f0 86f0 10f0 44 38 78)
+        (r:draw-box surf *tex-cloth* 0f0 -13f0 68f0 84f0 4f0 3.5f0 226 186 84)
+        ;; Left-chest gilded Censorate Spy-Seal Cloak Clasp + violet-obsidian gem + hanging silk cord
+        (r:draw-box surf *tex-cloth* -26f0 22.8f0 41f0 12f0 4f0 9f0 238 198 86)
+        (r:draw-box surf *tex-ice*   -26f0 23.6f0 41f0 6f0 4f0 5f0 122 96 228)
+        (r:draw-line-3d surf *tex-cloth* -26f0 23.2f0 36f0 -30f0 23.2f0 18f0 2.6f0 226 184 82))
+      ;; P318: Grand Canal Hydraulic Jade-Blue Sluice Medallion & River-Silk Sash (High-STW >= 82 or Governor STW >= 76)
+      (when (and (not captive-p)
+                 (or (>= (s:officer-stw off) 82)
+                     (member :grand-steward (s:officer-traits off))
+                     (and is-gov (>= (s:officer-stw off) 76))))
+        ;; Opposite-diagonal Celadon-River silk sash (forms imperial crossed-baldric if paired w/ Sworn Oath!)
+        (r:draw-line-3d surf *tex-cloth* 32f0 22.2f0 43f0 -24f0 22.2f0 14f0 7.5f0 42 164 148)
+        (r:draw-line-3d surf *tex-cloth* 30f0 22.8f0 42f0 -22f0 22.8f0 15f0 3.2f0 234 196 86)
+        ;; Sculpted Jade-Blue Hydraulic Sluice Medallion rimmed in antique bronze
+        (r:draw-box surf *tex-cloth* 18f0 23.8f0 34f0 11f0 4f0 11f0 224 184 82)
+        (r:draw-box surf *tex-ice*   18f0 24.4f0 34f0 7f0 4f0 7f0 88 228 214))
+      ;; P318: Mountain Iron-Smiths Forge-Master Linked Bronze Chain-of-Office & Amber Crucible Brooch
+      (when (and (not captive-p) (eq cul :mountain-smiths) (or vet-p is-gov))
+        (r:draw-line-3d surf *tex-rock* -24f0 23.5f0 38f0 0f0 24.0f0 27f0 4.0f0 228 184 82)
+        (r:draw-line-3d surf *tex-rock*  24f0 23.5f0 38f0 0f0 24.0f0 27f0 4.0f0 228 184 82)
+        (r:draw-box surf *tex-cloth* 0f0 24.4f0 26f0 9f0 4f0 9f0 252 146 48)))
 
     ;; 2. Neck + Sculpted Tapered Jaw, Cheekbones & Cranium
     (draw-tapered-prism surf *tex-skin* 0f0 0f0 44f0 62f0 26f0 24f0 22f0 22f0 188 154 124)
