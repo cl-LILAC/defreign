@@ -731,6 +731,7 @@
             (when (case pred-kind
                     (:land     (not (eq ter :sea)))
                     (:highland (member ter '(:mountain :hill)))
+                    (:river    (eq ter :river))
                     (t         (member ter '(:river :sea))))
               (return t))))))))
 
@@ -1065,6 +1066,21 @@
                                                     (+ wx (* rad (aref r:*hex-cos* ej))) (+ wy (* rad (aref r:*hex-sin* ej))) rz
                                                     5.5f0 214 238 236))))))))
 
+                      ;; Shan-Shui Coastal Sea-Stack Crags & Jade Reef Foam along coastal cliffs & bays (0 B/frame!)
+                      (when (and (eq (w:hex-terrain hx) :sea)
+                                 (hex-adjacent-terrain-p wm hq hr :land)
+                                 (zerop (mod (+ (* hq 7) (* hr 13)) 7))
+                                 (not (zerop (mod (+ (* hq 11) (* hr 17)) 5)))
+                                 (null (s:army-at camp hq hr)))
+                        (let* ((ox (- (float (mod (* hq 11) 24) 1f0) 12f0))
+                               (oy (- (float (mod (* hr 13) 20) 1f0) 10f0))
+                               (sx (+ wx ox)) (sy (+ wy oy)))
+                          (r:draw-cone surf *tex-rock* sx sy z1 22f0 40f0 84 94 98)
+                          (r:draw-cone surf *tex-rock* (+ sx 14f0) (+ sy 8f0) z1 13f0 22f0 74 84 88)
+                          (when (eq season :winter)
+                            (r:draw-cone surf *tex-ice* sx sy (+ z1 26f0) 9f0 15f0 228 238 242))
+                          (r:sprite surf *tex-mist* sx sy (+ z1 3f0) 44f0 212 240 238 :mode :add :alpha 105)))
+
                       ;; Living Coastal Bamboo-Sail Fishing Skiffs gliding in shallow coastal bays (Spring/Summer/Autumn)!
                       (when (and (eq (w:hex-terrain hx) :sea)
                                  (not (eq season :winter))
@@ -1131,6 +1147,17 @@
                              (r:draw-box surf *tex-water* (+ wx 4f0)  (+ wy 22f0) (+ z1 2f0) 14f0 8f0 3f0 82 162 154)
                              (r:draw-box surf *tex-wood* (- wx 22f0) (- wy 12f0) z1 24f0 18f0 16f0 168 134 86)
                              (r:draw-cone surf *tex-roof* (- wx 22f0) (- wy 12f0) (+ z1 16f0) 20f0 12f0 96 78 52)
+                             ;; River-adjacent Terraced Farm Spinning Timber Waterwheel Mill & Splash Spray (0 B/frame!)
+                             (when (hex-adjacent-terrain-p wm hq hr :river)
+                               (let* ((ang (if (s:rivers-frozen-p camp) 0.4f0 (* anim-phase 2.4f0)))
+                                      (ca (* 10f0 (cos ang))) (sa (* 10f0 (sin ang)))
+                                      (wcx (+ wx 4f0)) (wcy (+ wy 24f0)) (wcz (+ z1 12f0)))
+                                 (r:draw-box surf *tex-wood* (- wcx 5f0) wcy z1 3f0 4f0 15f0 112 82 54)
+                                 (r:draw-box surf *tex-wood* (+ wcx 5f0) wcy z1 3f0 4f0 15f0 112 82 54)
+                                 (r:draw-line-3d surf *tex-wood* wcx (- wcy ca) (- wcz sa) wcx (+ wcy ca) (+ wcz sa) 4.0f0 148 112 72)
+                                 (r:draw-line-3d surf *tex-wood* wcx (+ wcy sa) (- wcz ca) wcx (- wcy sa) (+ wcz ca) 4.0f0 148 112 72)
+                                 (unless (s:rivers-frozen-p camp)
+                                   (r:sprite surf *tex-mist* wcx wcy (+ z1 6f0) 20f0 220 246 244 :mode :add :alpha 115))))
                              (when (eq season :spring)
                                ;; Spring blossoming orchard tree beside the terraced farmhouse!
                                (r:draw-box surf *tex-wood* (- wx 34f0) (+ wy 10f0) z1 4f0 4f0 12f0 112 78 52)
