@@ -59,7 +59,7 @@
         (write-le16 buf (+ 44 (* i 2)) s)))))
 
 (defparameter *all-cues*
-  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil :highway :decree :market :veteran :marriage :spy :ambush :title))
+  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil :highway :decree :market :veteran :marriage :spy :ambush :title :network :banquet))
 
 (defun synthesize-cue-wav (cue)
   "Synthesize a procedural antiquity SFX cue to 16-bit mono PCM WAV bytes."
@@ -99,7 +99,9 @@
                 (:marriage  0.66f0)
                 (:spy       0.48f0)
                 (:ambush    0.46f0)
-                (:title     0.72f0)))
+                (:title     0.72f0)
+                (:network   0.48f0)
+                (:banquet   0.68f0)))
          (n (round (* dur *sample-rate*)))
          (samples (make-array n :element-type 'single-float :initial-element 0f0))
          (twopi (* 2.0d0 pi))
@@ -440,7 +442,23 @@
                                   (+ (sin (* twopi 130.8d0 ti)) (* 0.48d0 (sin (* twopi 261.6d0 ti))))))
                          (chime (* env (+ (sin (* twopi nf lt))
                                           (* 0.38d0 (sin (* twopi (* 2.0d0 nf) lt)))))))
-                    (* 0.30d0 (+ gong chime)))))))
+                    (* 0.30d0 (+ gong chime))))
+                 (:network
+                  ;; Imperial Road Network Courier Post-Horn: crisp G4 -> C5 -> E5 brass relay call!
+                  (let* ((nf (cond ((< ti 0.14d0) 392.0d0) ((< ti 0.28d0) 523.3d0) (t 659.3d0)))
+                         (lt (cond ((< ti 0.14d0) ti) ((< ti 0.28d0) (- ti 0.14d0)) (t (- ti 0.28d0))))
+                         (env (* (min 1.0d0 (* lt 90.0d0)) (exp (* -6.5d0 lt))))
+                         (horn (* env (+ (sin (* twopi nf ti)) (* 0.45d0 (sin (* twopi (* 2.0d0 nf) ti)))))))
+                    (* 0.28d0 horn)))
+                 (:banquet
+                  ;; Imperial Grand Court Banquet: warm pentatonic guzheng & jade-bell cascade (C5->D5->E5->G5->A5->C6)!
+                  (let* ((step (min 5 (floor (* ti 9.0d0))))
+                         (nf (case step (0 523.3d0) (1 587.3d0) (2 659.3d0) (3 784.0d0) (4 880.0d0) (t 1046.5d0)))
+                         (lt (- ti (* (float step 1.0d0) (/ 1.0d0 9.0d0))))
+                         (env (* (min 1.0d0 (* lt 140.0d0)) (exp (* -7.0d0 lt))))
+                         (pluck (* env (+ (sin (* twopi nf lt)) (* 0.40d0 (sin (* twopi (* 2.0d0 nf) lt))))))
+                         (bell (* 0.30d0 (exp (* -3.0d0 ti)) (sin (* twopi 261.6d0 ti)))))
+                    (* 0.28d0 (+ bell pluck)))))))
         (setf (aref samples i) (float val 1f0))))
     (encode-pcm16-wav samples)))
 

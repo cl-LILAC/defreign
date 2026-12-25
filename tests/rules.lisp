@@ -776,8 +776,8 @@
             (let ((res (s:resolve-dilemma dcamp ch)))
               (unless (and (stringp res) (null (s:camp-dilemma dcamp)))
                 (setf all-ok nil)))))
-        (check "All 26 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
-               (and (= (length s::*court-dilemmas*) 26) all-ok)))
+        (check "All 28 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
+               (and (= (length s::*court-dilemmas*) 28) all-ok)))
 
       ;; 51. P60 Cartographic 48x32 Continent Scroll Map PPM Export
       (let* ((wcamp (s:make-campaign* :seed 20261224))
@@ -2354,5 +2354,30 @@
                (and (null t-minor)
                     (eq wc rc1) (eq wh rh) (= wt 14)
                     (null t-ally)))))))
+
+;; 157. P236 Imperial Courier Relay Post (paves Capital roads) & Autumn Moon Poetry Pavilion (+52L/+6 Loy/+2 STW) (28 total)
+(let* ((camp (s:make-campaign* :seed 23601))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (st (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+       (cap (s:found-city camp (s:army-id st)))
+       (top (car (sort (copy-list (s:house-officers camp pid)) #'> :key #'s:officer-stw)))
+       (rdil (find :imperial-courier-relay s::*court-dilemmas* :key (lambda (x) (getf x :id))))
+       (pdil (find :autumn-moon-pavilion s::*court-dilemmas* :key (lambda (x) (getf x :id)))))
+  (setf (s:house-coin ph) 300 (s:house-stone ph) 150
+        (s:officer-loyalty top) 70 (s:officer-stw top) 80)
+  (let ((l0 (s:house-lore ph)))
+    (setf (s:camp-dilemma camp) rdil)
+    (s:resolve-dilemma camp :a)
+    (setf (s:camp-dilemma camp) pdil)
+    (s:resolve-dilemma camp :a)
+    (let ((roads 0))
+      (w:do-hex-ring-within (hx (s:camp-map camp) (s:city-q cap) (s:city-r cap) 1)
+        (when (w:hex-road-p hx) (incf roads)))
+      (check "Courier Relay (paves Capital roads) & Moon Pavilion (+52L/+6 Loy/+2 STW) resolve cleanly"
+             (and (plusp roads)
+                  (= (- (s:house-lore ph) l0) 52)
+                  (= (s:officer-loyalty top) 76)
+                  (= (s:officer-stw top) 82))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
