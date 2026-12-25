@@ -8,7 +8,7 @@
    :bsquad :bsquad-side :bsquad-unit-id :bsquad-arm :bsquad-era :bsquad-x :bsquad-y
    :bsquad-hp :bsquad-max-hp :bsquad-atk :bsquad-def :bsquad-range :bsquad-speed :bsquad-cd :bsquad-hit-flash
    :bproj :bproj-side :bproj-x :bproj-y :bproj-vx :bproj-vy :bproj-life :bproj-max-life :bproj-fire-p :bproj-powder-p
-   :battle :make-battle* :battle-seed :battle-arena :battle-season :battle-omen :battle-tick
+   :battle :make-battle* :battle-seed :battle-arena :battle-terrain :battle-season :battle-omen :battle-tick
    :battle-att-formation :battle-def-formation :battle-att-ritual :battle-def-ritual
    :battle-att-morale :battle-def-morale :battle-gate-hp :battle-gate-max-hp
    :battle-att-ritual-fired :battle-def-ritual-fired :battle-att-ritual-timer :battle-def-ritual-timer
@@ -52,6 +52,7 @@
   (seed 1 :type (unsigned-byte 32))
   (rng nil)
   (arena :ford :type keyword)        ; :ford :siege :water :field
+  (terrain :plain :type keyword)     ; :plain :forest :hill :river :sea
   (season :autumn :type keyword)
   (omen :clear-heavens :type keyword)
   (tick 0 :type fixnum)
@@ -136,7 +137,7 @@
                      :speed (* 0.9f0 (float (d:unit-speed udef) 1f0))
                      :cd (mod (* idx 7) 18))))))
 
-(defun make-battle* (&key (seed 1) (arena :ford) (season :autumn) (omen :clear-heavens)
+(defun make-battle* (&key (seed 1) (arena :ford) (terrain :plain) (season :autumn) (omen :clear-heavens)
                           (att-name "1st Banner") (def-name "Rival Force")
                           (att-gen-name "Lin Zhao") (def-gen-name "Wei Chong")
                           (att-color '(200 68 50)) (def-color '(65 102 162))
@@ -152,10 +153,15 @@
                           (gate-hp-mult 1f0)
                           (wall-level 0))
   (let* ((omen-shock (if (member omen '(:amber-comet :blood-eclipse)) 6f0 0f0))
+         ;; Overland Tactical Geography in :field battles (Forest Cover +15% Def HP, High Ground +12% Def ATK)!
+         (terr-def-hp (if (and (eq arena :field) (eq terrain :forest)) 1.15f0 1.0f0))
+         (terr-def-atk (if (and (eq arena :field) (eq terrain :hill)) 1.12f0 1.0f0))
          (asq (deploy-side :att att-squads att-formation att-cmd att-val
                            :hp-mult att-hp-mult :atk-mult att-atk-mult :season season :omen omen))
          (dsq (deploy-side :def def-squads def-formation def-cmd def-val
-                           :hp-mult def-hp-mult :atk-mult def-atk-mult :season season :omen omen))
+                           :hp-mult (* (float def-hp-mult 1f0) terr-def-hp)
+                           :atk-mult (* (float def-atk-mult 1f0) terr-def-atk)
+                           :season season :omen omen))
          (all (append asq dsq))
          (a-hp (max 1f0 (loop for s in asq sum (bsquad-max-hp s))))
          (d-hp (max 1f0 (loop for s in dsq sum (bsquad-max-hp s))))
@@ -163,7 +169,7 @@
          (a-mor (cond ((<= att-supply 0) 64f0) ((< att-supply 80) 84f0) (t 100f0)))
          (d-mor (cond ((<= def-supply 0) 64f0) ((< def-supply 80) 84f0) (t 100f0))))
     (make-battle
-     :seed seed :rng (d:make-rng* seed) :arena arena :season season :omen omen
+     :seed seed :rng (d:make-rng* seed) :arena arena :terrain terrain :season season :omen omen
      :att-name att-name :def-name def-name
      :att-gen-name att-gen-name :def-gen-name def-gen-name
      :att-color att-color :def-color def-color
