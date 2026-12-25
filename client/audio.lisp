@@ -59,14 +59,18 @@
         (write-le16 buf (+ 44 (* i 2)) s)))))
 
 (defun synthesize-cue-wav (cue)
-  "Synthesize a procedural antiquity SFX cue (:click :found :horn :duel :breach :season) to WAV bytes."
+  "Synthesize a procedural antiquity SFX cue (:click :found :horn :duel :breach :season :volley :ritual :victory :revolt) to WAV bytes."
   (let* ((dur (ecase cue
-                (:click  0.055f0)
-                (:found  0.42f0)
-                (:horn   0.46f0)
-                (:duel   0.36f0)
-                (:breach 0.30f0)
-                (:season 0.48f0)))
+                (:click   0.055f0)
+                (:found   0.42f0)
+                (:horn    0.46f0)
+                (:duel    0.36f0)
+                (:breach  0.30f0)
+                (:season  0.48f0)
+                (:volley  0.22f0)
+                (:ritual  0.58f0)
+                (:victory 0.85f0)
+                (:revolt  0.65f0)))
          (n (round (* dur *sample-rate*)))
          (samples (make-array n :element-type 'single-float :initial-element 0f0))
          (twopi (* 2.0d0 pi))
@@ -118,15 +122,47 @@
                                    (t (- ti 0.28d0))))
                          (env (* (min 1.0d0 (* lt 110.0d0)) (exp (* -9.5d0 lt)))))
                     (* 0.26d0 env (+ (sin (* twopi note-f lt))
-                                     (* 0.30d0 (sin (* twopi (* 2.0d0 note-f) lt))))))))))
+                                     (* 0.30d0 (sin (* twopi (* 2.0d0 note-f) lt)))))))
+                 (:volley
+                  ;; Soft bowstring snap + feathered arrow-swarm whoosh
+                  (let* ((snap (* (exp (* -48.0d0 ti)) (sin (* twopi 290.0d0 ti))))
+                         (whoosh (* (sin (* pi u)) (exp (* -6.0d0 ti))
+                                    (sin (* twopi (+ 900.0d0 (* 1400.0d0 u)) ti (1+ (* 0.35d0 (sin (* 170.0d0 ti)))))))))
+                    (* 0.22d0 (+ (* 0.55d0 snap) (* 0.45d0 whoosh)))))
+                 (:ritual
+                  ;; Shimmering pentatonic wind-chime swell (A5 + B5 + D6 harmonic shimmer)
+                  (let ((env (* (min 1.0d0 (* ti 8.0d0)) (exp (* -4.2d0 ti)))))
+                    (* 0.24d0 env (+ (sin (* twopi 880.0d0 ti))
+                                     (* 0.65d0 (sin (* twopi 987.8d0 ti)))
+                                     (* 0.50d0 (sin (* twopi 1174.7d0 ti)))))))
+                 (:victory
+                  ;; Ascending 4-note imperial bronze fanfare (D4 -> F#4 -> A4 -> D5)
+                  (let* ((nf (cond ((< ti 0.16d0) 293.7d0)
+                                   ((< ti 0.32d0) 370.0d0)
+                                   ((< ti 0.48d0) 440.0d0)
+                                   (t 587.3d0)))
+                         (lt (cond ((< ti 0.16d0) ti)
+                                   ((< ti 0.32d0) (- ti 0.16d0))
+                                   ((< ti 0.48d0) (- ti 0.32d0))
+                                   (t (- ti 0.48d0))))
+                         (env (* (min 1.0d0 (* lt 80.0d0)) (exp (* -5.0d0 lt)))))
+                    (* 0.30d0 env (+ (sin (* twopi nf lt))
+                                     (* 0.45d0 (sin (* twopi (* 2.0d0 nf) lt)))
+                                     (* 0.20d0 (sin (* twopi (* 3.0d0 nf) lt)))))))
+                 (:revolt
+                  ;; Ominous deep bronze warning gong with slow beating shimmer
+                  (let ((env (* (min 1.0d0 (* ti 55.0d0)) (exp (* -3.8d0 ti)))))
+                    (* 0.34d0 env (+ (sin (* twopi 110.0d0 ti))
+                                     (* 0.70d0 (sin (* twopi 113.5d0 ti)))
+                                     (* 0.42d0 (sin (* twopi 165.0d0 ti))))))))))
         (setf (aref samples i) (float val 1f0))))
     (encode-pcm16-wav samples)))
 
 (defun ensure-sfx-cache ()
-  "Synthesize and cache all 6 procedural SFX WAVs on disk if missing."
+  "Synthesize and cache all 10 procedural SFX WAVs on disk if missing."
   (let ((dir (sfx-dir)))
     (ensure-directories-exist dir)
-    (dolist (cue '(:click :found :horn :duel :breach :season))
+    (dolist (cue '(:click :found :horn :duel :breach :season :volley :ritual :victory :revolt))
       (let ((p (merge-pathnames (format nil "~a.wav" (string-downcase (symbol-name cue))) dir)))
         (unless (probe-file p)
           (with-open-file (out p :direction :output :if-exists :supersede :element-type '(unsigned-byte 8))
