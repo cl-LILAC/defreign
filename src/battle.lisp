@@ -7,7 +7,7 @@
   (:export
    :bsquad :bsquad-side :bsquad-unit-id :bsquad-arm :bsquad-x :bsquad-y
    :bsquad-hp :bsquad-max-hp :bsquad-atk :bsquad-def :bsquad-range :bsquad-speed :bsquad-cd :bsquad-hit-flash
-   :bproj :bproj-side :bproj-x :bproj-y :bproj-vx :bproj-vy :bproj-life :bproj-fire-p
+   :bproj :bproj-side :bproj-x :bproj-y :bproj-vx :bproj-vy :bproj-life :bproj-max-life :bproj-fire-p
    :battle :make-battle* :battle-seed :battle-arena :battle-season :battle-tick
    :battle-att-formation :battle-def-formation :battle-att-ritual :battle-def-ritual
    :battle-att-morale :battle-def-morale :battle-gate-hp :battle-gate-max-hp
@@ -42,6 +42,7 @@
   (vx 0f0 :type single-float)
   (vy 0f0 :type single-float)
   (life 40 :type fixnum)
+  (max-life 40 :type fixnum)
   (fire-p nil :type boolean))
 
 (defstruct battle
@@ -331,11 +332,12 @@
                    (decf (bsquad-hp tgt) dmg)
                    (setf (bsquad-hit-flash tgt) 5)
                    (when (member (bsquad-arm u) '(:ranged :siege :ritualist))
-                     (push (make-bproj :side (bsquad-side u) :x (bsquad-x u) :y (bsquad-y u)
-                                       :vx (* (/ dx dist) 8.5f0) :vy (* (/ dy dist) 8.5f0)
-                                       :life (max 8 (min 40 (round dist 8.5f0)))
-                                       :fire-p (or fire-p (eq (bsquad-arm u) :siege)))
-                           (battle-projectiles b)))))))))))
+                     (let ((lf (max 8 (min 40 (round dist 8.5f0)))))
+                       (push (make-bproj :side (bsquad-side u) :x (bsquad-x u) :y (bsquad-y u)
+                                         :vx (* (/ dx dist) 8.5f0) :vy (* (/ dy dist) 8.5f0)
+                                         :life lf :max-life lf
+                                         :fire-p (or fire-p (eq (bsquad-arm u) :siege)))
+                             (battle-projectiles b))))))))))))
 
     ;; Step projectiles
     (let ((next-proj ()))
