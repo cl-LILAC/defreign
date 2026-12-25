@@ -1856,20 +1856,35 @@
 
 ;;; ==================== UI HELPERS (ACTIONABLE QUEUE & INSPECT X) ====================
 (defun actionable-items (camp)
-  "Ordered list of (q r kind id label) for LB/RB controller cycling."
-  (let ((pid (house-id (player-house camp))) (items nil))
-    (dolist (a (house-armies camp pid))
-      (when (or (eq (army-kind a) :settler) (null (army-target-q a)))
-        (push (list (army-q a) (army-r a) (army-kind a) (army-id a)
-                    (format nil "~a (~a)" (army-name a) (if (eq (army-kind a) :settler) "Found City" "Idle")))
-              items)))
+  "Priority-ordered list of (q r kind id label) for LB/RB controller cycling (Urgent Besieged/Cut/Rumors first!)."
+  (let ((pid (house-id (player-house camp))) (urgent nil) (normal nil))
     (dolist (c (house-cities camp pid))
-      (when (or (null (city-queue c))
-                (and (city-governor-id c) (< (officer-loyalty (find-officer camp (city-governor-id c))) 55)))
-        (push (list (city-q c) (city-r c) :city (city-id c)
-                    (format nil "~a (~a)" (city-name c) (if (null (city-queue c)) "Empty Queue" "Gov Rumor!")))
-              items)))
-    (nreverse items)))
+      (let* ((gov (and (city-governor-id c) (find-officer camp (city-governor-id c))))
+             (rumor-p (and gov (< (officer-loyalty gov) 55))))
+        (cond
+          ((plusp (city-besieged-turns c))
+           (push (list (city-q c) (city-r c) :city (city-id c)
+                       (format nil "BESIEGED: ~a (T~d)!" (city-name c) (city-besieged-turns c)))
+                 urgent))
+          (rumor-p
+           (push (list (city-q c) (city-r c) :city (city-id c)
+                       (format nil "Gov Rumor: ~a!" (city-name c)))
+                 urgent))
+          ((null (city-queue c))
+           (push (list (city-q c) (city-r c) :city (city-id c)
+                       (format nil "~a (Empty Queue)" (city-name c)))
+                 normal)))))
+    (dolist (a (house-armies camp pid))
+      (cond
+        ((and (eq (army-kind a) :banner) (zerop (army-supply a)))
+         (push (list (army-q a) (army-r a) :banner (army-id a)
+                     (format nil "SUPPLY CUT: ~a!" (army-name a)))
+               urgent))
+        ((or (eq (army-kind a) :settler) (null (army-target-q a)))
+         (push (list (army-q a) (army-r a) (army-kind a) (army-id a)
+                     (format nil "~a (~a)" (army-name a) (if (eq (army-kind a) :settler) "Found City" "Idle")))
+               normal))))
+    (append (nreverse urgent) (nreverse normal))))
 
 (defun inspect-pages-for-hex (camp q r)
   "Return a list of (title . sexpr-string) pages for rich Press X Inspect on hex (Q,R)."

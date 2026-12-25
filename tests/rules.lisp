@@ -608,6 +608,20 @@
     (let ((c1 (s:house-coin ph)))
       (check "demand-tribute extracts +100 Coin cleanly from Vassal house"
              (and (eq (s:demand-tribute dcamp (s:house-id r2)) :paid)
-                  (= (- (s:house-coin ph) c1) 100)))))))))
+                  (= (- (s:house-coin ph) c1) 100)))))
+
+  ;; 40. P43 Urgent Actionable Queue Prioritization (Besieged Cities & Supply-Cut Banners First)
+  (let* ((qcamp (s:make-campaign* :seed 20261224))
+         (ph (s:player-house qcamp))
+         (st (find :settler (s:house-armies qcamp (s:house-id ph)) :key #'s:army-kind))
+         (cap (s:found-city qcamp (s:army-id st)))
+         (ban (find :banner (s:house-armies qcamp (s:house-id ph)) :key #'s:army-kind)))
+    (setf (s:city-besieged-turns cap) 2
+          (s:army-supply ban) 0)
+    (let ((qlist (s:actionable-items qcamp)))
+      (check "actionable-items prioritizes BESIEGED cities & SUPPLY CUT banners ahead of idle items"
+             (and (>= (length qlist) 2)
+                  (search "BESIEGED" (fifth (first qlist)))
+                  (some (lambda (it) (search "SUPPLY CUT" (fifth it))) qlist)))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
