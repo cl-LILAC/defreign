@@ -447,10 +447,18 @@
              (cons "Bestow Stipend (-60C)" (lambda ()
                                              (when (and (s:city-governor-id ct) (s:bestow-stipend camp (s:city-governor-id ct)))
                                                (setf (status-line v) "Bestowed Imperial Stipend (+16 Loyalty)!"))))
-             (cons "Recruit Officer (-80C)" (lambda ()
-                                              (if (s:recruit-regional-officer camp (s:city-id ct))
-                                                  (setf (status-line v) (format nil "Recruited new officer at ~a!" (s:city-name ct)))
-                                                  (setf (status-line v) "Need 80 Coin to recruit a regional officer."))))
+             (cons (if (s:city-academy-p ct) "Recruit Laureate (-80C)" "Recruit Officer (-80C)")
+                   (lambda ()
+                     (let ((rec (s:recruit-regional-officer camp (s:city-id ct))))
+                       (if rec
+                           (progn (au:play-sfx :scroll)
+                                  (setf (status-line v)
+                                        (if (s:city-academy-p ct)
+                                            (format nil "Academy Laureate ~a (C~d V~d G~d S~d) joined from ~a!"
+                                                    (s:officer-name rec) (s:officer-cmd rec) (s:officer-val rec)
+                                                    (s:officer-gui rec) (s:officer-stw rec) (s:city-name ct))
+                                            (format nil "Recruited ~a at ~a!" (s:officer-name rec) (s:city-name ct)))))
+                           (setf (status-line v) "Need 80 Coin to recruit a regional officer.")))))
              (cons "Emergency Levy (-140C)" (lambda ()
                                               (let ((res (s:levy-emergency-squad camp (s:city-id ct))))
                                                 (if res
@@ -658,6 +666,9 @@
          (incf row 26))
        (when (and off (s:officer-relic off) (s:house-has-tech-p (s:player-house camp) :relic-sanctuaries))
          (put c (+ x 14) row +gold+ "Sanctuary Aura: +5G +5C +4L +1Loy")
+         (incf row 20))
+       (when (s:city-academy-p ct)
+         (put c (+ x 14) row +jade+ "Court Academy: Laureate Talent (+7 Stats)")
          (incf row 20))
        (let ((gperk (s:governor-trait-perk-summary camp ct)))
          (when gperk

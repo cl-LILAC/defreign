@@ -1237,15 +1237,34 @@
          (h (and c (find-house camp (city-house-id c)))))
     (when (and c h (>= (house-coin h) 80))
       (decf (house-coin h) 80)
-      (let ((o (spawn-officer camp (house-id h) :role (if (city-academy-p c) :astrologer :general))))
+      (let* ((acad-p (city-academy-p c))
+             (o (spawn-officer camp (house-id h) :role (if acad-p :astrologer :general))))
+        ;; Physical Court Academy graduates Imperial Laureates (+7 stats, +6 loyalty, guaranteed 2nd distinct trait!)
+        (when acad-p
+          (setf (officer-cmd o) (min 96 (+ (officer-cmd o) 7))
+                (officer-val o) (min 96 (+ (officer-val o) 7))
+                (officer-gui o) (min 96 (+ (officer-gui o) 7))
+                (officer-stw o) (min 96 (+ (officer-stw o) 7))
+                (officer-loyalty o) (min 96 (+ (officer-loyalty o) 6)))
+          (when (< (length (officer-traits o)) 2)
+            (let ((pool (remove-if (lambda (tr) (member tr (officer-traits o)))
+                                   '(:omen-reader :disciplined :siege-master :river-rat
+                                     :iron-wall :shock-rider :ambusher :logistician))))
+              (when pool
+                (push (d:rng-pick (camp-rng camp) pool) (officer-traits o))))))
         (when (house-has-tech-p h :regional-academies)
           (setf (officer-cmd o) (min 96 (+ (officer-cmd o) 8))
                 (officer-val o) (min 96 (+ (officer-val o) 8))
                 (officer-gui o) (min 96 (+ (officer-gui o) 8))
                 (officer-stw o) (min 96 (+ (officer-stw o) 8))))
-        (push (format nil "Recruited ~a (CMD ~d · VAL ~d · GUI ~d · STW ~d) at ~a."
-                      (officer-name o) (officer-cmd o) (officer-val o) (officer-gui o) (officer-stw o) (city-name c))
-              (camp-dispatch camp))
+        (let ((msg (if acad-p
+                       (format nil "ACADEMY LAUREATE! ~a (C~d V~d G~d S~d · 2 Traits) graduated from ~a Academy!"
+                               (officer-name o) (officer-cmd o) (officer-val o) (officer-gui o) (officer-stw o) (city-name c))
+                       (format nil "Recruited ~a (CMD ~d · VAL ~d · GUI ~d · STW ~d) at ~a."
+                               (officer-name o) (officer-cmd o) (officer-val o) (officer-gui o) (officer-stw o) (city-name c)))))
+          (push msg (camp-dispatch camp))
+          (when (and acad-p (house-player-p h))
+            (record-chronicle camp :court msg)))
         o))))
 
 (defun resolve-captive (camp officer-id decision)
