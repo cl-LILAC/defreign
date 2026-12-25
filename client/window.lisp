@@ -53,6 +53,8 @@
    (ledger-tab  :initform 0 :accessor ledger-tab)
    (ledger-idx  :initform 0 :accessor ledger-idx)
    (replay-idx  :initform 0 :accessor replay-idx)
+   (replay-playing-p :initform nil :accessor replay-playing-p)
+   (replay-ticks :initform 0 :accessor replay-ticks)
    (inspect-idx :initform 0 :accessor inspect-idx)
    (queue-idx   :initform 0 :accessor queue-idx)
    (active-clash :initform nil :accessor active-clash)
@@ -274,8 +276,8 @@
              (cons "Inspect Lisp Rule (X)" (lambda () (setf (view-mode v) :inspect))))))))
 
 (defun trigger-wego-turn (v)
-  (au:play-sfx :season)
   (s:end-turn-wego (camp v))
+  (au:play-sfx (if (s:camp-victory (camp v)) :victory :season))
   (setf (wego-anim v) 0.01f0
         (march-from-id v) nil
         (dirty-3d v) t
@@ -760,7 +762,11 @@
                  (put c rx (+ my (* mh pxh) 38) +jade+
                       (format nil "Empire Cities: ~d / ~d Total across Continent" my-cnt tot-cnt))
                  (paint-bar c rx (+ my (* mh pxh) 62) (- map-col-w 12) 12
-                            (if (> nsnaps 1) (floor (* 100 ridx) (1- nsnaps)) 100) +gold+))))))))
+                            (if (> nsnaps 1) (floor (* 100 ridx) (1- nsnaps)) 100) +gold+)
+                 (put c rx (+ my (* mh pxh) 84) (if (replay-playing-p v) +ok+ +muted+)
+                      (if (replay-playing-p v)
+                          "[PLAYING] Space/A to Pause · Left/Right Step"
+                          "[PAUSED]  Space/A to Auto-Play Timeline")))))))))
     (put c (+ bx 18) (+ by bh -26) +muted+ "[Q/E or LB/RB] Switch Tab · [W/S] Move · [A/D] Scrub/Confirm · [X] Alt · [B/Esc] Close")))
 
 (defun paint-sexpr-line (c x y line)
@@ -1399,23 +1405,31 @@
               (sel (if (plusp cnt) (max 0 (min (1- cnt) (ledger-idx v))) 0))
               (cur (and (plusp cnt) (nth sel items))))
          (case act
-           ((:b :y) (setf (view-mode v) :overland))
-           (:lb (setf (ledger-tab v) (mod (+ tab 5) 6) (ledger-idx v) 0
+           ((:b :y) (setf (replay-playing-p v) nil (view-mode v) :overland))
+           (:lb (setf (replay-playing-p v) nil (ledger-tab v) (mod (+ tab 5) 6) (ledger-idx v) 0
                       (replay-idx v) (max 0 (1- (length (s:camp-snapshots camp))))))
-           (:rb (setf (ledger-tab v) (mod (1+ tab) 6) (ledger-idx v) 0
+           (:rb (setf (replay-playing-p v) nil (ledger-tab v) (mod (1+ tab) 6) (ledger-idx v) 0
                       (replay-idx v) (max 0 (1- (length (s:camp-snapshots camp))))))
            (:up (when (plusp cnt) (setf (ledger-idx v) (mod (+ sel (1- cnt)) cnt))))
            (:down (when (plusp cnt) (setf (ledger-idx v) (mod (1+ sel) cnt))))
            (:left (when (= tab 5)
+                    (setf (replay-playing-p v) nil)
                     (let ((n (length (s:camp-snapshots camp))))
                       (when (plusp n) (setf (replay-idx v) (max 0 (1- (replay-idx v))))))))
            (:right (when (= tab 5)
+                     (setf (replay-playing-p v) nil)
                      (let ((n (length (s:camp-snapshots camp))))
                        (when (plusp n) (setf (replay-idx v) (min (1- n) (1+ (replay-idx v))))))))
            (:a
             (if (= tab 5)
                 (let ((n (length (s:camp-snapshots camp))))
-                  (when (plusp n) (setf (replay-idx v) (mod (1+ (replay-idx v)) n))))
+                  (when (> n 1)
+                    (if (replay-playing-p v)
+                        (setf (replay-playing-p v) nil)
+                        (progn
+                          (when (>= (replay-idx v) (1- n)) (setf (replay-idx v) 0))
+                          (setf (replay-playing-p v) t (replay-ticks v) 0)))
+                    (au:play-sfx :click)))
                 (when cur
                   (case tab
                 ((0 1)
@@ -1767,6 +1781,7 @@
     (and v kb
          (or (plusp (wego-anim v))
              (eq (view-mode v) :battle)
+             (and (eq (view-mode v) :ledger) (= (ledger-tab v) 5) (replay-playing-p v))
              (not (zerop (p:pads-mask (pads v))))
              (plusp (hash-table-count (held-keys v)))
              (not (null (glide-x v)))
@@ -1820,6 +1835,16 @@
             (when (or (/= fwd 0f0) (/= right 0f0) (glide-x v) (> (abs (cam-vx v)) 0.6f0) (> (abs (cam-vy v)) 0.6f0))
               (apply-camera-step v fwd right))
             (when cam-changed (setf (dirty-3d v) t) (ui-invalidate v)))))
+      ;; Animated Era Map History Replay Auto-Play on Ledger Tab 5!
+      (when (and (eq (view-mode v) :ledger) (= (ledger-tab v) 5) (replay-playing-p v))
+        (incf (replay-ticks v))
+        (when (>= (replay-ticks v) 22)
+          (setf (replay-ticks v) 0)
+          (let ((n (length (s:camp-snapshots (camp v)))))
+            (if (< (1+ (replay-idx v)) n)
+                (incf (replay-idx v))
+                (setf (replay-playing-p v) nil)))
+          (ui-invalidate v)))
       ;; WeGo playback
       (when (plusp (wego-anim v))
         (incf (wego-anim v) 0.045f0)
@@ -1830,24 +1855,36 @@
             (cond
               (clashes (setf (active-clash v) (first clashes) (view-mode v) :clash-prompt))
               ((s:camp-dilemma (camp v)) (au:play-sfx :found) (setf (view-mode v) :dilemma))
-              (t (setf (view-mode v) :dispatch)))))
+              (t
+               (when (some (lambda (m) (or (search "REVOLT" m) (search "SUPPLY CUT" m)))
+                           (s:camp-dispatch (camp v)))
+                 (au:play-sfx :revolt))
+               (setf (view-mode v) :dispatch)))))
         (setf (dirty-3d v) t)
         (ui-invalidate v))
-      ;; Live 3D Auto-Battler playback (with synchronized Duel & Gate-Breach audio!)
+      ;; Live 3D Auto-Battler playback (with synchronized Duel, Ritual, Volley & Gate-Breach audio!)
       (when (and (eq (view-mode v) :battle) (active-clash v))
         (let* ((bat (s:clash-battle (active-clash v)))
                (was-duel (b:battle-duel-state bat))
-               (was-gate (> (b:battle-gate-hp bat) 0f0)))
+               (was-gate (> (b:battle-gate-hp bat) 0f0))
+               (was-proj (length (b:battle-projectiles bat)))
+               (was-log  (length (b:battle-log bat))))
           (dotimes (i (battle-speed v)) (b:step-battle bat))
-          (when (and (null was-duel) (eq (b:battle-duel-state bat) :active))
-            (au:play-sfx :duel))
-          (when (and was-gate (<= (b:battle-gate-hp bat) 0f0))
-            (au:play-sfx :breach))
+          (cond
+            ((and (null was-duel) (eq (b:battle-duel-state bat) :active))
+             (au:play-sfx :duel))
+            ((and was-gate (<= (b:battle-gate-hp bat) 0f0))
+             (au:play-sfx :breach))
+            ((and (> (length (b:battle-log bat)) was-log)
+                  (search "channels" (first (b:battle-log bat))))
+             (au:play-sfx :ritual))
+            ((and (zerop was-proj) (plusp (length (b:battle-projectiles bat))))
+             (au:play-sfx :volley)))
           (incf (anim-phase v) 0.06f0)
           (when (b:battle-done-p bat)
             (let ((rep (s:build-battle-report (camp v) (active-clash v))))
               (s:apply-battle-outcome (camp v) (active-clash v))
-              (au:play-sfx (if (eq (getf rep :winner) :attacker) :found :breach))
+              (au:play-sfx (if (eq (getf rep :winner) :attacker) :victory :breach))
               (setf (battle-report v) rep
                     (active-clash v) nil
                     (view-mode v) :battle-result)))
