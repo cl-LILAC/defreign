@@ -2692,7 +2692,9 @@
    (list :red-cliffs-strategist   "FIRE"     #x962618ff +gold+     "Red Cliffs Fire-Ship Strategist")
    (list :imperial-foundry-charter "FOUNDRY" #x6e441cff +gold+     "Imperial Arsenal & Foundry Charter")
    (list :steppe-remount-corral   "REMOUNT"  #x7c5416ff +gold+     "Steppe Imperial Remount Corral")
-   (list :imperial-library-scrolls "CONCLAVE" #x1e5c52ff +jade+    "Imperial Bamboo-Slip Vault")))
+   (list :imperial-library-scrolls "CONCLAVE" #x1e5c52ff +jade+    "Imperial Bamboo-Slip Vault")
+   (list :grand-canal-sluice       "CANAL"    #x1b5e54ff +jade+    "Grand Canal Hydraulic Sluice")
+   (list :shadow-censorate-net     "SWEEP"    #x3a326eff +gold+    "Imperial Shadow Censorate Net")))
 
 (defun dilemma-chrome (did envoy-p omen-p)
   "Return (values seal fill rim title) for Court Dilemma DID."
@@ -4942,7 +4944,7 @@
                  (setf (status-line v) msg)))
               ((= tab 3)
                (multiple-value-bind (ok msg) (s:launch-counter-spy-sweep camp pid)
-                 (au:play-sfx (if ok :spy :click))
+                 (au:play-sfx (if ok :sweep :click))
                  (when ok (setf (dirty-3d v) t))
                  (setf (status-line v) msg)))
               ((= tab 4)
@@ -5033,7 +5035,7 @@
                      (setf (status-line v) "Spy Intrigue requires 90 Coin and a Rival House with cities."))))
               ((= tab 4)
                (multiple-value-bind (ok msg) (s:proclaim-grand-canal-corvee camp pid)
-                 (au:play-sfx (if ok :bridge :click))
+                 (au:play-sfx (if ok :canal :click))
                  (when ok (setf (dirty-3d v) t))
                  (setf (status-line v) msg)))))
            (:gov
