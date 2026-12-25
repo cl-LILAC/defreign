@@ -180,7 +180,9 @@
                         def-name (d:formation-name (d:find-formation def-formation))
                         (string-downcase (symbol-name arena)))))))
 
+(declaim (inline arm-counter-mult))
 (defun arm-counter-mult (att-arm def-arm)
+  (declare (optimize (speed 3) (safety 1)))
   (cond
     ((and (eq att-arm :infantry) (eq def-arm :cavalry)) 1.28f0)
     ((and (eq att-arm :cavalry)  (eq def-arm :ranged))  1.32f0)

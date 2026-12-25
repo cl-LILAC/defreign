@@ -250,7 +250,7 @@
 
 (defun reveal-around (camp hid q r radius)
   (let ((bit (ash 1 (mod hid 30))))
-    (dolist (hx (w:hex-ring-within (camp-map camp) q r radius))
+    (w:do-hex-ring-within (hx (camp-map camp) q r radius)
       (setf (w:hex-explored hx) (logior (w:hex-explored hx) bit)))))
 
 ;;; ==================== PROCEDURAL OFFICER & WORLD SETUP ====================
@@ -289,7 +289,7 @@
 (defun claim-commandery (camp c)
   "Assign a 2-hex commandery radius around city C."
   (let ((wm (camp-map camp)) (hid (city-house-id c)))
-    (dolist (hx (w:hex-ring-within wm (city-q c) (city-r c) 2))
+    (w:do-hex-ring-within (hx wm (city-q c) (city-r c) 2)
       (when (and (not (eq (w:hex-terrain hx) :sea))
                  (or (null (w:hex-owner hx)) (eql (w:hex-owner hx) hid)))
         (setf (w:hex-owner hx) hid (w:hex-city-id hx) (city-id c))))
@@ -590,7 +590,7 @@
     (when h
       (let ((banners (count-if (lambda (a) (eq (army-kind a) :banner)) (house-armies camp house-id))))
         (dolist (c (house-cities camp house-id))
-          (dolist (hx (w:hex-ring-within wm (city-q c) (city-r c) 2))
+          (w:do-hex-ring-within (hx wm (city-q c) (city-r c) 2)
             (when (eql (w:hex-city-id hx) (city-id c))
               (multiple-value-bind (hg hs hc hl) (w:hex-yields hx season)
                 (incf g hg) (incf s hs) (incf co hc) (incf lo hl))
@@ -1304,10 +1304,12 @@
                                                     (assoc :grand-wonder (city-queue ec))))
                                               (camp-cities camp)))
                                    (>= (city-wall-level c) 3)))
-                 (has-fort-p (some (lambda (hx)
-                                     (and (eq (w:hex-improvement hx) :frontier-fort)
-                                          (eql (w:hex-owner hx) hid)))
-                                   (w:hex-ring-within wm (city-q c) (city-r c) 2)))
+                 (has-fort-p (block fort-scan
+                               (w:do-hex-ring-within (hx wm (city-q c) (city-r c) 2)
+                                 (when (and (eq (w:hex-improvement hx) :frontier-fort)
+                                            (eql (w:hex-owner hx) hid))
+                                   (return-from fort-scan t)))
+                               nil))
                  (want-fort (and at-war-p (not has-fort-p)
                                  (house-has-tech-p h :signal-watchtowers)
                                  (pick-tile-for-build camp c :frontier-fort)))
@@ -1364,9 +1366,12 @@
              (target-ec (or wonder-threat
                             (car (sort (copy-list war-enemy-cities) #'<
                                        :key (lambda (ec) (w:hex-distance (army-q a) (army-r a) (city-q ec) (city-r ec)))))))
-             (monolith (find-if (lambda (hx) (and (eq (w:hex-deposit hx) :monolith)
-                                                  (eq (w:hex-ruin-state hx) :unexcavated)))
-                                (w:hex-ring-within wm (army-q a) (army-r a) 9))))
+             (monolith (block mono-scan
+                         (w:do-hex-ring-within (hx wm (army-q a) (army-r a) 9)
+                           (when (and (eq (w:hex-deposit hx) :monolith)
+                                      (eq (w:hex-ruin-state hx) :unexcavated))
+                             (return-from mono-scan hx)))
+                         nil)))
         (when (and wonder-threat (not (eq (house-treaty-with camp hid (city-house-id wonder-threat)) :war)))
           (set-treaty camp hid (city-house-id wonder-threat) :war)
           (push (format nil "ANTI-WONDER COALITION! ~a marches to contest ~a's Mandate Grand Wonder!"
@@ -1784,7 +1789,6 @@
             (progn
               (setf (army-squads existing) (append (army-squads existing) (list (d:unit-id udef)))
                     (army-morale existing) (min 100 (+ (army-morale existing) 10)))
-              (refresh-supply-tethers camp)
               existing)
             (let* ((g (spawn-officer camp hid :role :general))
                    (na (make-army :id (fresh-id camp)
@@ -2168,7 +2172,7 @@
                             (house-name h) (city-name c) (city-wonder-turns c))
                     (camp-dispatch camp))))
           (let ((cprod (floor (* (+ 10 (* 2 (city-pop c))) (if (plusp (city-besieged-turns c)) 50 100)) 100)))
-            (dolist (hx (w:hex-ring-within wm (city-q c) (city-r c) 2))
+            (w:do-hex-ring-within (hx wm (city-q c) (city-r c) 2)
               (when (eql (w:hex-city-id hx) (city-id c))
                 (multiple-value-bind (hg hs hc hl) (w:hex-yields hx season)
                   (incf g hg) (incf s hs) (incf co hc) (incf lo hl))
