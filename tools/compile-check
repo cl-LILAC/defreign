@@ -40,6 +40,13 @@
                               (write-string txt ef))
                             (error "~a.lisp did not compile. See build/compile.log" file)))
                         (load fasl)))))
+                ;; Also validate all 14 procedural SFX WAVs synthesize valid RIFF/WAVE headers!
+                (dolist (cue (symbol-value (find-symbol "*ALL-CUES*" "DEFREIGN.AUDIO")))
+                  (let ((wav (funcall (find-symbol "SYNTHESIZE-CUE-WAV" "DEFREIGN.AUDIO") cue)))
+                    (unless (and (> (length wav) 100)
+                                 (= (aref wav 0) (char-code #\R))
+                                 (= (aref wav 8) (char-code #\W)))
+                      (error "Invalid WAV synthesized for cue ~s" cue))))
                 :defreign-compile-ok))
        (text (source-text (list :eval 1 (source-text form) "CL-USER" nil)))
        (worker (sb-ext:run-program program '("--worker") :wait nil :input :stream :output :stream
