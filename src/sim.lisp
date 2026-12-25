@@ -270,18 +270,34 @@
                                          :blocked-coords blocked)
               (setf (army-supply a) pct (army-supply-path a) path)))))))
 
-(defun make-campaign* (&key (seed 20261224))
+(defun make-campaign* (&key (seed 20261224) (player-culture :river-bureaucrats))
   "Create a fresh 48x32 DEFREIGN campaign with Classic Lone Settler Turn 1 Start and 5 procedural cultural rivals."
   (let* ((rng (d:make-rng* seed))
          (wm (w:make-world-map* seed))
          (camp (make-campaign :seed seed :rng rng :map wm :year 1 :season :spring :turn 1
                               :omen :clear-heavens))
+         (pcdef (d:find-culture player-culture))
+         (pcid (d:culture-id pcdef))
+         (pname (case pcid
+                  (:steppe-horselords "Golden Steppe Banner")
+                  (:mountain-smiths   "Iron Crag Dynasty")
+                  (:marsh-starseers   "Pale Marsh Court")
+                  (t                  "House of the Jade Seal")))
+         (p-squads (case pcid
+                     (:steppe-horselords '(:bronze-spear :bronze-chariot :composite-bow :war-drummer))
+                     (:mountain-smiths   '(:bronze-spear :bronze-spear :timber-ram :war-drummer))
+                     (:marsh-starseers   '(:bronze-spear :composite-bow :astrologer :war-drummer))
+                     (t                  '(:bronze-spear :bronze-spear :composite-bow :war-drummer))))
          (starts nil))
     ;; Player House (id 1): Classic Lone Settler + Escort Banner on a fertile river valley!
     (let* ((p-pos (w:find-good-start-hex wm starts :min-dist 10))
-           (ph (make-house :id (fresh-id camp) :name "House of the Jade Seal"
-                           :culture-id :river-bureaucrats :player-p t
-                           :techs '(:bronze-phalanx :terraced-granaries :commandery-seals)
+           (ph (make-house :id (fresh-id camp) :name pname
+                           :culture-id pcid :player-p t
+                           :techs (case pcid
+                                    (:steppe-horselords '(:bronze-phalanx :terraced-granaries :commandery-seals :spoke-chariots))
+                                    (:mountain-smiths   '(:bronze-phalanx :terraced-granaries :commandery-seals :timber-rams))
+                                    (:marsh-starseers   '(:bronze-phalanx :terraced-granaries :commandery-seals :wind-calling))
+                                    (t                  '(:bronze-phalanx :terraced-granaries :commandery-seals)))
                            :active-tech :river-barges)))
       (push p-pos starts)
       (push ph (camp-houses camp))
@@ -301,8 +317,8 @@
                                 :house-id (house-id ph) :kind :banner
                                 :q (car nb) :r (cdr nb) :prev-q (car nb) :prev-r (cdr nb)
                                 :general-id (officer-id gen) :lt1-id (officer-id lt)
-                                :squads '(:bronze-spear :bronze-spear :composite-bow :war-drummer)
-                                :formation :crane-wing :ritual :wind-fire)))
+                                :squads p-squads
+                                :formation (d:culture-formation pcdef) :ritual :wind-fire)))
         (setf (officer-name gen) "Lin Zhao" (officer-cmd gen) 84 (officer-val gen) 78 (officer-loyalty gen) 90 (officer-ambition gen) 25
               (officer-army-id gen) (army-id banner)
               (officer-name lt) "Xu Mei" (officer-gui lt) 88 (officer-loyalty lt) 86 (officer-ambition lt) 22
@@ -1559,54 +1575,67 @@
 
 ;;; ==================== S-EXPRESSION SAVE & LOAD ====================
 (defun save-campaign (camp path)
-  "Persist campaign as a clean readable S-expression file."
+  "Persist campaign as a clean readable S-expression file (including hex improvements, roads, bridges & fog)."
   (ensure-directories-exist path)
-  (with-open-file (out path :direction :output :if-exists :supersede :external-format :utf-8)
-    (with-standard-io-syntax
-      (let ((*print-pretty* t))
-        (prin1
-         (list :defreign-save 1
-               :seed (camp-seed camp) :rng-state (d:rng-state (camp-rng camp))
-               :year (camp-year camp) :season (camp-season camp) :turn (camp-turn camp)
-               :omen (camp-omen camp) :next-id (camp-next-id camp)
-               :chronicle (camp-chronicle camp) :snapshots (camp-snapshots camp)
-               :houses (mapcar (lambda (h)
-                                 (list :id (house-id h) :name (house-name h) :culture (house-culture-id h)
-                                       :player (house-player-p h) :grain (house-grain h) :stone (house-stone h)
-                                       :coin (house-coin h) :lore (house-lore h) :techs (house-techs h)
-                                       :active (house-active-tech h) :progress (house-tech-progress h)
-                                       :archives (house-discovered-archives h) :treaties (house-treaties h)
-                                       :relics (house-relics h)))
-                               (camp-houses camp))
-               :cities (mapcar (lambda (c)
-                                 (list :id (city-id c) :name (city-name c) :house (city-house-id c)
-                                       :q (city-q c) :r (city-r c) :pop (city-pop c) :wall (city-wall-level c)
-                                       :granary (city-granary-p c) :academy (city-academy-p c) :port (city-port-p c)
-                                       :wonder (city-wonder-p c) :wturns (city-wonder-turns c)
-                                       :gov (city-governor-id c) :mandate (city-mandate c) :queue (city-queue c)
-                                       :bank (city-prod-bank c)))
-                               (camp-cities camp))
-               :armies (mapcar (lambda (a)
-                                 (list :id (army-id a) :name (army-name a) :house (army-house-id a)
-                                       :kind (army-kind a) :q (army-q a) :r (army-r a)
-                                       :tq (army-target-q a) :tr (army-target-r a)
-                                       :gen (army-general-id a) :lt1 (army-lt1-id a) :lt2 (army-lt2-id a)
-                                       :squads (army-squads a) :form (army-formation a) :rit (army-ritual a)
-                                       :morale (army-morale a) :embarked (army-embarked-p a)))
-                               (camp-armies camp))
-               :officers (mapcar (lambda (o)
-                                   (list :id (officer-id o) :name (officer-name o) :house (officer-house-id o)
-                                         :age (officer-age o) :max-age (officer-max-age o)
-                                         :cmd (officer-cmd o) :val (officer-val o) :gui (officer-gui o) :stw (officer-stw o)
-                                         :loyalty (officer-loyalty o) :amb (officer-ambition o) :traits (officer-traits o)
-                                         :relic (officer-relic o) :city (officer-city-id o) :army (officer-army-id o)
-                                         :captive (officer-captive-by o) :bust (officer-bust-seed o)))
-                                 (camp-officers camp)))
-         out))))
+  (let* ((wm (camp-map camp))
+         (hex-deltas
+           (loop for hx across (w:wmap-hexes wm)
+                 when (or (w:hex-improvement hx) (w:hex-road-p hx) (w:hex-bridge-p hx)
+                          (not (eq (w:hex-ruin-state hx) :unexcavated))
+                          (plusp (w:hex-explored hx)))
+                   collect (list (w:hex-q hx) (w:hex-r hx)
+                                 (w:hex-improvement hx) (w:hex-road-p hx) (w:hex-bridge-p hx)
+                                 (w:hex-ruin-state hx) (w:hex-explored hx)))))
+    (with-open-file (out path :direction :output :if-exists :supersede :external-format :utf-8)
+      (with-standard-io-syntax
+        (let ((*print-pretty* t))
+          (prin1
+           (list :defreign-save 2
+                 :seed (camp-seed camp) :rng-state (d:rng-state (camp-rng camp))
+                 :year (camp-year camp) :season (camp-season camp) :turn (camp-turn camp)
+                 :omen (camp-omen camp) :next-id (camp-next-id camp)
+                 :chronicle (camp-chronicle camp) :snapshots (camp-snapshots camp)
+                 :dilemma (camp-dilemma camp)
+                 :victory (camp-victory camp) :victory-reason (camp-victory-reason camp)
+                 :hex-deltas hex-deltas
+                 :houses (mapcar (lambda (h)
+                                   (list :id (house-id h) :name (house-name h) :culture (house-culture-id h)
+                                         :player (house-player-p h) :grain (house-grain h) :stone (house-stone h)
+                                         :coin (house-coin h) :lore (house-lore h) :techs (house-techs h)
+                                         :active (house-active-tech h) :progress (house-tech-progress h)
+                                         :archives (house-discovered-archives h) :treaties (house-treaties h)
+                                         :relics (house-relics h)))
+                                 (camp-houses camp))
+                 :cities (mapcar (lambda (c)
+                                   (list :id (city-id c) :name (city-name c) :house (city-house-id c)
+                                         :q (city-q c) :r (city-r c) :pop (city-pop c) :wall (city-wall-level c)
+                                         :granary (city-granary-p c) :academy (city-academy-p c) :port (city-port-p c)
+                                         :wonder (city-wonder-p c) :wturns (city-wonder-turns c)
+                                         :besieged (city-besieged-turns c)
+                                         :gov (city-governor-id c) :mandate (city-mandate c) :queue (city-queue c)
+                                         :bank (city-prod-bank c)))
+                                 (camp-cities camp))
+                 :armies (mapcar (lambda (a)
+                                   (list :id (army-id a) :name (army-name a) :house (army-house-id a)
+                                         :kind (army-kind a) :q (army-q a) :r (army-r a)
+                                         :tq (army-target-q a) :tr (army-target-r a)
+                                         :gen (army-general-id a) :lt1 (army-lt1-id a) :lt2 (army-lt2-id a)
+                                         :squads (army-squads a) :form (army-formation a) :rit (army-ritual a)
+                                         :morale (army-morale a) :embarked (army-embarked-p a)))
+                                 (camp-armies camp))
+                 :officers (mapcar (lambda (o)
+                                     (list :id (officer-id o) :name (officer-name o) :house (officer-house-id o)
+                                           :age (officer-age o) :max-age (officer-max-age o)
+                                           :cmd (officer-cmd o) :val (officer-val o) :gui (officer-gui o) :stw (officer-stw o)
+                                           :loyalty (officer-loyalty o) :amb (officer-ambition o) :traits (officer-traits o)
+                                           :relic (officer-relic o) :city (officer-city-id o) :army (officer-army-id o)
+                                           :captive (officer-captive-by o) :bust (officer-bust-seed o)))
+                                   (camp-officers camp)))
+           out)))))
   path)
 
 (defun load-campaign (path)
-  "Reload a DEFREIGN S-expression save file."
+  "Reload a DEFREIGN S-expression save file (v1 and v2 compatible)."
   (let* ((form (with-open-file (in path :direction :input :external-format :utf-8)
                  (with-standard-io-syntax (read in))))
          (pl (cddr form))
@@ -1614,11 +1643,23 @@
          (wm (w:make-world-map* seed))
          (rng (d:make-rng* seed)))
     (setf (d:rng-state rng) (getf pl :rng-state))
+    ;; Restore modified hex improvements, roads, bridges, ruin excavation & fog of war
+    (dolist (hd (getf pl :hex-deltas))
+      (let ((hx (and (w:in-bounds-p wm (first hd) (second hd))
+                     (w:hex-at wm (first hd) (second hd)))))
+        (when hx
+          (setf (w:hex-improvement hx) (third hd)
+                (w:hex-road-p hx)      (fourth hd)
+                (w:hex-bridge-p hx)    (fifth hd)
+                (w:hex-ruin-state hx)  (or (sixth hd) :unexcavated)
+                (w:hex-explored hx)    (or (seventh hd) 0)))))
     (let ((camp (make-campaign
                  :seed seed :rng rng :map wm
                  :year (getf pl :year) :season (getf pl :season) :turn (getf pl :turn)
                  :omen (getf pl :omen) :next-id (getf pl :next-id)
                  :chronicle (getf pl :chronicle) :snapshots (getf pl :snapshots)
+                 :dilemma (getf pl :dilemma)
+                 :victory (getf pl :victory) :victory-reason (getf pl :victory-reason)
                  :houses (mapcar (lambda (h)
                                    (make-house :id (getf h :id) :name (getf h :name) :culture-id (getf h :culture)
                                                :player-p (getf h :player) :grain (getf h :grain) :stone (getf h :stone)
@@ -1632,6 +1673,7 @@
                                               :q (getf c :q) :r (getf c :r) :pop (getf c :pop) :wall-level (getf c :wall)
                                               :granary-p (getf c :granary) :academy-p (getf c :academy) :port-p (getf c :port)
                                               :wonder-p (getf c :wonder) :wonder-turns (getf c :wturns)
+                                              :besieged-turns (or (getf c :besieged) 0)
                                               :governor-id (getf c :gov) :mandate (getf c :mandate)
                                               :queue (getf c :queue) :prod-bank (getf c :bank)))
                                  (getf pl :cities))
