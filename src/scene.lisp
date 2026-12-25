@@ -2217,7 +2217,7 @@
                  (+ cx hx1) (+ cy hy1) z1 (- cx hx1) (+ cy hy1) z1
                  (min 255 (+ r 20)) (min 255 (+ g 18)) (min 255 (+ b 14)))))
 
-(defun render-officer-bust-3d (surf off &key (yaw 0.28f0) (culture-id :river-bureaucrats))
+(defun render-officer-bust-3d (surf off &key (yaw 0.28f0) (culture-id :river-bureaucrats) (reforged-p nil))
   "Render a sculpted ~180-tri early-PS2 low-poly 3D Officer Bust with 4-Culture wardrobe & rank diversity."
   (let ((captive-p (not (null (s:officer-captive-by off)))))
     (if captive-p
@@ -2310,7 +2310,14 @@
     ;; Equipped Imperial Relic Gilded Throat Clasp & Subtle Amber Shimmer!
     (when (and (s:officer-relic off) (not captive-p))
       (r:draw-box surf *tex-cloth* 0f0 24.0f0 46f0 11f0 4f0 8f0 248 210 98)
-      (r:sprite surf *tex-mist* 0f0 25.0f0 46f0 26f0 254 218 112 :mode :add :alpha 135))
+      (r:sprite surf *tex-mist* 0f0 25.0f0 46f0 (if reforged-p 34f0 26f0)
+                (if reforged-p 142 254) (if reforged-p 244 218) (if reforged-p 204 112)
+                :mode :add :alpha (if reforged-p 185 135))
+      (when reforged-p
+        ;; Masterwork Inscribed Relic: Jade-Gold Throat Gem + Twin Radiant Shoulder Glints (0 B/f!)
+        (r:draw-box surf *tex-cloth* 0f0 25.0f0 46f0 5f0 3f0 5f0 108 238 196)
+        (r:sprite surf *tex-mist* -30f0 10f0 96f0 30f0 252 224 118 :mode :add :alpha 125)
+        (r:sprite surf *tex-mist*  30f0 10f0 96f0 30f0 252 224 118 :mode :add :alpha 125)))
     ;; Flared shoulder pauldrons (broad spiked iron for Mountain Smiths, fur-trimmed for Steppe, gilded lion-crests for Champions/Rank II!)
     (let ((pw (if (eq cul :mountain-smiths) 34f0 28f0))
           (ptex (if (or is-astro (eq cul :marsh-starseers) (eq cul :steppe-horselords)) *tex-cloth* *tex-rock*)))
