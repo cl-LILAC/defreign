@@ -59,7 +59,7 @@
         (write-le16 buf (+ 44 (* i 2)) s)))))
 
 (defparameter *all-cues*
-  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil :highway :decree :market :veteran :marriage :spy :ambush :title :network :banquet :metropolis :mastery :sap :rally))
+  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil :highway :decree :market :veteran :marriage :spy :ambush :title :network :banquet :metropolis :mastery :sap :rally :beacon :nemesis))
 
 (defun synthesize-cue-wav (cue)
   "Synthesize a procedural antiquity SFX cue to 16-bit mono PCM WAV bytes."
@@ -105,7 +105,9 @@
                 (:metropolis 0.72f0)
                 (:mastery   0.64f0)
                 (:sap       0.68f0)
-                (:rally     0.72f0)))
+                (:rally     0.72f0)
+                (:beacon    0.66f0)
+                (:nemesis   0.70f0)))
          (n (round (* dur *sample-rate*)))
          (samples (make-array n :element-type 'single-float :initial-element 0f0))
          (twopi (* 2.0d0 pi))
@@ -503,7 +505,25 @@
                          (env (* (min 1.0d0 (* lt 110.0d0)) (exp (* -4.5d0 lt))))
                          (horn (* env (+ (sin (* twopi nf lt)) (* 0.48d0 (sin (* twopi (* 2.0d0 nf) lt)))
                                          (* 0.22d0 (sin (* twopi (* 3.0d0 nf) lt)))))))
-                    (* 0.28d0 (+ drum horn)))))))
+                    (* 0.28d0 (+ drum horn))))
+                 (:beacon
+                  ;; Frontier Watchtower Signal Beacon: rising flame-flare + crisp bronze signal bells (E5->B5->E6)!
+                  (let* ((nf (cond ((< ti 0.20d0) 659.3d0) ((< ti 0.40d0) 987.8d0) (t 1318.5d0)))
+                         (lt (cond ((< ti 0.20d0) ti) ((< ti 0.40d0) (- ti 0.20d0)) (t (- ti 0.40d0))))
+                         (env (* (min 1.0d0 (* lt 140.0d0)) (exp (* -6.0d0 lt))))
+                         (bell (* env (+ (sin (* twopi nf lt)) (* 0.42d0 (sin (* twopi (* 2.0d0 nf) lt)))))))
+                    (* 0.28d0 bell)))
+                 (:nemesis
+                  ;; Sworn Nemesis Blood-Feud: sharp iron-blade draw + ominous low bronze gong + minor horn (A3->E4)!
+                  (let* ((blade (* 0.34d0 (exp (* -20.0d0 ti))
+                                   (+ (sin (* twopi 1760.0d0 ti)) (* 0.50d0 (sin (* twopi 2640.0d0 ti))))))
+                         (gong (* 0.44d0 (exp (* -2.8d0 ti))
+                                  (+ (sin (* twopi 110.0d0 ti)) (* 0.55d0 (sin (* twopi 164.8d0 ti))))))
+                         (nf (if (< ti 0.30d0) 220.0d0 329.6d0))
+                         (lt (if (< ti 0.30d0) ti (- ti 0.30d0)))
+                         (horn (* (min 1.0d0 (* lt 100.0d0)) (exp (* -5.0d0 lt))
+                                  (+ (sin (* twopi nf lt)) (* 0.40d0 (sin (* twopi (* 2.0d0 nf) lt)))))))
+                    (* 0.28d0 (+ blade gong (* 0.65d0 horn))))))))
         (setf (aref samples i) (float val 1f0))))
     (encode-pcm16-wav samples)))
 

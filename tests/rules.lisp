@@ -777,7 +777,7 @@
               (unless (and (stringp res) (null (s:camp-dilemma dcamp)))
                 (setf all-ok nil)))))
         (check "All 30 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
-               (and (= (length s::*court-dilemmas*) 32) all-ok)))
+               (and (= (length s::*court-dilemmas*) 34) all-ok)))
 
       ;; 51. P60 Cartographic 48x32 Continent Scroll Map PPM Export
       (let* ((wcamp (s:make-campaign* :seed 20261224))
@@ -2630,5 +2630,29 @@
                   (> nem-atk (* 1.07f0 pre-atk))
                   (eql (s:officer-rival-id pg2) (s:officer-id rg))
                   (some (lambda (e) (search "NEMESIS RIVALRY!" (fourth e))) (s:camp-chronicle camp)))))))
+
+;; 166. P266 Frontier Signal Tower Chain & Rival Challenge Letter Dilemmas (34 Total!)
+(let* ((camp (s:make-campaign* :seed 26601 :player-culture :river-bureaucrats))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (bdil (find :frontier-beacon-chain s::*court-dilemmas* :key (lambda (x) (getf x :id))))
+       (fdil (find :nemesis-challenge-letter s::*court-dilemmas* :key (lambda (x) (getf x :id)))))
+  (let* ((set (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+         (cap (s:found-city camp (s:army-id set)))
+         (top-v (car (sort (copy-list (s:house-officers camp pid)) #'> :key #'s:officer-val))))
+    (setf (s:house-coin ph) 250 (s:house-stone ph) 120 (s:house-lore ph) 10
+          (s:officer-val top-v) 78)
+    (setf (s:camp-dilemma camp) bdil)
+    (let ((m1 (s:resolve-dilemma camp :a)))
+      (setf (s:camp-dilemma camp) fdil)
+      (let ((m2 (s:resolve-dilemma camp :a)))
+        (check "Frontier Beacon Chain (free Watchtower/+25L) & Nemesis Challenge Letter (+4 VAL/Rivalry) work cleanly"
+               (and bdil fdil
+                    (search "BEACON TOWER RAISED" m1)
+                    (s:hex-watchtower-beacon-p camp pid (s:city-q cap) (s:city-r cap))
+                    (search "BLOOD-FEUD SWORN" m2)
+                    (not (null (s:officer-rival-id top-v)))
+                    (= (s:officer-val top-v) 82)
+                    (= (s:house-lore ph) 65)))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
