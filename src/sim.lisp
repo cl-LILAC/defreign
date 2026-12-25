@@ -4014,7 +4014,9 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
      :att-ritual-shock att-shock :def-ritual-shock def-shock
      :gate-hp-mult gate-m
      :wall-level (if def-c (city-wall-level def-c) 0)
-     :ambush-p ambush-p :nemesis-p nemesis-p)))
+     :ambush-p ambush-p :nemesis-p nemesis-p
+     :att-guard-p (>= (army-guard-tier att-a) 2)
+     :def-guard-p (>= (army-guard-tier def-a) 2))))
 
 (defun build-battle-report (camp clash)
   "Build a deterministic After-Action Battle Report plist for CLASH (works for both Watch & Instant Skip)."
