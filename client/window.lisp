@@ -97,6 +97,7 @@
    (vp-w         :initform 800 :accessor vp-w)
    (vp-h         :initform 450 :accessor vp-h)
    (ledger-tab-rects :initform nil :accessor ledger-tab-rects)
+   (ledger-row-rects :initform nil :accessor ledger-row-rects)
    (modal-rects      :initform nil :accessor modal-rects)
    (dirty-3d    :initform t :accessor dirty-3d)
    (last-render-ms :initform 0.0f0 :accessor last-render-ms))
@@ -567,7 +568,8 @@
           (push (list tx (+ by 10) (+ tx tw) (+ by 36) ti) rects)
           (incf tx (+ tw 10))))
       (setf (ledger-tab-rects v) rects))
-    (let ((ry (+ by 48)))
+    (setf (ledger-row-rects v) nil)
+    (let ((ry (+ by 48)) (rrects nil))
       (case tab
         (0 ;; IMPERIAL CANON (56 Techs)
          (put c (+ bx 18) ry +jade+
@@ -585,6 +587,7 @@
                  for is-sel = (= i sel)
                  while (< ry (+ by bh -40)) do
              (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 3) (- bw 28) 22 #x243430ff))
+             (push (list (+ bx 14) (- ry 3) (+ bx bw -14) (+ ry 19) i) rrects)
              (put c (+ bx 20) ry (cond (is-sel +gold+) (active +gold+) (known +ok+) (t +ink+))
                   (format nil "~aE~d [~10a] ~23a ~3dL  ~a"
                           (if is-sel "> " "  ") (d:tech-era td) (string-upcase (symbol-name (d:tech-lane td)))
@@ -600,6 +603,7 @@
                for active = (eq (d:tech-id td) (s:house-active-tech ph))
                for is-sel = (= i sel) do
            (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 3) (- bw 28) 22 #x243430ff))
+           (push (list (+ bx 14) (- ry 3) (+ bx bw -14) (+ ry 19) i) rrects)
            (put c (+ bx 20) ry (cond (done +ok+) (active +gold+) (disc +ink+) (t +muted+))
                 (format nil "~a[~9a] ~23a — ~a"
                         (if is-sel "> " "  ")
@@ -636,6 +640,7 @@
                                     (t "[COURT]  "))
                    while (< ry (+ by bh -40)) do
                (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 3) (- bw 334) 22 #x243430ff))
+               (push (list (+ bx 14) (- ry 3) (+ bx bw -320) (+ ry 19) i) rrects)
                (put c (+ bx 20) ry (cond (cap-p +bad+) ((< (s:officer-loyalty o) 55) +bad+) (is-sel +gold+) (t +ink+))
                     (format nil "~a~a ~13a A~2d | C~2d V~2d G~2d S~2d | Loy ~2d | Relic: ~a"
                             (if is-sel "> " "  ") role-tag
@@ -697,6 +702,7 @@
                for rarmies = (length (s:house-armies camp (s:house-id rh)))
                while (< ry (+ by bh -40)) do
            (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 4) (- bw 370) 28 #x243430ff))
+           (push (list (+ bx 14) (- ry 4) (+ bx bw -356) (+ ry 24) i) rrects)
            (put c (+ bx 20) ry (if is-sel +gold+ +ink+)
                 (format nil "~a~12a | ~20a | ~2dC ~2dA | "
                         (if is-sel "> " "  ") (s:house-name rh) (d:culture-name cdef) rcities rarmies))
@@ -772,6 +778,7 @@
                      for gov = (and (s:city-governor-id ct) (s:find-officer camp (s:city-governor-id ct)))
                      while (< ry (+ by bh -40)) do
                  (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 3) (- bw 28) 22 #x243430ff))
+                 (push (list (+ bx 14) (- ry 3) (+ bx bw -14) (+ ry 19) i) rrects)
                  (put c (+ bx 20) ry (if is-sel +gold+ +ink+)
                       (format nil "~a~16a Pop ~2d · Wall ~d · Gov: ~12a (Loy ~2d) · Mandate: ~a"
                               (if is-sel "> " "  ") (s:city-name ct) (s:city-pop ct) (s:city-wall-level ct)
@@ -842,7 +849,8 @@
                  (put c rx (+ my (* mh pxh) 84) (if (replay-playing-p v) +ok+ +muted+)
                       (if (replay-playing-p v)
                           "[PLAYING] Space/A to Pause · Left/Right Step"
-                          "[PAUSED]  Space/A to Auto-Play Timeline")))))))))
+                          "[PAUSED]  Space/A to Auto-Play Timeline"))))))))
+      (setf (ledger-row-rects v) rrects))
     (put c (+ bx 18) (+ by bh -26) +muted+ "[Q/E or LB/RB] Switch Tab · [W/S] Move · [A/D] Scrub/Confirm · [X] Alt · [B/Esc] Close")))
 
 (defun paint-sexpr-line (c x y line)
@@ -1256,7 +1264,9 @@
          (lacquer-box c bx by bw bh +bg+)
          (put c (+ bx 18) (+ by 16) +gold+ (format nil "COURT DISPATCH · Year ~d ~a" (s:camp-year camp) (d:season-label (s:camp-season camp))))
          (dolist (msg (s:camp-dispatch camp))
-           (let ((col (if (or (search "REVOLT" msg) (search "RUMOR" msg) (search "SUPPLY CUT" msg)) +bad+ +ink+)))
+           (let ((col (cond ((or (search "REVOLT" msg) (search "RUMOR" msg) (search "SUPPLY CUT" msg) (search "WARNING!" msg)) +bad+)
+                            ((or (search "Breakthrough!" msg) (search "MANDATE WONDER!" msg)) +gold+)
+                            (t +ink+))))
              (dolist (ln (wrap-text msg max-ch))
                (when (< ry (+ by bh -44))
                  (put c (+ bx 20) ry col ln)
@@ -1935,18 +1945,27 @@
                  (:new-campaign (setf (setup-culture-idx v) (sixth hit)) (au:play-sfx :click) (ui-invalidate v)))
                t)
              (call-next-method))))
-      ;; Left click on Ledger Tab Bar switches tab directly!
+      ;; Left click on Ledger Tab Bar switches tab, or on any Ledger Row selects / confirms!
       ((and (eql state 1) (member button '(272 1)) (eq (view-mode v) :ledger))
-       (let ((hit (find-if (lambda (r) (and (<= (first r) sx (third r)) (<= (second r) sy (fourth r))))
-                           (ledger-tab-rects v))))
-         (if hit
-             (progn
-               (setf (ledger-tab v) (fifth hit) (ledger-idx v) 0
-                     (replay-idx v) (max 0 (1- (length (s:camp-snapshots (camp v))))))
-               (au:play-sfx :click)
-               (ui-invalidate v)
-               t)
-             (call-next-method))))
+       (let ((thit (find-if (lambda (r) (and (<= (first r) sx (third r)) (<= (second r) sy (fourth r))))
+                            (ledger-tab-rects v)))
+             (rhit (find-if (lambda (r) (and (<= (first r) sx (third r)) (<= (second r) sy (fourth r))))
+                            (ledger-row-rects v))))
+         (cond
+           (thit
+            (setf (replay-playing-p v) nil
+                  (ledger-tab v) (fifth thit) (ledger-idx v) 0
+                  (replay-idx v) (max 0 (1- (length (s:camp-snapshots (camp v))))))
+            (au:play-sfx :click)
+            (ui-invalidate v)
+            t)
+           (rhit
+            (let ((idx (fifth rhit)))
+              (if (= (ledger-idx v) idx)
+                  (handle-action v :a)
+                  (progn (setf (ledger-idx v) idx) (au:play-sfx :click) (ui-invalidate v))))
+            t)
+           (t (call-next-method)))))
       ;; Left click on top-left Active Research Pill opens Canon Tech Ledger!
       ((and (eql state 1) (member button '(272 1)) (eq (view-mode v) :overland)
             (<= (+ (vp-x v) 12) sx (+ (vp-x v) 300))
