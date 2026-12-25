@@ -2983,8 +2983,8 @@
                  (+ cx hx1) (+ cy hy1) z1 (- cx hx1) (+ cy hy1) z1
                  (min 255 (+ r 20)) (min 255 (+ g 18)) (min 255 (+ b 14)))))
 
-(defun render-officer-bust-3d (surf off &key (yaw 0.28f0) (culture-id :river-bureaucrats) (reforged-p nil))
-  "Render a sculpted ~180-tri early-PS2 low-poly 3D Officer Bust with 4-Culture wardrobe & rank diversity."
+(defun render-officer-bust-3d (surf off &key (yaw 0.28f0) (culture-id :river-bureaucrats) (reforged-p nil) (emperor-p nil))
+  "Render a sculpted ~180-tri early-PS2 low-poly 3D Officer Bust with 4-Culture wardrobe, Emperor Mianguan Crown & Nemesis scar."
   (let ((captive-p (not (null (s:officer-captive-by off)))))
     (if captive-p
         (progn (r:clear-surface surf 14 18 24) (r:set-fog surf 14 18 24 380f0 560f0))
@@ -3000,6 +3000,8 @@
          (vet-p   (or (>= (s:officer-val off) 84) (>= (s:officer-cmd off) 86)))
          (hero-p  (or (>= (s:officer-wins off) 2) (plusp (s:officer-duels off))))
          (oath-p  (and (not captive-p) (not (null (s:officer-oath-ids off)))))
+         (nemesis-p (and (not captive-p) (not (null (s:officer-rival-id off)))))
+         (emp-p   (and emperor-p (not captive-p)))
          (low-loy (< (s:officer-loyalty off) 55))
          (hr (cond (elder-p 216) (aging-p 174) (t 40)))
          (hg (cond (elder-p 218) (aging-p 176) (t 38)))
@@ -3044,6 +3046,12 @@
     (when oath-p
       ;; Subtle ceremonial golden-jade Sworn Brotherhood aura behind shoulders
       (r:sprite surf *tex-mist* 0f0 -40f0 102f0 140f0 248 214 108 :mode :add :alpha 82))
+    (when emp-p
+      ;; Sovereign Imperial Dragon Halo behind Emperor's Mianguan Crown!
+      (r:sprite surf *tex-mist* 0f0 -36f0 114f0 162f0 250 212 96 :mode :add :alpha 98))
+    (when nemesis-p
+      ;; Fierce Sworn Nemesis crimson-amber rivalry studio back-glow behind shoulders!
+      (r:sprite surf *tex-mist* 0f0 -38f0 78f0 166f0 218 62 46 :mode :add :alpha 94))
 
     ;; 1. Sculpted Torso, Culture-Distinct Armor/Robes & Sloped Pauldrons
     (draw-tapered-prism surf *tex-cloth* 0f0 -4f0 8f0 46f0 94f0 46f0 72f0 38f0 rr rg rb)
@@ -3112,8 +3120,8 @@
 
     ;; 3. Sculpted Facial Features (Nose bridge, expressive brow ridge, battle scar, eyes, mouth)
     (draw-tapered-prism surf *tex-skin* 0f0 22f0 74f0 89f0 9f0 10f0 6f0 6f0 228 194 158) ; nose bridge
-    ;; Furrowed angry V-brows on low loyalty / captive, calm level brows otherwise
-    (if (or low-loy captive-p)
+    ;; Furrowed angry V-brows on low loyalty / captive / Sworn Nemesis grudge, calm level brows otherwise
+    (if (or low-loy captive-p nemesis-p)
         (progn
           (r:draw-line-3d surf *tex-cloth* -16f0 23.5f0 93f0 -4f0 23.5f0 89f0 3.5f0 hr hg hb)
           (r:draw-line-3d surf *tex-cloth*  16f0 23.5f0 93f0  4f0 23.5f0 89f0 3.5f0 hr hg hb))
@@ -3123,6 +3131,10 @@
     ;; Subtle cheek battle scar on decorated duel/battle heroes!
     (when hero-p
       (r:draw-line-3d surf *tex-skin* 8f0 23.5f0 78f0 16f0 23.5f0 71f0 2.5f0 166 106 94))
+    ;; Sworn Nemesis Crossed Crimson Battle Scar across left cheek!
+    (when nemesis-p
+      (r:draw-line-3d surf *tex-cloth* -16f0 23.8f0 82f0 -6f0 23.8f0 71f0 2.8f0 198 62 52)
+      (r:draw-line-3d surf *tex-skin*  -14f0 24.0f0 73f0 -8f0 24.0f0 79f0 1.8f0 236 188 168))
     ;; Eyes (recessed sclera + dark pupils)
     (r:draw-box surf *tex-ice*   -10f0 22f0 84f0 9f0 2f0 4f0 224 218 206)
     (r:draw-box surf *tex-ice*    10f0 22f0 84f0 9f0 2f0 4f0 224 218 206)
@@ -3138,8 +3150,22 @@
       (r:draw-box surf *tex-cloth* -8f0 22f0 69f0 10f0 4f0 4f0 hr hg hb)
       (r:draw-box surf *tex-cloth*  8f0 22f0 69f0 10f0 4f0 4f0 hr hg hb))
 
-    ;; 5. Culture & Role-Distinct Headgear!
+    ;; 5. Culture, Sovereign Emperor & Role-Distinct Headgear!
     (cond
+      (emp-p
+       ;; Sovereign Emperor Imperial Jade Mianguan Crown (lacquered mortarboard, antique gold trim & 6 hanging jade-pearl liu tassels!)
+       (draw-tapered-prism surf *tex-roof* 0f0 -1f0 100f0 118f0 48f0 46f0 42f0 40f0 34 38 46)
+       (r:draw-box surf *tex-cloth* 0f0 0f0 102f0 50f0 48f0 6f0 238 198 86)
+       (r:draw-box surf *tex-ice*   0f0 24.2f0 105f0 10f0 4f0 8f0 108 238 206)
+       ;; Broad lacquered obsidian mortarboard & gold-beveled rim
+       (r:draw-box surf *tex-cloth* 0f0 0f0 118f0 78f0 52f0 3.0f0 244 206 96)
+       (r:draw-box surf *tex-roof*  0f0 0f0 121f0 74f0 48f0 5.0f0 28 32 38)
+       (r:draw-box surf *tex-cloth* 0f0 0f0 126f0 16f0 46f0 4.0f0 234 192 82)
+       ;; 6 hanging Imperial Jade & Pearl bead tassels (liu) draping cleanly above the brow!
+       (dotimes (ti 6)
+         (let ((tx (+ -25f0 (* 10f0 (float ti 1f0)))))
+           (r:draw-line-3d surf *tex-cloth* tx 24.2f0 118f0 tx 24.2f0 100f0 1.8f0 242 222 152)
+           (r:draw-box surf *tex-ice* tx 24.5f0 98f0 3.6f0 3.6f0 4.4f0 116 244 214))))
       (is-astro
        ;; Tall faceted dark lacquer scholar cap (winged futou!) + drifting incense wisp
        (draw-tapered-prism surf *tex-roof* 0f0 -1f0 102f0 138f0 46f0 44f0 38f0 36f0 54 60 62)
@@ -3194,7 +3220,8 @@
        (draw-tapered-prism surf *tex-cloth* 0f0 -8f0 126f0 152f0 8f0 28f0 6f0 38f0 206 58 44)))
 
     ;; Iconic RotK Twin Sweeping Crimson-Gold Pheasant-Tail Plumes for Champions & Grand Marshals (or Tier II Crown Diadem for Grand Tutors)!
-    (when (and (or hero-p (>= (s:officer-rank off) 2) (>= (s:officer-val off) 88) (>= (s:officer-cmd off) 88))
+    (when (and (not emp-p)
+               (or hero-p (>= (s:officer-rank off) 2) (>= (s:officer-val off) 88) (>= (s:officer-cmd off) 88))
                (not captive-p))
       (if (or is-astro is-gov)
           (when (>= (s:officer-rank off) 2)
