@@ -155,15 +155,27 @@
    (mk-tech :crown-of-silent-star "Crown of the Silent Star" :archive 4 :omen 160 '(:archive-synthesis) '(:ascendancy-victory) "Capstone Breakthrough: Unites 3 Lost Archives + Canon for Ascendancy Victory.")))
 
 (defun find-tech (id)
-  (or (find id *canon-techs* :key #'tech-id)
-      (find id *archive-techs* :key #'tech-id)))
+  (declare (optimize (speed 3) (safety 1)))
+  (dolist (td *canon-techs*)
+    (when (eq (tech-id td) id) (return-from find-tech td)))
+  (dolist (td *archive-techs* nil)
+    (when (eq (tech-id td) id) (return td))))
 
 (defun canon-techs-by-lane (lane)
   (remove-if-not (lambda (td) (eq (tech-lane td) lane)) *canon-techs*))
 
 ;;; ==================== 5 CORE ARMS x 4 ERAS + LOST ARCHIVE SPECIALS ====================
 (defstruct (unit-def (:conc-name unit-))
-  id name arm era hp atk def range speed cost-stone cost-coin tech deposit)
+  id name arm
+  (era 1 :type fixnum)
+  (hp 100 :type fixnum)
+  (atk 16 :type fixnum)
+  (def 16 :type fixnum)
+  (range 1 :type fixnum)
+  (speed 2 :type fixnum)
+  (cost-stone 0 :type fixnum)
+  (cost-coin 0 :type fixnum)
+  tech deposit)
 
 (defparameter *unit-defs*
   (list
@@ -194,18 +206,33 @@
    (make-unit-def :id :salt-iron-chariot :name "Salt-Iron Chariots" :arm :cavalry :era 2 :hp 165 :atk 38 :def 28 :range 1 :speed 4 :cost-stone 55 :cost-coin 38 :tech :salt-iron-chariots :deposit nil)
    (make-unit-def :id :river-dragon-marine :name "River-Dragon Marines" :arm :infantry :era 3 :hp 170 :atk 34 :def 30 :range 2 :speed 3 :cost-stone 58 :cost-coin 40 :tech :river-dragon-marines :deposit nil)))
 
-(defun find-unit (id) (find id *unit-defs* :key #'unit-id))
+(defun find-unit (id)
+  (declare (optimize (speed 3) (safety 1)))
+  (dolist (u *unit-defs* nil)
+    (when (eq (unit-id u) id) (return u))))
 
 (defun best-unit-for-arm (arm known-techs)
-  (let ((cands (remove-if-not (lambda (u)
-                                (and (eq (unit-arm u) arm)
-                                     (or (null (unit-tech u)) (member (unit-tech u) known-techs))))
-                              *unit-defs*)))
-    (car (sort (copy-list cands) #'> :key #'unit-era))))
+  (declare (optimize (speed 3) (safety 1)))
+  (let ((best nil)
+        (best-era -1))
+    (declare (type fixnum best-era))
+    (dolist (u *unit-defs* best)
+      (when (and (eq (unit-arm u) arm)
+                 (> (unit-era u) best-era))
+        (let ((ut (unit-tech u)))
+          (when (or (null ut)
+                    (dolist (kt known-techs nil)
+                      (when (eq kt ut) (return t))))
+            (setf best u best-era (unit-era u))))))))
 
 ;;; ==================== 6 ICONIC FORMATIONS ====================
 (defstruct (formation-def (:conc-name formation-))
-  id name counters atk def-mult flank bridge slots summary sexpr)
+  id name counters
+  (atk 1f0 :type single-float)
+  (def-mult 1f0 :type single-float)
+  (flank 1f0 :type single-float)
+  (bridge 1f0 :type single-float)
+  slots summary sexpr)
 
 (defparameter *formations*
   (list
@@ -273,7 +300,10 @@
     (when (or (terrain-ford? arena) (terrain-forest? arena))
       (spring-flank-ambush army))))")))
 
-(defun find-formation (id) (or (find id *formations* :key #'formation-id) (first *formations*)))
+(defun find-formation (id)
+  (declare (optimize (speed 3) (safety 1)))
+  (dolist (f *formations* (first *formations*))
+    (when (eq (formation-id f) id) (return f))))
 
 ;;; ==================== 4 PROCEDURAL REGIONAL CULTURES ====================
 (defstruct (culture-def (:conc-name culture-))
@@ -314,7 +344,10 @@
   (:policy (prioritize :ruin-excavation :ley-stone :astrologer))
   (:war-rule (ambush-with-ritual :battle-fog)))")))
 
-(defun find-culture (id) (or (find id *cultures* :key #'culture-id) (first *cultures*)))
+(defun find-culture (id)
+  (declare (optimize (speed 3) (safety 1)))
+  (dolist (c *cultures* (first *cultures*))
+    (when (eq (culture-id c) id) (return c))))
 
 ;;; ==================== GOVERNOR MANDATES (EDITABLE LISP HOOKS) ====================
 (defstruct (mandate-def (:conc-name mandate-)) id name tribute summary sexpr)

@@ -242,44 +242,59 @@
     (dolist (a (camp-armies camp) n)
       (when (and (= (army-house-id a) hid) (eq (army-kind a) :banner)) (incf n)))))
 
-(defun house-has-tech-p (h tid) (and (member tid (house-techs h)) t))
+(declaim (inline house-has-tech-p))
+(defun house-has-tech-p (h tid)
+  (declare (optimize (speed 3) (safety 1)))
+  (dolist (x (house-techs h) nil)
+    (when (eq x tid) (return t))))
 (defun house-can-embark-river-p (camp h)
+  (declare (optimize (speed 3) (safety 1)))
   (when (house-has-tech-p h :river-barges)
     (let ((hid (house-id h)))
       (dolist (c (camp-cities camp) nil)
-        (when (and (eql (city-house-id c) hid) (city-port-p c)) (return t))))))
+        (when (and (= (city-house-id c) hid) (city-port-p c)) (return t))))))
 (defun house-can-embark-sea-p (camp h)
+  (declare (optimize (speed 3) (safety 1)))
   (when (house-has-tech-p h :war-junks)
     (let ((hid (house-id h)))
       (dolist (c (camp-cities camp) nil)
-        (when (and (eql (city-house-id c) hid) (city-port-p c)) (return t))))))
+        (when (and (= (city-house-id c) hid) (city-port-p c)) (return t))))))
 (defun house-supply-range (camp h)
-  (let ((hid (house-id h)) (has-gran nil))
+  (declare (optimize (speed 3) (safety 1)))
+  (let ((hid (house-id h))
+        (rng (+ 6 (if (eq (house-culture-id h) :river-bureaucrats) 1 0))))
+    (declare (type fixnum hid rng))
     (dolist (c (camp-cities camp))
-      (when (and (eql (city-house-id c) hid) (city-granary-p c))
-        (setf has-gran t) (return)))
-    (+ 6
-       (if (eq (house-culture-id h) :river-bureaucrats) 1 0)
-       (if (house-has-tech-p h :terraced-granaries) 1 0)
-       (if (house-has-tech-p h :grand-canals) 2 0)
-       (if (house-has-tech-p h :dynastic-highways) 3 0)
-       (if has-gran 1 0))))
+      (when (and (= (city-house-id c) hid) (city-granary-p c))
+        (incf rng) (return)))
+    (let ((g 0) (c 0) (d 0))
+      (declare (type fixnum g c d))
+      (dolist (tid (house-techs h))
+        (case tid
+          (:terraced-granaries (setf g 1))
+          (:grand-canals       (setf c 2))
+          (:dynastic-highways  (setf d 3))))
+      (the fixnum (+ rng g c d)))))
 
 (defun city-port-blockaded-p (camp c)
   "Zero-alloc predicate: T when Port City C has an embarked hostile Banner Army within 2 hexes."
+  (declare (optimize (speed 3) (safety 1)))
   (when (and c (city-port-p c))
     (let ((cid (city-house-id c))
           (cq (city-q c)) (cr (city-r c)))
+      (declare (type fixnum cid cq cr))
       (dolist (a (camp-armies camp) nil)
         (when (and (army-embarked-p a)
                    (eq (army-kind a) :banner)
-                   (not (eql (army-house-id a) cid))
-                   (not (member (house-treaty-with camp cid (army-house-id a)) '(:alliance :vassal)))
-                   (<= (w:hex-distance cq cr (army-q a) (army-r a)) 2))
+                   (/= (army-house-id a) cid)
+                   (<= (w:hex-distance cq cr (army-q a) (army-r a)) 2)
+                   (let ((tr (house-treaty-with camp cid (army-house-id a))))
+                     (not (or (eq tr :alliance) (eq tr :vassal)))))
           (return t))))))
 
 (defun city-festival-p (camp c)
   "Zero-alloc Civ II/RotK Imperial Festival predicate: unbesieged Pop>=6 city with Loyal Gov (>=85) & non-Heavy tax."
+  (declare (optimize (speed 3) (safety 1)))
   (when (and c (zerop (city-besieged-turns c)) (>= (city-pop c) 6)
              (not (eq (city-tax-rate c) :heavy)) (city-governor-id c))
     (let ((gov (find-officer camp (city-governor-id c))))
@@ -287,13 +302,16 @@
 
 (defun house-has-deposit-p (camp house-id deposit-id)
   "Zero-alloc predicate: T when HOUSE-ID controls any commandery hex containing DEPOSIT-ID (:iron/:horses/:salt-silk/:ley-stone)."
+  (declare (optimize (speed 3) (safety 1))
+           (type fixnum house-id))
   (let ((wm (camp-map camp)))
     (dolist (c (camp-cities camp) nil)
-      (when (eql (city-house-id c) house-id)
+      (when (= (city-house-id c) house-id)
         (w:do-hex-ring-within (hx wm (city-q c) (city-r c) 2)
-          (when (and (eql (w:hex-owner hx) house-id)
-                     (eq (w:hex-deposit hx) deposit-id))
-            (return-from house-has-deposit-p t)))))))
+          (let ((ho (w:hex-owner hx)))
+            (when (and ho (= (the fixnum ho) house-id)
+                       (eq (w:hex-deposit hx) deposit-id))
+              (return-from house-has-deposit-p t))))))))
 
 (defun house-vision-range (h)
   (+ 3
@@ -350,7 +368,10 @@
     (when parts (format nil "~{~a~^ · ~}" (nreverse parts)))))
 
 (defun reveal-around (camp hid q r radius)
-  (let ((bit (ash 1 (mod hid 30))))
+  (declare (optimize (speed 3) (safety 1))
+           (type fixnum hid q r radius))
+  (let ((bit (the fixnum (ash 1 (the (integer 0 29) (mod hid 30))))))
+    (declare (type fixnum bit))
     (w:do-hex-ring-within (hx (camp-map camp) q r radius)
       (setf (w:hex-explored hx) (logior (w:hex-explored hx) bit)))))
 
@@ -415,6 +436,7 @@
 
 (defun refresh-supply-tethers (camp &key preserve-supply-p)
   "Compute exact Grain Supply Tethers for all armies using ONE zero-alloc early-exit multi-source BFS per house."
+  (declare (optimize (speed 3) (safety 1)))
   (let* ((wm (camp-map camp))
          (hexes (w:wmap-hexes wm))
          (season (if (rivers-frozen-p camp) :winter (camp-season camp)))
@@ -439,9 +461,10 @@
     (dolist (h (camp-houses camp))
       (let ((hid (house-id h))
             (tgt-n 0))
-        (declare (type (integer 0 128) tgt-n))
+        (declare (type fixnum hid)
+                 (type (integer 0 128) tgt-n))
         (dolist (a armies)
-          (when (eql (army-house-id a) hid)
+          (when (= (army-house-id a) hid)
             (when (< tgt-n 128)
               (setf (aref tgt-qr tgt-n) (logior (the (integer 0 255) (army-q a))
                                                 (ash (the (integer 0 255) (army-r a)) 8)))
@@ -450,7 +473,7 @@
           (let ((src-n 0) (has-city nil))
             (declare (type (integer 0 128) src-n))
             (dolist (c cities)
-              (when (eql (city-house-id c) hid)
+              (when (= (city-house-id c) hid)
                 (setf has-city t)
                 (when (< src-n 128)
                   (setf (aref src-qr src-n) (logior (the (integer 0 255) (city-q c))
@@ -458,16 +481,16 @@
                   (incf src-n))))
             (if (not has-city)
                 (dolist (a armies)
-                  (when (eql (army-house-id a) hid)
+                  (when (= (army-house-id a) hid)
                     (unless preserve-supply-p (setf (army-supply a) 100))
                     (setf (army-supply-path a) nil)))
                 (progn
                   ;; Reverse city slice to match original push-order tie-breaking bit-identically
-                  (loop for i from 0 below (ash src-n -1) do
+                  (loop for i of-type (integer 0 128) from 0 below (ash src-n -1) do
                     (let* ((j (- src-n 1 i)) (tmp (aref src-qr i)))
                       (setf (aref src-qr i) (aref src-qr j) (aref src-qr j) tmp)))
                   ;; Append owned Frontier Forts in reverse scan order (exact original push order)
-                  (loop for fi from (1- fort-n) downto 0 do
+                  (loop for fi of-type fixnum from (1- fort-n) downto 0 do
                     (when (and (= (aref fort-own fi) hid) (< src-n 128))
                       (setf (aref src-qr src-n) (aref fort-qr fi))
                       (incf src-n)))
@@ -475,7 +498,7 @@
                   (let ((blk-n 0))
                     (declare (type (integer 0 128) blk-n))
                     (dolist (other armies)
-                      (unless (eql (army-house-id other) hid)
+                      (unless (= (army-house-id other) hid)
                         (when (< blk-n 128)
                           (setf (aref blk-qr blk-n) (logior (the (integer 0 255) (army-q other))
                                                             (ash (the (integer 0 255) (army-r other)) 8)))
@@ -486,7 +509,7 @@
                                                                :max-range max-r
                                                                :can-embark-river embark)))
                       (dolist (a armies)
-                        (when (eql (army-house-id a) hid)
+                        (when (= (army-house-id a) hid)
                           (multiple-value-bind (pct path)
                               (w:query-house-supply-tether wm gen (army-q a) (army-r a) season
                                                            :max-range max-r
@@ -793,8 +816,13 @@
           (values g s co lo rturns))))))
 
 (defun house-treaty-with (camp hid-a hid-b)
+  (declare (optimize (speed 3) (safety 1)))
   (let ((ha (find-house camp hid-a)))
-    (or (and ha (cdr (assoc hid-b (house-treaties ha)))) :peace)))
+    (if (and ha hid-b)
+        (let ((fb (the fixnum hid-b)))
+          (dolist (tr (house-treaties ha) :peace)
+            (when (= (the fixnum (car tr)) fb) (return (cdr tr)))))
+        :peace)))
 
 (defun valid-tile-build-p (camp city-id build-id q r)
   "Return T if (Q,R) is a valid Commandery hex for BUILD-ID under CITY-ID."
@@ -2281,7 +2309,10 @@ on a multi-city rival. Returns (values status message) where status is :defected
     (t "Court Retainer")))
 
 (defun officer-has-trait-p (o trait)
-  (and o (member trait (officer-traits o)) t))
+  (declare (optimize (speed 3) (safety 1)))
+  (when o
+    (dolist (tr (officer-traits o) nil)
+      (when (eq tr trait) (return t)))))
 
 (defun forge-sworn-oath (camp o1-id o2-id)
   "Forge a Sworn Brotherhood Oath between two same-house officers (+6 Loyalty each, +10% battle cohesion)."
