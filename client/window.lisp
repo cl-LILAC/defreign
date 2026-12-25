@@ -2277,7 +2277,7 @@
               ((and (= tab 3) cur)
                (let ((nxt (s:send-diplomatic-gift camp (s:house-id cur))))
                  (if nxt
-                     (progn (au:play-sfx :found)
+                     (progn (au:play-sfx :coin)
                             (setf (status-line v) (format nil "Silk Gift (-80C) secured ~a with ~a!"
                                                           (string-upcase (symbol-name nxt)) (s:house-name cur))))
                      (setf (status-line v) "Need 80 Coin & non-Allied Rival to send Diplomatic Silk Gift."))))))
@@ -2288,7 +2288,7 @@
                (setf (status-line v) (format nil "Executed captive ~a (-3 Loyalty across court)." (s:officer-name cur))))
               ((and (= tab 3) cur)
                (case (s:demand-tribute camp (s:house-id cur))
-                 (:paid    (au:play-sfx :found)
+                 (:paid    (au:play-sfx :coin)
                            (setf (status-line v) (format nil "~a paid +100 Coin Tribute to your throne!" (s:house-name cur))))
                  (:war     (au:play-sfx :horn)
                            (setf (status-line v) (format nil "DEFIANCE! ~a declared WAR in answer to your tribute demand!" (s:house-name cur))))
@@ -2346,7 +2346,7 @@
             (when ct
               (multiple-value-bind (ok cost bname) (s:rush-city-queue camp (s:city-id ct))
                 (if ok
-                    (progn (au:play-sfx :found)
+                    (progn (au:play-sfx :coin)
                            (setf (dirty-3d v) t
                                  (status-line v) (format nil "Rush-bought ~a in ~a (-~d Coin)!" bname (s:city-name ct) cost)))
                     (setf (status-line v) "Cannot Rush-Buy (need queued non-Wonder item and sufficient Coin)."))))))))
@@ -2750,9 +2750,12 @@
               (clashes (setf (active-clash v) (first clashes) (view-mode v) :clash-prompt))
               ((s:camp-dilemma (camp v)) (au:play-sfx :found) (setf (view-mode v) :dilemma))
               (t
-               (when (some (lambda (m) (or (search "REVOLT" m) (search "SUPPLY CUT" m)))
-                           (s:camp-dispatch (camp v)))
-                 (au:play-sfx :revolt))
+               (cond
+                 ((some (lambda (m) (or (search "REVOLT" m) (search "SUPPLY CUT" m)))
+                        (s:camp-dispatch (camp v)))
+                  (au:play-sfx :revolt))
+                 ((not (eq (s:camp-omen (camp v)) :clear-heavens))
+                  (au:play-sfx :omen)))
                (setf (view-mode v) :dispatch)))))
         (setf (dirty-3d v) t)
         (ui-invalidate v))
@@ -2773,7 +2776,7 @@
                   (search "channels" (first (b:battle-log bat))))
              (au:play-sfx :ritual))
             ((and (zerop was-proj) (plusp (length (b:battle-projectiles bat))))
-             (au:play-sfx :volley)))
+             (au:play-sfx (if (some #'b:bproj-powder-p (b:battle-projectiles bat)) :bombard :volley))))
           (incf (anim-phase v) 0.06f0)
           (when (b:battle-done-p bat)
             (let ((rep (s:build-battle-report (camp v) (active-clash v))))

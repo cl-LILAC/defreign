@@ -58,8 +58,11 @@
              (s (round (* f 32000f0))))
         (write-le16 buf (+ 44 (* i 2)) s)))))
 
+(defparameter *all-cues*
+  '(:click :found :horn :duel :breach :season :volley :bombard :ritual :victory :revolt :scroll :omen :coin))
+
 (defun synthesize-cue-wav (cue)
-  "Synthesize a procedural antiquity SFX cue (:click :found :horn :duel :breach :season :volley :ritual :victory :revolt) to WAV bytes."
+  "Synthesize a procedural antiquity SFX cue to 16-bit mono PCM WAV bytes."
   (let* ((dur (ecase cue
                 (:click   0.055f0)
                 (:found   0.42f0)
@@ -68,10 +71,13 @@
                 (:breach  0.30f0)
                 (:season  0.48f0)
                 (:volley  0.22f0)
+                (:bombard 0.44f0)
                 (:ritual  0.58f0)
                 (:victory 0.85f0)
                 (:revolt  0.65f0)
-                (:scroll  0.26f0)))
+                (:scroll  0.26f0)
+                (:omen    0.72f0)
+                (:coin    0.24f0)))
          (n (round (* dur *sample-rate*)))
          (samples (make-array n :element-type 'single-float :initial-element 0f0))
          (twopi (* 2.0d0 pi))
@@ -162,15 +168,42 @@
                          (lt (if (< ti 0.11d0) ti (- ti 0.11d0)))
                          (env (* (min 1.0d0 (* lt 120.0d0)) (exp (* -14.0d0 lt)))))
                     (* 0.24d0 env (+ (sin (* twopi nf lt))
-                                     (* 0.35d0 (sin (* twopi (* 1.5d0 nf) lt))))))))))
+                                     (* 0.35d0 (sin (* twopi (* 1.5d0 nf) lt)))))))
+                 (:bombard
+                  ;; Era IV Cast-Bronze Bombard black-powder boom + crackle decay
+                  (let* ((env (exp (* -7.5d0 ti)))
+                         (f (+ 44.0d0 (* 72.0d0 (exp (* -22.0d0 ti)))))
+                         (crackle (* 0.38d0 (exp (* -18.0d0 ti))
+                                     (sin (* twopi 1640.0d0 ti (1+ (* 0.42d0 (sin (* 230.0d0 ti)))))))))
+                    (* 0.40d0 (+ (* env (+ (sin (* twopi f ti))
+                                           (* 0.45d0 (sin (* twopi (* 1.5d0 f) ti)))))
+                                 crackle))))
+                 (:omen
+                  ;; Uncanny celestial temple bronze-bell resonance (A3 + E4 + C#5 shimmer)
+                  (let ((env (* (min 1.0d0 (* ti 28.0d0)) (exp (* -3.2d0 ti)))))
+                    (* 0.30d0 env (+ (sin (* twopi 220.0d0 ti))
+                                     (* 0.60d0 (sin (* twopi 330.0d0 ti)))
+                                     (* 0.35d0 (sin (* twopi 554.4d0 ti)))
+                                     (* 0.25d0 (sin (* twopi 222.5d0 ti)))))))
+                 (:coin
+                  ;; Crisp bronze-cash coin clink triad (G6 -> C7 -> E7)
+                  (let* ((nf (cond ((< ti 0.06d0) 1568.0d0)
+                                   ((< ti 0.12d0) 2093.0d0)
+                                   (t 2637.0d0)))
+                         (lt (cond ((< ti 0.06d0) ti)
+                                   ((< ti 0.12d0) (- ti 0.06d0))
+                                   (t (- ti 0.12d0))))
+                         (env (* (min 1.0d0 (* lt 180.0d0)) (exp (* -22.0d0 lt)))))
+                    (* 0.22d0 env (+ (sin (* twopi nf lt))
+                                     (* 0.30d0 (sin (* twopi (* 1.49d0 nf) lt))))))))))
         (setf (aref samples i) (float val 1f0))))
     (encode-pcm16-wav samples)))
 
 (defun ensure-sfx-cache ()
-  "Synthesize and cache all 10 procedural SFX WAVs on disk if missing."
+  "Synthesize and cache all 14 procedural SFX WAVs on disk if missing."
   (let ((dir (sfx-dir)))
     (ensure-directories-exist dir)
-    (dolist (cue '(:click :found :horn :duel :breach :season :volley :ritual :victory :revolt :scroll))
+    (dolist (cue *all-cues*)
       (let ((p (merge-pathnames (format nil "~a.wav" (string-downcase (symbol-name cue))) dir)))
         (unless (probe-file p)
           (with-open-file (out p :direction :output :if-exists :supersede :element-type '(unsigned-byte 8))
