@@ -1264,16 +1264,16 @@
          (canvas-fill-rect c (+ bx 4) (+ by 4) (- bw 8) 3 +gold+)
          (put c (+ bx 18) (+ by 14) +gold+ "DEFREIGN FIELD MANUAL · CONTROLS & STRATEGY")
          (put c (+ bx 20) ry +jade+ "GAMEPAD (Zero-C evdev)               KEYBOARD & HYBRID MOUSE") (incf ry 24)
-         (dolist (row '("Left Stick   Glide 3D Camera         WASD / Arrows  Glide 3D Camera"
+         (dolist (row '("Left Stick   Glide 3D Camera         WASD / Arrows  Glide 3D Camera · 1-4 Jump City · 0 Capital"
                         "Right Stick  Orbit / Tilt Camera     [ / ] Orbit · - / = Tilt · Z/C or Wheel Zoom"
                         "LB / RB      Cycle Action Queue      Q / E          Cycle Action Queue"
                         "LT           Circular Command Wheel  L              Circular Command Wheel"
                         "RT           Cycle 6 Tactical Lenses R              Cycle Lenses / Rush-Buy in City Queue"
-                        "A / B        Confirm / Cancel        Space / Esc    Confirm / Cancel · Click Mini-Map/Hex/UI"
+                        "A / B        Confirm / Cancel        Space / Esc    Confirm / Battle Freeze-Frame Pause · Mouse Click"
                         "X            Inspect Lisp S-Expr     X              Inspect & Hot-Reload Lisp Doctrines"
                         "Y            6-Tab Empire Ledger     Y / Tab        Canon, Archives, Court [G/L], Diplomacy, Replay"
                         "Start        End WeGo Season         Enter          End WeGo · N New Campaign · M Mute · V Snap"
-                        "Select       PS1 Vertex Snap         F5 / F9        Quick-Save / Quick-Load S-Expr Campaign"))
+                        "Select       PS1 Vertex Snap         F5 / F6 / F9   Quick-Save · 5-Slot Save Archive · Quick-Load"))
            (put c (+ bx 20) ry +ink+ row)
            (incf ry 22))
          (incf ry 10)
@@ -2004,6 +2004,24 @@
          (:help (au:play-sfx :click) (setf (view-mode v) :help))
          (:new-game (au:play-sfx :click) (open-new-campaign-setup v))
          (:save-menu (au:play-sfx :click) (open-save-slots v))
+         ((:jump-0 :jump-1 :jump-2 :jump-3 :jump-4)
+          (let* ((pid (s:house-id (s:player-house camp)))
+                 (cities (reverse (s:house-cities camp pid)))
+                 (idx (case act (:jump-0 0) (:jump-1 0) (:jump-2 1) (:jump-3 2) (:jump-4 3))))
+            (cond
+              ((and cities (< idx (length cities)))
+               (let ((ct (nth idx cities)))
+                 (glide-to-hex v (s:city-q ct) (s:city-r ct))
+                 (au:play-sfx :click)
+                 (setf (status-line v)
+                       (format nil "Jumped to [~d] ~a (Pop ~d · Wall Lv.~d)"
+                               (1+ idx) (s:city-name ct) (s:city-pop ct) (s:city-wall-level ct)))))
+              ((and (eq act :jump-0) (s:house-armies camp pid))
+               (let ((a (first (s:house-armies camp pid))))
+                 (glide-to-hex v (s:army-q a) (s:army-r a))
+                 (au:play-sfx :click)
+                 (setf (status-line v) (format nil "Jumped to ~a." (s:army-name a)))))
+              (t (setf (status-line v) (format nil "No Commandery City in slot [~d] yet." (1+ idx)))))))
          (:start (trigger-wego-turn v))
          (:mute (au:toggle-audio)
                 (setf (status-line v) (format nil "Procedural PipeWire SFX: ~:[MUTED~;ON~]" au:*audio-enabled*)))
@@ -2059,7 +2077,8 @@
       (104 :help) (63 :help)
       (110 :new-game)
       (103 :gov)
-      (109 :mute) (118 :snap) (#xffc2 :save) (#xffc3 :save-menu) (#xffc6 :load))))
+      (109 :mute) (118 :snap) (#xffc2 :save) (#xffc3 :save-menu) (#xffc6 :load)
+      (48 :jump-0) (49 :jump-1) (50 :jump-2) (51 :jump-3) (52 :jump-4))))
 
 (defun continuous-camera-key-p (act)
   (member act '(:up :down :left :right :orbit-l :orbit-r :tilt-u :tilt-d :zoom-in :zoom-out)))

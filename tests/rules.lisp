@@ -453,6 +453,24 @@
     (let ((b0 (sb-ext:get-bytes-consed)))
       (dotimes (i 10) (sc:render-battle-3d gsurf b4-w 0.5f0))
       (check "Era 4 3D Black-Powder Siege Arena preserves zero-GC (< 2048 B/frame)"
-             (< (floor (- (sb-ext:get-bytes-consed) b0) 10) 2048))))))))
+             (< (floor (- (sb-ext:get-bytes-consed) b0) 10) 2048))))
+
+  ;; 32. P29 Continental Anti-Wonder Coalition Verification
+  (let* ((wcamp (s:make-campaign* :seed 20261224))
+         (ph (s:player-house wcamp))
+         (st (find :settler (s:house-armies wcamp (s:house-id ph)) :key #'s:army-kind))
+         (cap (s:found-city wcamp (s:army-id st))))
+    (push :imperial-foundry (s:house-techs ph))
+    (s:queue-city-build wcamp (s:city-id cap) :grand-wonder)
+    (setf (s:city-prod-bank cap) 300)
+    (s:end-turn-wego wcamp)
+    (let ((warring-rivals (count-if (lambda (rh)
+                                      (and (not (s:house-player-p rh))
+                                           (eq (s:house-treaty-with wcamp (s:house-id rh) (s:house-id ph)) :war)))
+                                    (s:camp-houses wcamp))))
+      (check "Completing Mandate Grand Wonder triggers Continental Anti-Wonder Coalition"
+             (and (s:city-wonder-p cap)
+                  (plusp warring-rivals)
+                  (some (lambda (line) (search "ANTI-WONDER COALITION" line)) (s:camp-dispatch wcamp))))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
