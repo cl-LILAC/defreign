@@ -1783,15 +1783,17 @@
          ;; Opposing Commander War-Camp Pavilions, Tall War-Standards, Signal Braziers & Terrain Features!
          (let ((ac (b:battle-att-color bat)) (dc (b:battle-def-color bat))
                (fw (* 3.5f0 (sin (* anim-phase 6.5f0)))))
-           ;; Attacker War-Camp Pavilion & Fluttering Standard
-           (r:draw-box  surf *tex-cloth* -245 -132 0 56 54 28 (first ac) (second ac) (third ac))
-           (r:draw-cone surf *tex-cloth* -245 -132 28 46 28 228 216 188)
+           ;; Attacker War-Camp Pavilion, Raised Lacquer Command Dais & Fluttering Standard
+           (r:draw-box  surf *tex-stone* -245 -132 0 70 68 6 138 132 122)
+           (r:draw-box  surf *tex-cloth* -245 -132 6 56 54 28 (first ac) (second ac) (third ac))
+           (r:draw-cone surf *tex-cloth* -245 -132 34 46 28 228 216 188)
            (r:draw-box  surf *tex-wood*  -205 -126 0 4 4 74 118 88 58)
            (r:draw-box  surf *tex-cloth* -190 (+ -126f0 fw) 48 28 4 20 (first ac) (second ac) (third ac))
            (r:sprite    surf *tex-mist*  -205f0 -106f0 26f0 (+ 28f0 (* 4f0 (abs (sin (* anim-phase 7f0))))) 250 184 78 :mode :add :alpha 165)
-           ;; Defender War-Camp Pavilion & Fluttering Standard
-           (r:draw-box  surf *tex-cloth*  245 -132 0 56 54 28 (first dc) (second dc) (third dc))
-           (r:draw-cone surf *tex-cloth*  245 -132 28 46 28 220 212 188)
+           ;; Defender War-Camp Pavilion, Raised Lacquer Command Dais & Fluttering Standard
+           (r:draw-box  surf *tex-stone*  245 -132 0 70 68 6 138 132 122)
+           (r:draw-box  surf *tex-cloth*  245 -132 6 56 54 28 (first dc) (second dc) (third dc))
+           (r:draw-cone surf *tex-cloth*  245 -132 34 46 28 220 212 188)
            (r:draw-box  surf *tex-wood*   205 -126 0 4 4 74 118 88 58)
            (r:draw-box  surf *tex-cloth*  190 (+ -126f0 (- fw)) 48 28 4 20 (first dc) (second dc) (third dc))
            (r:sprite    surf *tex-mist*   205f0 -106f0 26f0 (+ 28f0 (* 4f0 (abs (cos (* anim-phase 7f0))))) 250 184 78 :mode :add :alpha 165)
@@ -1926,12 +1928,21 @@
                       (r:draw-cone surf *tex-rock* ox oy (+ base-z 30f0) 7 6 168 174 182)))
                    (r:draw-box surf *tex-stone* (+ ox (* dir 7f0)) oy (+ base-z 5f0) 4 10 14
                                (if (>= era 3) 212 176) (if (>= era 3) 184 154) (if (>= era 3) 104 112))))))
-            ;; Subtle battlefield dust plumes beneath charging cavalry & infantry (land arenas only!)
+            ;; Subtle battlefield dust plumes, Cavalry charge-speed wind streaks & Siege pitch-brazier pots (0 B/frame!)
             (when (and (not (eq arena :water)) (member arm '(:cavalry :infantry)))
               (r:sprite surf *tex-mist* (- ux 6f0) (+ uy 8f0) (+ base-z 8f0) 28f0 198 184 148 :mode :mix :alpha 85)
               (when (eq arm :cavalry)
                 (let ((trail (* 8f0 (sin (+ (* anim-phase 9f0) (* 0.05f0 uy))))))
-                  (r:sprite surf *tex-mist* (- ux (* dir 22f0)) (+ uy trail) (+ base-z 11f0) 22f0 206 190 152 :mode :mix :alpha 78))))
+                  (r:sprite surf *tex-mist* (- ux (* dir 22f0)) (+ uy trail) (+ base-z 11f0) 22f0 206 190 152 :mode :mix :alpha 78)
+                  (r:streak surf *tex-ice* (- ux (* dir 8f0)) (- uy 12f0) (+ base-z 26f0)
+                            (- ux (* dir 36f0)) (- uy 14f0) (+ base-z 24f0) 3.5f0 1.2f0 242 214 134 :mode :add :alpha 135)
+                  (r:streak surf *tex-ice* (- ux (* dir 8f0)) (+ uy 12f0) (+ base-z 22f0)
+                            (- ux (* dir 34f0)) (+ uy 14f0) (+ base-z 20f0) 3.5f0 1.2f0 242 214 134 :mode :add :alpha 135))))
+            (when (eq arm :siege)
+              (let ((bx (- ux (* dir 24f0))))
+                (r:draw-box surf *tex-stone* bx (+ uy 14f0) base-z 8 8 6 92 88 82)
+                (r:sprite surf *tex-mist* bx (+ uy 14f0) (+ base-z 12f0 (* 2f0 (sin (* anim-phase 8f0))))
+                          18f0 255 152 54 :mode :add :alpha 195)))
             ;; Crisp Steel-Clash Spark Crosses (or Ranged Volley Flash) when squad takes active combat impact!
             (when (plusp (b:bsquad-hit-flash u))
               (let ((sx (+ ux (* dir 16f0))) (sz (+ base-z 24f0)))
