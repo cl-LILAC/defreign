@@ -298,6 +298,20 @@
         (let ((sm (mod anim-phase 2f0)))
           (r:sprite surf *tex-mist* (- wx 14f0) (- wy 12f0) (+ z0 62f0 (* 14f0 sm)) 36f0 226 234 238 :mode :mix :alpha 120)
           (r:sprite surf *tex-mist* (- wx 8f0)  (- wy 16f0) (+ z0 80f0 (* 12f0 (mod (+ anim-phase 1f0) 2f0))) 42f0 218 228 234 :mode :mix :alpha 95)))
+      ;; Imperial Festival: vermilion-gold silk lantern garlands & floating Kongming paper sky-lanterns!
+      (when (s:city-festival-p camp c)
+        (let ((gz (+ z0 wh 26f0)))
+          (r:draw-line-3d surf *tex-cloth* (- wx 42f0) (+ wy 38f0) gz (+ wx 42f0) (+ wy 38f0) gz 4f0 232 68 48)
+          (dotimes (li 4)
+            (let* ((fl (float li 1f0))
+                   (phase (mod (+ (* anim-phase 0.45f0) (* fl 0.25f0)) 1f0))
+                   (ang (+ (* anim-phase 0.8f0) (* fl 1.57f0)))
+                   (lx (+ wx (* (+ 22f0 (* 18f0 phase)) (cos ang))))
+                   (ly (+ wy (* (+ 18f0 (* 14f0 phase)) (sin ang))))
+                   (lz (+ z0 wh 44f0 (* 78f0 phase))))
+              ;; Miniature floating glowing paper Kongming lantern body + warm amber-gold halo!
+              (r:draw-box surf *tex-cloth* lx ly lz 6f0 6f0 9f0 250 184 74)
+              (r:sprite surf *tex-mist* lx ly (+ lz 4f0) 24f0 255 198 86 :mode :add :alpha 195)))))
       (when (s:city-wonder-p c)
         (r:sprite surf *tex-mist* wx (- wy 6f0) (+ z0 124f0) 64f0 254 218 112 :mode :add :alpha 195)))))
 

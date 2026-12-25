@@ -29,7 +29,7 @@
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
-   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :city-port-blockaded-p
+   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :city-port-blockaded-p :city-festival-p
    :house-treaty-with :house-diplomacy-summary :run-continental-diplomacy
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :choose-tactical-formation
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
@@ -217,6 +217,13 @@
                    (not (member (house-treaty-with camp cid (army-house-id a)) '(:alliance :vassal)))
                    (<= (w:hex-distance cq cr (army-q a) (army-r a)) 2))
           (return t))))))
+
+(defun city-festival-p (camp c)
+  "Zero-alloc Civ II/RotK Imperial Festival predicate: unbesieged Pop>=6 city with Loyal Gov (>=85) & non-Heavy tax."
+  (when (and c (zerop (city-besieged-turns c)) (>= (city-pop c) 6)
+             (not (eq (city-tax-rate c) :heavy)) (city-governor-id c))
+    (let ((gov (find-officer camp (city-governor-id c))))
+      (and gov (>= (officer-loyalty gov) 85)))))
 
 (defun house-vision-range (h)
   (+ 3
@@ -675,6 +682,7 @@
           (case (city-tax-rate c)
             (:light (incf g 4) (setf co (max 0 (- co 2))))
             (:heavy (incf co 7)))
+          (when (city-festival-p camp c) (incf co 4) (incf lo 2))
           (when (city-port-blockaded-p camp c) (setf co (max 0 (- co 3))))
           (when (city-governor-id c)
             (let ((gov (find-officer camp (city-governor-id c))))
@@ -2315,6 +2323,7 @@
             (case (city-tax-rate c)
               (:light (incf g 4) (setf co (max 0 (- co 2))))
               (:heavy (incf co 7)))
+            (when (city-festival-p camp c) (incf co 4) (incf lo 2))
             (when (city-port-blockaded-p camp c)
               (setf co (max 0 (- co 3)))
               (when (house-player-p h)
@@ -2341,11 +2350,13 @@
                   (case (city-tax-rate c)
                     (:light (setf (officer-loyalty gov) (min 100 (+ (officer-loyalty gov) 2))))
                     (:heavy (setf (officer-loyalty gov) (max 0 (- (officer-loyalty gov) 2))))))))
-            ;; City Population Growth from surplus Grain
+            ;; City Population Growth from surplus Grain (accelerated during Imperial Festival!)
             (when (and (zerop (city-besieged-turns c))
                        (< (city-pop c) 12)
                        (>= (house-grain h) (+ 140 (* 25 (city-pop c))))
-                       (= (mod (+ (camp-turn camp) (city-id c)) (if (house-has-tech-p h :iron-plows) 5 7)) 0))
+                       (= (mod (+ (camp-turn camp) (city-id c))
+                               (if (city-festival-p camp c) 4 (if (house-has-tech-p h :iron-plows) 5 7)))
+                          0))
               (incf (city-pop c)))
             ;; Progress city build queue
             (when (city-queue c)
