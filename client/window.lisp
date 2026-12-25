@@ -14,13 +14,15 @@
            :live-state :drive :set-camera :measure-idle-bytes :load-demo-battle :reset-campaign))
 (in-package :defreign.generix)
 
-;;; Ink, Jade & Lacquer readable mid-retro HUD palette (RGBA)
+;;; Ink, Jade & Lacquer + RotK X (Sangokushi X) bronze-scroll HUD palette (RGBA)
 (macrolet ((cols (&rest pairs) `(progn ,@(loop for (k v) on pairs by #'cddr collect `(defconstant ,k ,v)))))
-  (cols +bg+      #x101615ee +panel+   #x151c1be8 +panel-hi+ #x222d2ae8
-        +border+  #x8f7549ff +inner+   #x364842ff +gold+     #xd6a958ff
-        +ink+     #xf2eadbff +muted+   #xa6b4a8ff +lacquer+  #xc84432ff
-        +jade+    #x5a9e8fff +ok+      #x63c291ff +bad+      #xe35c4aff
-        +rival+   #x4b70abff +veil+    #x0b0f0fd8))
+  (cols +bg+        #x101615ee +panel+     #x151c1be8 +panel-hi+  #x222d2ae8
+        +vellum+    #x251f17ee +border+    #x9a7d4cff +bronze-hi+ #xb9985dff
+        +bronze-lo+ #x5c4829ff +inner+     #x364842ff +gold+      #xdcb15eff
+        +ink+       #xf4ecdcff +muted+     #xa6b4a8ff +lacquer+   #xc43d2cff
+        +seal-rim+  #xeb7f6bff +jade+      #x5ca394ff +ok+        #x63c291ff
+        +bad+       #xe35c4aff +rival+     #x4b70abff +veil+      #x0b0f0fd8
+        +shadow+    #x070a09dc))
 
 (defparameter *lenses* #(:clean :supply :loyalty :yields :diplomacy :fog))
 (defparameter *tile-builds* #(:terraced-farm :river-port :iron-mine :stone-road :watchtower :frontier-fort))
@@ -203,19 +205,151 @@
                   (setf (sb-sys:sap-ref-32 sap (* 4 (+ dx col (* cw (+ dy row)))))
                         (aref px (+ sx (* pw sy))))))))))))
 
-;;; ==================== READABLE MID-RETRO LACQUER HUD PRIMITIVES ====================
+;;; ==================== ROTK X HISTORICAL SERIF TYPOGRAPHY & LACQUER-SCROLL CHROME ====================
+(defparameter *serif-font-paths*
+  #("/usr/share/fonts/TTF/DejaVuSerif-Bold.ttf"
+    "/usr/share/fonts/TTF/DejaVuSerif-Bold.ttf"
+    "/usr/share/fonts/TTF/DejaVuSerif.ttf"
+    "/usr/share/fonts/TTF/DejaVuSerif-Italic.ttf"
+    "/usr/share/fonts/TTF/DejaVuSerifCondensed-Bold.ttf"))
+(defparameter *serif-base-px* #(16 14 13 12 12))
+(defparameter *serif-font-cache* (make-hash-table :test #'eql))
+
+(defun serif-style-code (style)
+  (case style (:title 0) (:head 1) (:body 2) (:italic 3) (:seal 4) (t 1)))
+
+(defun get-serif-font (style phys-px)
+  "Return cached FreeType SAP for historical serif STYLE at PHYS-PX, or NIL on fallback."
+  (let* ((code (serif-style-code style))
+         (px (max 10 (min 48 phys-px)))
+         (key (logior (ash code 16) px)))
+    (multiple-value-bind (cached found) (gethash key *serif-font-cache*)
+      (if found
+          cached
+          (let* ((path (aref *serif-font-paths* code))
+                 (sap (when (and (probe-file path)
+                                 (fboundp 'generix.canvas::%open-ft-checked))
+                        (ignore-errors (generix.canvas::%open-ft-checked path px)))))
+            (setf (gethash key *serif-font-cache*) sap))))))
+
+(defun canvas-serif-px (c style)
+  (let* ((base (aref *serif-base-px* (serif-style-code style)))
+         (sfp (if (fboundp 'canvas-scale-fp) (canvas-scale-fp c) +canvas-scale-fp-one+)))
+    (max 10 (round (* base sfp) +canvas-scale-fp-one+))))
+
+(defun measure-serif (c text &key (style :head))
+  "Measure logical pixel width of TEXT in RotK X historical serif STYLE."
+  (let ((sap (get-serif-font style (canvas-serif-px c style))))
+    (if (and sap (fboundp 'generix.canvas::%ft-measure))
+        (let* ((pw (generix.canvas::%ft-measure sap text))
+               (sfp (if (fboundp 'canvas-scale-fp) (canvas-scale-fp c) +canvas-scale-fp-one+)))
+          (round (* pw +canvas-scale-fp-one+) (max 1 sfp)))
+        (measure-text text :font :mono))))
+
+(defun put-serif (c x y rgba text &key (style :head) (shadow-p t))
+  "Render RotK X historical serif TEXT onto canvas C with optional 1px engraved shadow."
+  (let ((sap (get-serif-font style (canvas-serif-px c style))))
+    (if (and sap (fboundp 'generix.canvas::%ft-draw-clipped))
+        (let* ((csap (canvas-sap c))
+               (pw (canvas-pixel-width c))
+               (ph (canvas-pixel-height c))
+               (sfp (if (fboundp 'canvas-scale-fp) (canvas-scale-fp c) +canvas-scale-fp-one+))
+               (px (round (* x sfp) +canvas-scale-fp-one+))
+               (py (round (* y sfp) +canvas-scale-fp-one+)))
+          (when shadow-p
+            (generix.canvas::%ft-draw-clipped sap csap pw ph (+ px 1) (+ py 1) +shadow+ text 0 0 pw ph))
+          (generix.canvas::%ft-draw-clipped sap csap pw ph px py rgba text 0 0 pw ph))
+        (canvas-draw-text c text x y rgba :font :mono))))
+
+(defun fit-serif-text (c text max-w &key (style :head))
+  "Truncate TEXT cleanly with '...' so it fits within MAX-W logical pixels in serif STYLE."
+  (if (<= (measure-serif c text :style style) max-w)
+      text
+      (let ((n (length text)))
+        (loop for k from (max 1 (- n 1)) downto 1 do
+          (let ((cand (concatenate 'string (subseq text 0 k) "...")))
+            (when (<= (measure-serif c cand :style style) max-w)
+              (return-from fit-serif-text cand))))
+        "...")))
+
 (defun lacquer-box (c x y w h &optional (bg +panel+))
+  "Ornate RotK X ebony-lacquer & beveled antique-bronze scroll panel with corner filigree clasps."
   (canvas-fill-rect c x y w h bg)
-  (canvas-fill-rect c x y w 2 +border+)
-  (canvas-fill-rect c x (+ y h -2) w 2 +border+)
-  (canvas-fill-rect c x y 2 h +border+)
-  (canvas-fill-rect c (+ x w -2) y 2 h +border+)
+  ;; Outer beveled bronze border (bright top/left, shadowed bottom/right)
+  (canvas-fill-rect c x y w 2 +bronze-hi+)
+  (canvas-fill-rect c x y 2 h +bronze-hi+)
+  (canvas-fill-rect c x (+ y h -2) w 2 +bronze-lo+)
+  (canvas-fill-rect c (+ x w -2) y 2 h +bronze-lo+)
+  ;; Recessed inner jade-ebony hairline
+  (when (and (> w 10) (> h 10))
+    (canvas-fill-rect c (+ x 4) (+ y 4) (- w 8) 1 +inner+)
+    (canvas-fill-rect c (+ x 4) (+ y h -5) (- w 8) 1 +inner+)
+    (canvas-fill-rect c (+ x 4) (+ y 4) 1 (- h 8) +inner+)
+    (canvas-fill-rect c (+ x w -5) (+ y 4) 1 (- h 8) +inner+))
+  ;; Ornate L-shaped gilded corner filigree clasps & brass corner studs
+  (let ((arm (min 10 (max 4 (floor (min w h) 4)))))
+    ;; Top-left
+    (canvas-fill-rect c (+ x 1) (+ y 1) arm 2 +gold+)
+    (canvas-fill-rect c (+ x 1) (+ y 1) 2 arm +gold+)
+    (canvas-fill-rect c (+ x 4) (+ y 4) 2 2 +gold+)
+    ;; Top-right
+    (canvas-fill-rect c (+ x w (- arm) -1) (+ y 1) arm 2 +gold+)
+    (canvas-fill-rect c (+ x w -3) (+ y 1) 2 arm +gold+)
+    (canvas-fill-rect c (+ x w -6) (+ y 4) 2 2 +gold+)
+    ;; Bottom-left
+    (canvas-fill-rect c (+ x 1) (+ y h -3) arm 2 +gold+)
+    (canvas-fill-rect c (+ x 1) (+ y h (- arm) -1) 2 arm +gold+)
+    (canvas-fill-rect c (+ x 4) (+ y h -6) 2 2 +gold+)
+    ;; Bottom-right
+    (canvas-fill-rect c (+ x w (- arm) -1) (+ y h -3) arm 2 +gold+)
+    (canvas-fill-rect c (+ x w -3) (+ y h (- arm) -1) 2 arm +gold+)
+    (canvas-fill-rect c (+ x w -6) (+ y h -6) 2 2 +gold+)))
+
+(defun hanko-seal (c x y text &optional (fill +lacquer+) (rim +seal-rim+) (fg +ink+))
+  "Draw an authentic carved vermilion/jade hanko seal stamp; returns its logical pixel width."
+  (let* ((tw (measure-serif c text :style :seal))
+         (sw (max 34 (+ tw 14)))
+         (sh 20))
+    (canvas-fill-rect c x y sw sh fill)
+    (canvas-fill-rect c x y sw 1 #x090b0aff)
+    (canvas-fill-rect c x (+ y sh -1) sw 1 #x090b0aff)
+    (canvas-fill-rect c x y 1 sh #x090b0aff)
+    (canvas-fill-rect c (+ x sw -1) y 1 sh #x090b0aff)
+    ;; Inner carved seal border
+    (canvas-fill-rect c (+ x 2) (+ y 2) (- sw 4) 1 rim)
+    (canvas-fill-rect c (+ x 2) (+ y sh -3) (- sw 4) 1 rim)
+    (canvas-fill-rect c (+ x 2) (+ y 2) 1 (- sh 4) rim)
+    (canvas-fill-rect c (+ x sw -3) (+ y 2) 1 (- sh 4) rim)
+    (put-serif c (+ x (floor (- sw tw) 2)) (+ y 3) fg text :style :seal :shadow-p nil)
+    sw))
+
+(defun brass-divider (c x y w)
+  "RotK X horizontal bronze rule with a central gilded diamond lozenge."
+  (let ((mid (+ x (floor w 2))))
+    (canvas-fill-rect c x y w 1 +inner+)
+    (when (> w 40)
+      (canvas-fill-rect c (+ x (floor w 5)) y (floor (* 3 w) 5) 1 +border+))
+    (canvas-fill-rect c (- mid 3) y 7 1 +gold+)
+    (canvas-fill-rect c (- mid 2) (- y 1) 5 3 +gold+)
+    (canvas-fill-rect c mid (- y 2) 1 5 +ink+)))
+
+(defun rotk-bust-alcove (c x y w h)
+  "Ornate double-bronze RotK X portrait alcove bezel for sculpted 3D Officer Busts."
+  (canvas-fill-rect c x y w h #x0a100fff)
+  (canvas-fill-rect c x y w 2 +bronze-hi+)
+  (canvas-fill-rect c x y 2 h +bronze-hi+)
+  (canvas-fill-rect c x (+ y h -2) w 2 +bronze-lo+)
+  (canvas-fill-rect c (+ x w -2) y 2 h +bronze-lo+)
   (canvas-fill-rect c (+ x 3) (+ y 3) (- w 6) 1 +inner+)
   (canvas-fill-rect c (+ x 3) (+ y h -4) (- w 6) 1 +inner+)
-  (canvas-fill-rect c (+ x 2) (+ y 2) 4 4 +gold+)
-  (canvas-fill-rect c (+ x w -6) (+ y 2) 4 4 +gold+)
-  (canvas-fill-rect c (+ x 2) (+ y h -6) 4 4 +gold+)
-  (canvas-fill-rect c (+ x w -6) (+ y h -6) 4 4 +gold+))
+  (canvas-fill-rect c (+ x 1) (+ y 1) 6 2 +gold+)
+  (canvas-fill-rect c (+ x 1) (+ y 1) 2 6 +gold+)
+  (canvas-fill-rect c (+ x w -7) (+ y 1) 6 2 +gold+)
+  (canvas-fill-rect c (+ x w -3) (+ y 1) 2 6 +gold+)
+  (canvas-fill-rect c (+ x 1) (+ y h -3) 6 2 +gold+)
+  (canvas-fill-rect c (+ x 1) (+ y h -7) 2 6 +gold+)
+  (canvas-fill-rect c (+ x w -7) (+ y h -3) 6 2 +gold+)
+  (canvas-fill-rect c (+ x w -3) (+ y h -7) 2 6 +gold+))
 
 (defun put (c x y rgba text) (canvas-draw-text c text x y rgba :font :mono))
 
@@ -240,10 +374,16 @@
         (nreverse lines))))
 
 (defun paint-bar (c x y w h pct fill)
-  (canvas-fill-rect c x y w h #x1d2826ff)
-  (canvas-fill-rect c x y w 1 +inner+)
-  (canvas-fill-rect c x (+ y h -1) w 1 +inner+)
-  (canvas-fill-rect c (+ x 1) (+ y 1) (max 0 (min (- w 2) (floor (* (- w 2) pct) 100))) (- h 2) fill))
+  (let ((fw (max 0 (min (- w 2) (floor (* (- w 2) pct) 100)))))
+    (canvas-fill-rect c x y w h #x18211fff)
+    (canvas-fill-rect c x y w 1 +bronze-lo+)
+    (canvas-fill-rect c x (+ y h -1) w 1 +bronze-hi+)
+    (canvas-fill-rect c x y 1 h +bronze-lo+)
+    (canvas-fill-rect c (+ x w -1) y 1 h +bronze-hi+)
+    (when (plusp fw)
+      (canvas-fill-rect c (+ x 1) (+ y 1) fw (- h 2) fill)
+      (when (>= h 6)
+        (canvas-fill-rect c (+ x 1) (+ y 1) fw 2 #xffffff38)))))
 
 ;;; ==================== CONTEXT RADIAL ACTIONS ====================
 (defun radial-actions (v)
@@ -381,13 +521,21 @@
           (canvas-fill-rect c bx by tw 22 (if show-city-p +panel+ +lacquer+))
           (canvas-fill-rect c (+ bx tw 2) by (- w 28 tw 2) 22 (if show-city-p +lacquer+ +panel+))
           (canvas-fill-rect c bx (+ by 21) (- w 28) 1 +border+)
-          (put c (+ bx 12) (+ by 3) (if show-city-p +muted+ +gold+) "BANNER")
-          (put c (+ bx tw 12) (+ by 3) (if show-city-p +gold+ +muted+) "CITY [F]")
+          (put-serif c (+ bx 12) (+ by 3) (if show-city-p +muted+ +gold+) "BANNER" :style :seal)
+          (put-serif c (+ bx tw 12) (+ by 3) (if show-city-p +gold+ +muted+) "CITY [F]" :style :seal)
           (setf row (+ by 28)))
         (setf (drawer-toggle-rect v) nil))
     (cond
       ((and a (not show-city-p))
-       (put c (+ x 14) row +gold+ (s:army-name a)) (incf row 22)
+       ;; RotK X Smoked-Vellum Header Scroll Banner
+       (canvas-fill-rect c (+ x 10) (- row 2) (- w 20) 26 +vellum+)
+       (canvas-fill-rect c (+ x 10) (+ row 23) (- w 20) 1 +border+)
+       (let ((sw (hanko-seal c (+ x 14) (+ row 1) (if (eq (s:army-kind a) :settler) "SET" "BNR")
+                             (if (eql (s:army-house-id a) (s:house-id (s:player-house camp))) +lacquer+ +rival+))))
+         (put-serif c (+ x 20 sw) (+ row 3) +gold+
+                    (fit-serif-text c (s:army-name a) (- w sw 36) :style :title)
+                    :style :title))
+       (incf row 30)
        (when off
          (unless (stage-bust v) (setf (stage-bust v) (make-rgba-canvas +bust-w+ +bust-h+)))
          (unless (eq (bust-for v) off)
@@ -395,18 +543,24 @@
            (sc:render-officer-bust-3d (surf-bust v) off :yaw 0.30f0
                                       :culture-id (let ((oh (s:find-house camp (s:officer-house-id off)))) (and oh (s:house-culture-id oh))))
            (upload-surface (surf-bust v) (stage-bust v)))
-         (canvas-fill-rect c (+ x 14) row 96 106 #x0b0f0fff)
-         (blit-nearest c (stage-bust v) (surf-bust v) (+ x 16) (+ row 2) 92 102)
-         (put c (+ x 118) (+ row 2)  +ink+   (s:officer-name off))
-         (put c (+ x 118) (+ row 20) +gold+  (s:officer-epithet off))
-         (put c (+ x 118) (+ row 38) +muted+ (format nil "Age ~d · L ~d" (s:officer-age off) (s:officer-loyalty off)))
-         (put c (+ x 118) (+ row 56) +gold+  (format nil "CMD ~d  VAL ~d" (s:officer-cmd off) (s:officer-val off)))
-         (put c (+ x 118) (+ row 74) +jade+  (format nil "GUI ~d  STW ~d" (s:officer-gui off) (s:officer-stw off)))
-         (put c (+ x 118) (+ row 90) +muted+
-              (if (s:officer-traits off)
-                  (format nil "Trait: ~a" (string-capitalize (substitute #\Space #\- (symbol-name (first (s:officer-traits off))))))
-                  (format nil "Ambition ~d" (s:officer-ambition off))))
-         (incf row 116))
+         (rotk-bust-alcove c (+ x 14) row 98 108)
+         (blit-nearest c (stage-bust v) (surf-bust v) (+ x 17) (+ row 3) 92 102)
+         (let ((tx (+ x 120)) (mw (- w 134)))
+           (put-serif c tx (+ row 2)  +ink+   (fit-serif-text c (s:officer-name off) mw :style :head) :style :head)
+           (put-serif c tx (+ row 22) +gold+  (fit-serif-text c (s:officer-epithet off) mw :style :italic) :style :italic)
+           (put c tx (+ row 40) +muted+ (format nil "Age ~d · Loy ~d" (s:officer-age off) (s:officer-loyalty off)))
+           (put c tx (+ row 58) +gold+  (format nil "CMD ~2d  VAL ~2d" (s:officer-cmd off) (s:officer-val off)))
+           (put c tx (+ row 75) +jade+  (format nil "GUI ~2d  STW ~2d" (s:officer-gui off) (s:officer-stw off)))
+           (put-serif c tx (+ row 92) +muted+
+                      (fit-serif-text c
+                                      (if (s:officer-traits off)
+                                          (format nil "Trait: ~a" (string-capitalize (substitute #\Space #\- (symbol-name (first (s:officer-traits off))))))
+                                          (format nil "Ambition ~d" (s:officer-ambition off)))
+                                      mw :style :italic)
+                      :style :italic))
+         (incf row 115)
+         (brass-divider c (+ x 16) row (- w 32))
+         (incf row 7))
        (put c (+ x 14) row +ink+ (format nil "Formation: ~a" (d:formation-name (d:find-formation (s:army-formation a))))) (incf row 20)
        (put c (+ x 14) row +jade+ (format nil "Ritual: ~a" (if (s:army-ritual a) (d:ritual-name (d:find-ritual (s:army-ritual a))) "None"))) (incf row 20)
        (let ((lt1 (and (s:army-lt1-id a) (s:find-officer camp (s:army-lt1-id a))))
@@ -449,7 +603,22 @@
        (put c (+ x 14) row +gold+ (if (eq (s:army-kind a) :settler) "[A/Space] Found Capital   [L] Radial" "[A/Space] Plot March   [L] Radial")) (incf row 20)
        (put c (+ x 14) row +jade+ "[X] Inspect Formation Lisp"))
       (ct
-       (put c (+ x 14) row +gold+ (format nil "~a (Pop ~d · Wall ~d)" (s:city-name ct) (s:city-pop ct) (s:city-wall-level ct))) (incf row 22)
+       ;; RotK X Smoked-Vellum City Header Scroll Banner
+       (canvas-fill-rect c (+ x 10) (- row 2) (- w 20) 26 +vellum+)
+       (canvas-fill-rect c (+ x 10) (+ row 23) (- w 20) 1 +border+)
+       (let* ((ctag (cond ((s:city-wonder-p ct) "WND")
+                          ((plusp (s:city-besieged-turns ct)) "SGE")
+                          ((s:city-festival-p camp ct) "FST")
+                          (t (format nil "W~d" (s:city-wall-level ct)))))
+              (cfill (cond ((plusp (s:city-besieged-turns ct)) +bad+)
+                           ((s:city-wonder-p ct) #x9a6d1dff)
+                           ((eql (s:city-house-id ct) (s:house-id (s:player-house camp))) +lacquer+)
+                           (t +rival+)))
+              (sw (hanko-seal c (+ x 14) (+ row 1) ctag cfill)))
+         (put-serif c (+ x 20 sw) (+ row 3) +gold+
+                    (fit-serif-text c (format nil "~a · Pop ~d" (s:city-name ct) (s:city-pop ct)) (- w sw 36) :style :title)
+                    :style :title))
+       (incf row 30)
        (when off
          (unless (stage-bust v) (setf (stage-bust v) (make-rgba-canvas +bust-w+ +bust-h+)))
          (unless (eq (bust-for v) off)
@@ -457,19 +626,26 @@
            (sc:render-officer-bust-3d (surf-bust v) off :yaw -0.26f0
                                       :culture-id (let ((oh (s:find-house camp (s:officer-house-id off)))) (and oh (s:house-culture-id oh))))
            (upload-surface (surf-bust v) (stage-bust v)))
-         (canvas-fill-rect c (+ x 14) row 96 106 #x0b0f0fff)
-         (blit-nearest c (stage-bust v) (surf-bust v) (+ x 16) (+ row 2) 92 102)
-         (put c (+ x 118) (+ row 4)  +ink+ (format nil "Gov. ~a" (s:officer-name off)))
-         (put c (+ x 118) (+ row 24) (if (< (s:officer-loyalty off) 55) +bad+ +ok+)
-              (format nil "Loyalty ~d · Amb ~d" (s:officer-loyalty off) (s:officer-ambition off)))
-         (put c (+ x 118) (+ row 44) +gold+ (format nil "Mandate: ~a" (d:mandate-name (d:find-mandate (s:city-mandate ct)))))
-         (put c (+ x 118) (+ row 64) +muted+ (format nil "STW ~d · CMD ~d" (s:officer-stw off) (s:officer-cmd off)))
-         (if (< (s:officer-loyalty off) 55)
-             (put c (+ x 118) (+ row 84) +bad+ "REVOLT RISK!")
-             (when (s:officer-traits off)
-               (put c (+ x 118) (+ row 84) +jade+
-                    (format nil "~a" (string-capitalize (substitute #\Space #\- (symbol-name (first (s:officer-traits off)))))))))
-         (incf row 116))
+         (rotk-bust-alcove c (+ x 14) row 98 108)
+         (blit-nearest c (stage-bust v) (surf-bust v) (+ x 17) (+ row 3) 92 102)
+         (let ((tx (+ x 120)) (mw (- w 134)))
+           (put-serif c tx (+ row 2)  +ink+ (fit-serif-text c (format nil "Gov. ~a" (s:officer-name off)) mw :style :head) :style :head)
+           (put-serif c tx (+ row 22) +gold+ (fit-serif-text c (s:officer-epithet off) mw :style :italic) :style :italic)
+           (put c tx (+ row 40) (if (< (s:officer-loyalty off) 55) +bad+ +ok+)
+                (format nil "Loy ~2d · Amb ~2d" (s:officer-loyalty off) (s:officer-ambition off)))
+           (put-serif c tx (+ row 57) +gold+
+                      (fit-serif-text c (format nil "Mandate: ~a" (d:mandate-name (d:find-mandate (s:city-mandate ct)))) mw :style :body)
+                      :style :body :shadow-p nil)
+           (put c tx (+ row 75) +muted+ (format nil "STW ~2d · CMD ~2d" (s:officer-stw off) (s:officer-cmd off)))
+           (if (< (s:officer-loyalty off) 55)
+               (put-serif c tx (+ row 92) +bad+ "REVOLT RISK!" :style :seal)
+               (when (s:officer-traits off)
+                 (put-serif c tx (+ row 92) +jade+
+                            (fit-serif-text c (string-capitalize (substitute #\Space #\- (symbol-name (first (s:officer-traits off))))) mw :style :italic)
+                            :style :italic))))
+         (incf row 115)
+         (brass-divider c (+ x 16) row (- w 32))
+         (incf row 7))
        (when (plusp (s:city-besieged-turns ct))
          (let ((pen (min 55 (* 15 (s:city-besieged-turns ct)))))
            (canvas-fill-rect c (+ x 14) row (- w 28) 22 #x2b1210ff)
@@ -535,11 +711,19 @@
              (when (or (null near-d) (< d near-d)) (setf near-d d))))
          (when (and imp (eq imp :frontier-fort) (eql own pid)) (setf near-d 0))
          (multiple-value-bind (yg ys yc yl) (w:hex-yields hx (s:camp-season camp))
-           (put c (+ x 14) row +gold+ (format nil "Hex (~d,~d) · ~a" q r (string-capitalize (symbol-name ter)))) (incf row 22)
-           (put c (+ x 14) row (cond ((eql own pid) +jade+) (oh +lacquer+) (t +muted+))
-                (if oh
-                    (format nil "Realm: ~a" (s:house-name oh))
-                    "Realm: Unclaimed Frontier")) (incf row 20)
+           (canvas-fill-rect c (+ x 10) (- row 2) (- w 20) 26 +vellum+)
+           (canvas-fill-rect c (+ x 10) (+ row 23) (- w 20) 1 +border+)
+           (let ((sw (hanko-seal c (+ x 14) (+ row 1) "HEX" #x284b44ff #x6ac2b0ff)))
+             (put-serif c (+ x 20 sw) (+ row 3) +gold+
+                        (fit-serif-text c (format nil "~a (~d,~d)" (string-capitalize (symbol-name ter)) q r) (- w sw 36) :style :head)
+                        :style :head))
+           (incf row 30)
+           (put-serif c (+ x 14) row (cond ((eql own pid) +jade+) (oh +lacquer+) (t +muted+))
+                      (if oh
+                          (format nil "Realm: ~a" (s:house-name oh))
+                          "Realm: Unclaimed Frontier")
+                      :style :italic)
+           (incf row 20)
            (put c (+ x 14) row +ink+ (format nil "Yields: ~dG  ~dS  ~dC  ~dL" yg ys yc yl)) (incf row 22)
            (when near-d
              (put c (+ x 14) row (if (<= near-d srange) +ok+ +bad+)
@@ -611,8 +795,8 @@
          (mx (+ x (floor (- w map-w) 2)))
          (my (+ y 34)))
     (canvas-fill-rect c x y w h #x0c1211ee)
-    (canvas-fill-rect c x y w 1 +border+)
-    (put c (+ x 6) (+ y 8) +gold+ "CONTINENT MAP")
+    (brass-divider c (+ x 2) y (- w 4))
+    (put-serif c (+ x 8) (+ y 7) +gold+ "CONTINENT MAP" :style :seal)
     ;; Compact rotating 3D Compass Rose (tracks live camera orbit)
     (let* ((cx (+ x w -22)) (cy (+ y 15))
            (ang (- (orbit v)))
@@ -2524,11 +2708,15 @@
                        (when (and px py (> depth 220f0) (< depth 2400f0))
                          (let* ((tx (+ x (round (* px sx))))
                                 (ty (+ y (round (* py sy))))
+                                (use-serif (not skip-if-occluded))
                                 (cw (max 8 (measure-text "M" :font :mono)))
-                                (tw (+ 20 (* (length label) cw)))
+                                (tw (+ 20 (if use-serif
+                                              (measure-serif c label :style :seal)
+                                              (* (length label) cw))))
+                                (th (if use-serif 22 20))
                                 (bx (- tx (floor tw 2)))
                                 (by (+ (- ty 18) y-nudge))
-                                (dir (if (plusp y-nudge) 24 -24)))
+                                (dir (if (plusp y-nudge) 25 -25)))
                            (if skip-if-occluded
                                (when (overlaps-p bx by tw) (return-from draw-tag nil))
                                (dotimes (tries 4)
@@ -2536,12 +2724,18 @@
                                  (incf by dir)))
                            (when (and (> bx (+ x 10)) (< (+ bx tw) drawer-x)
                                       (> by (+ y 50)) (< by (- (+ y h) 82)))
-                             (push (list bx by tw 21) placed)
-                             (canvas-fill-rect c bx by tw 21 #x0e1413ec)
-                             (canvas-fill-rect c bx by 5 21 stripe-col)
-                             (canvas-fill-rect c bx by tw 1 +border+)
-                             (canvas-fill-rect c bx (+ by 20) tw 1 +border+)
-                             (put c (+ bx 10) (+ by 3) text-col label)))))))
+                             (push (list bx by tw th) placed)
+                             (canvas-fill-rect c bx by tw th (if use-serif #x121715f0 #x0e1413ec))
+                             (canvas-fill-rect c bx by 5 th stripe-col)
+                             (canvas-fill-rect c bx by tw 1 +bronze-hi+)
+                             (canvas-fill-rect c bx (+ by th -1) tw 1 +bronze-lo+)
+                             (canvas-fill-rect c (+ bx tw -1) by 1 th +bronze-lo+)
+                             (when use-serif
+                               (canvas-fill-rect c (+ bx tw -4) (+ by 1) 3 2 +gold+)
+                               (canvas-fill-rect c (+ bx tw -4) (+ by th -3) 3 2 +gold+))
+                             (if use-serif
+                                 (put-serif c (+ bx 10) (+ by 4) text-col label :style :seal)
+                                 (put c (+ bx 10) (+ by 3) text-col label))))))))
               ;; Cities FIRST, Armies SECOND, :yields Hex Tags LAST (skipping occluded tags!)
               (dolist (ct (s:camp-cities camp))
                 (multiple-value-bind (wx wy) (sc:hex-world-xy (s:city-q ct) (s:city-r ct))
@@ -2610,54 +2804,78 @@
                        (subseq leg 0 (max 10 (floor (- lw 20) cw)))
                        leg)))))))
 
-    ;; Top Readable Mid-Retro Ink/Jade/Lacquer Bar (with Live Per-Season Net Income Forecast!)
+    ;; Top RotK X Imperial Scroll Bar (Carved Season Hanko Seal + Engraved Serif Dynasty + Vellum Treasury Cartouche!)
     (multiple-value-bind (ig is ico ilo rturns) (s:estimate-house-income camp (s:house-id ph))
-      (lacquer-box c (+ x 8) (+ y 8) (- w 16) 36 +bg+)
-      (canvas-fill-rect c (+ x 14) (+ y 14) 6 24 +lacquer+)
-      (put c (+ x 28) (+ y 18) +gold+
-           (format nil "Y~d ~a | ~a | ~a | ~a ~,1fms"
-                   (s:camp-year camp) (string-upcase (d:season-label (s:camp-season camp)))
-                   (d:omen-name (d:find-omen (s:camp-omen camp)))
-                   (string-upcase (symbol-name (current-lens v)))
-                   (if (view-gpu-ctx v) "GPU" "SW")
-                   (last-render-ms v)))
-      (let* ((res-txt (format nil "GRN ~d(+~d)  STN ~d(+~d)  COIN ~d(+~d)  LORE ~d(+~d)"
+      (lacquer-box c (+ x 8) (+ y 8) (- w 16) 38 +bg+)
+      (let* ((sea (s:camp-season camp))
+             (s-lbl (ecase sea (:spring "SPR") (:summer "SUM") (:autumn "AUT") (:winter "WIN")))
+             (s-fill (ecase sea (:spring #x2c6e58ff) (:summer +lacquer+) (:autumn #x9a5822ff) (:winter #x355c78ff)))
+             (s-rim  (ecase sea (:spring #x78cfaeff) (:summer +seal-rim+) (:autumn #xe6aa62ff) (:winter #x8ec4e6ff)))
+             (sw (hanko-seal c (+ x 18) (+ y 17) s-lbl s-fill s-rim))
+             (tx0 (+ x 26 sw))
+             (title-str (format nil "Year ~d · ~a" (s:camp-year camp) (s:house-name ph)))
+             (tw0 (measure-serif c title-str :style :head))
+             (omen-str (d:omen-name (d:find-omen (s:camp-omen camp))))
+             (ow0 (measure-serif c omen-str :style :italic))
+             (meta-str (format nil "~a · ~a ~,1fms"
+                               (string-upcase (symbol-name (current-lens v)))
+                               (if (view-gpu-ctx v) "GPU" "SW")
+                               (last-render-ms v)))
+             (res-txt (format nil "GRN ~d(+~d)  STN ~d(+~d)  COIN ~d(+~d)  LORE ~d(+~d)"
                               (s:house-grain ph) ig (s:house-stone ph) is
                               (s:house-coin ph) ico (s:house-lore ph) ilo))
              (cw (max 8 (measure-text "M" :font :mono)))
-             (rw (+ 26 (* (length res-txt) cw))))
-        (put c (- (+ x w) rw) (+ y 18) +ink+ res-txt))
+             (rw (+ 28 (* (length res-txt) cw)))
+             (rx (- (+ x w -14) rw)))
+        (put-serif c tx0 (+ y 18) +gold+ title-str :style :head)
+        (when (< (+ tx0 tw0 16 ow0) (- rx 16))
+          (canvas-fill-rect c (+ tx0 tw0 8) (+ y 18) 1 18 +border+)
+          (put-serif c (+ tx0 tw0 16) (+ y 19)
+                     (if (eq (s:camp-omen camp) :clear-heavens) +jade+ +gold+)
+                     omen-str :style :italic))
+        (when (< (+ tx0 tw0 24 ow0 12 (* (length meta-str) cw)) (- rx 16))
+          (put c (+ tx0 tw0 28 ow0) (+ y 20) +muted+ meta-str))
+        ;; Smoked-vellum Treasury Cartouche on right
+        (canvas-fill-rect c rx (+ y 14) rw 26 +vellum+)
+        (canvas-fill-rect c rx (+ y 14) rw 1 +border+)
+        (canvas-fill-rect c rx (+ y 39) rw 1 +bronze-lo+)
+        (canvas-fill-rect c rx (+ y 14) 1 26 +border+)
+        (canvas-fill-rect c (+ rx rw -1) (+ y 14) 1 26 +bronze-lo+)
+        (put c (+ rx 14) (+ y 20) +ink+ res-txt))
       ;; Compact Active Research Progress Pill + Clickable Actionable Queue Pill on top-left of 3D viewport
       (when (and (eq (view-mode v) :overland) (zerop (wego-anim v)))
         (when (s:house-active-tech ph)
           (let* ((td (d:find-tech (s:house-active-tech ph)))
                  (pct (if td (min 100 (floor (* 100 (s:house-tech-progress ph)) (max 1 (d:tech-cost td)))) 0)))
             (when td
-              (lacquer-box c (+ x 12) (+ y 52) 288 40 #x0e1413ec)
-              (put c (+ x 22) (+ y 58) +jade+ (format nil "TECH: ~a (~dT)" (d:tech-name td) rturns))
-              (paint-bar c (+ x 22) (+ y 78) 268 8 pct +jade+))))
+              (lacquer-box c (+ x 12) (+ y 52) 288 42 #x0e1413ec)
+              (put-serif c (+ x 22) (+ y 59) +jade+
+                         (fit-serif-text c (format nil "Research: ~a (~dT)" (d:tech-name td) rturns) 264 :style :seal)
+                         :style :seal)
+              (paint-bar c (+ x 22) (+ y 80) 268 8 pct +jade+))))
         (let ((qitems (s:actionable-items camp)))
           (when qitems
             (let* ((n (length qitems))
                    (nxt (nth (mod (queue-idx v) n) qitems))
                    (lbl (fifth nxt))
                    (urg (not (null (or (search "Rumor" lbl) (search "BESIEGED" lbl) (search "SUPPLY CUT" lbl)))))
-                   (txt (format nil "Q(~d): ~a" n lbl))
-                   (fit (if (> (length txt) 31) (format nil "~a.." (subseq txt 0 29)) txt)))
-              (lacquer-box c (+ x 12) (+ y 98) 288 30 (if urg #x261412ec #x0e1413ec))
-              (canvas-fill-rect c (+ x 12) (+ y 98) 5 30 (if urg +bad+ +gold+))
-              (put c (+ x 24) (+ y 105) (if urg +bad+ +gold+) fit))))
+                   (txt (format nil "Queue (~d): ~a" n lbl))
+                   (fit (fit-serif-text c txt 258 :style :seal)))
+              (lacquer-box c (+ x 12) (+ y 100) 288 30 (if urg #x261412ec #x0e1413ec))
+              (canvas-fill-rect c (+ x 14) (+ y 104) 4 22 (if urg +bad+ +gold+))
+              (put-serif c (+ x 24) (+ y 107) (if urg +bad+ +gold+) fit :style :seal))))
         ;; Astrolabe Celestial Omen Forecast Pill (when Bronze Astrolabe or Omen-Reader Scholar is active!)
         (when (s:player-can-forecast-omen-p camp)
           (let* ((fdef (d:find-omen (s:camp-next-omen camp)))
                  (fsea (string-upcase (d:season-label (d:next-season (s:camp-season camp)))))
                  (warn-p (and fdef (minusp (d:omen-loyalty-mod fdef))))
-                 (oy (+ y (if (s:actionable-items camp) 134 98))))
+                 (oy (+ y (if (s:actionable-items camp) 136 100))))
             (when fdef
               (lacquer-box c (+ x 12) oy 288 28 (if warn-p #x221614ec #x0e1615ec))
-              (canvas-fill-rect c (+ x 12) oy 5 28 (if warn-p +bad+ +jade+))
-              (put c (+ x 24) (+ oy 6) (if warn-p +bad+ +jade+)
-                   (format nil "NEXT ~a: ~a" (subseq fsea 0 3) (d:omen-name fdef))))))))
+              (canvas-fill-rect c (+ x 14) (+ oy 4) 4 20 (if warn-p +bad+ +jade+))
+              (put-serif c (+ x 24) (+ oy 6) (if warn-p +bad+ +jade+)
+                         (fit-serif-text c (format nil "Next ~a: ~a" (subseq fsea 0 3) (d:omen-name fdef)) 258 :style :italic)
+                         :style :italic))))))
 
     ;; Live Side-Drawer or Battle Morale Strip + Ritual Spotlight + 1v1 Officer Duel Banner + Event Ticker
     (if (and (eq (view-mode v) :battle) (active-clash v))
@@ -2861,7 +3079,7 @@
           (push (list bx-cancel by0 (+ bx-cancel b-cancel-w) (+ by0 26) :place-tile :b) prects))
         (setf (modal-rects v) prects)))
 
-    ;; Bottom Readable Controller Bar + Status
+    ;; Bottom RotK X Imperial Chronicle & Controller Ribbon
     (lacquer-box c (+ x 8) (- (+ y h) 44) (- w 16) 36 +bg+)
     (let* ((in-bat (and (eq (view-mode v) :battle) (active-clash v)))
            (in-place (eq (view-mode v) :place-tile))
@@ -2871,14 +3089,14 @@
                     (t "[Q] Queue  [L] Radial  [R] Lens  [X] Lisp  [Y] Ledger  [Enter] WeGo")))
            (cw (max 8 (measure-text "M" :font :mono)))
            (hw (+ 26 (* (length hints) cw)))
-           (max-st (max 16 (floor (- w hw 38) cw)))
+           (max-st-px (max 120 (- w hw 44)))
            (st (if in-bat
                    (let ((bat (s:clash-battle (active-clash v))))
                      (format nil "3D Auto-Battle · ~a Arena · Watch & Skip bit-identical"
                              (string-capitalize (symbol-name (b:battle-arena bat)))))
                    (status-line v)))
-           (st-fit (if (> (length st) max-st) (format nil "~a..." (subseq st 0 (max 4 (- max-st 3)))) st)))
-      (put c (+ x 18) (- (+ y h) 34) +gold+ st-fit)
+           (st-fit (fit-serif-text c st max-st-px :style :body)))
+      (put-serif c (+ x 20) (- (+ y h) 34) +gold+ st-fit :style :body)
       (put c (- (+ x w) hw) (- (+ y h) 34) +muted+ hints)
       ;; Cache clickable hitboxes for Overland footer shortcuts ([Q] [L] [R] [X] [Y] [Enter])!
       (if (and (not in-bat) (not in-place))
