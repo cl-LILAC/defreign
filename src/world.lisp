@@ -474,7 +474,8 @@ Packed into a flat fixnum vector of (q | r<<8) for O(1)-per-candidate, bit-ident
 
 (defun hex-yields (hx season)
   "Return (values grain stone coin lore) for HX in SEASON."
-  (declare (optimize (speed 3) (safety 1)))
+  (declare (optimize (speed 3) (safety 0))
+           (type hex hx))
   (let ((g 0) (s 0) (c 0) (l 0))
     (declare (type fixnum g s c l))
     (case (hex-terrain hx)
