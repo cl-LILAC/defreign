@@ -2838,7 +2838,7 @@
             (dolist (ll '("- Diplomacy (Tab 3): Archetypes (CONQ/WARD/SCHM/MAGN) · [P] Marriage/Reparations · [C] Ally · [T] Spy."
                           "- Court Craft (Tab 2): [F] Sort (ROLE/CMD/VAL/GUI/STW/LOY/VET) · [U] Rank I/II · [P] Relic +4 · [T] Oath."
                           "- Highways, Ports & Spy Shield: Stone Roads +1 step [HWY +1] · Trade Winds (+4-6C) · Counter-Spy Shield."
-                          "- Frontier & Empire (Tab 4): [G] Grand Census (-40G -30C) · [B/R] Seasonal Rice Exchange · 22 Dilemmas."))
+                          "- Frontier & Empire (Tab 4): [G] Grand Census (-40G -30C) · [B/R] Seasonal Rice Exchange · 24 Dilemmas."))
               (put c (+ bx 24) ry +ink+ ll)
               (incf ry 21))
             (incf ry 6)
@@ -3050,6 +3050,8 @@
                                 ((eq did :outlaw-amnesty) "AMNESTY")
                                 ((eq did :maritime-guild) "GUILD")
                                 ((eq did :comet-divination) "COMET")
+                                ((eq did :royal-betrothal-envoy) "ROYAL")
+                                ((eq did :armada-drydock) "NAVAL")
                                 (omen-p "OMEN")
                                 (t "EDICT")))
                 (cat-fill (cond (envoy-p +lacquer+)
@@ -3065,6 +3067,8 @@
                                 ((eq did :outlaw-amnesty) +lacquer+)
                                 ((eq did :maritime-guild) #x1e5c68ff)
                                 ((eq did :comet-divination) #x3c3474ff)
+                                ((eq did :royal-betrothal-envoy) #x8c243eff)
+                                ((eq did :armada-drydock) #x1d5072ff)
                                 (omen-p #x276258ff)
                                 (t #x8b6220ff)))
                 (cat-rim  (cond (envoy-p +seal-rim+)
@@ -3080,6 +3084,8 @@
                                 ((eq did :outlaw-amnesty) +gold+)
                                 ((eq did :maritime-guild) +gold+)
                                 ((eq did :comet-divination) +jade+)
+                                ((eq did :royal-betrothal-envoy) +gold+)
+                                ((eq did :armada-drydock) +jade+)
                                 (omen-p #x7adbb0ff)
                                 (t +gold+)))
                 (sw (hanko-seal c (+ bx 16) (+ by 12) cat-seal cat-fill cat-rim)))
@@ -3098,6 +3104,8 @@
                                     ((eq did :outlaw-amnesty) "Frontier Outlaw Amnesty")
                                     ((eq did :maritime-guild) "Grand Maritime Guild Charter")
                                     ((eq did :comet-divination) "Imperial Comet Divination Rite")
+                                    ((eq did :royal-betrothal-envoy) "Noble Betrothal Envoy")
+                                    ((eq did :armada-drydock) "Imperial Armada Drydock")
                                     (omen-p "Celestial Omen Petition")
                                     (t "Imperial Court Decree"))
                               (s:camp-year camp) (d:season-label (s:camp-season camp)))
@@ -4177,7 +4185,7 @@
                      (when cgain (setf (dirty-3d v) t))
                      (setf (status-line v) msg))
                    (multiple-value-bind (consort msg) (s:royal-marriage-pact camp (s:house-id cur))
-                     (au:play-sfx (if consort :oath :click))
+                     (au:play-sfx (if consort :marriage :click))
                      (when consort (setf (dirty-3d v) t (bust-for v) nil))
                      (setf (status-line v) msg))))))
            (:tax
@@ -4195,7 +4203,7 @@
                (multiple-value-bind (st msg) (s:dispatch-spy-rumor camp (s:house-id cur))
                  (if st
                      (progn
-                       (au:play-sfx (case st (:defected :oath) (:subverted :scroll) (:intercepted :blockade) (t :click)))
+                       (au:play-sfx (case st (:defected :oath) (:subverted :spy) (:intercepted :blockade) (t :spy)))
                        (setf (dirty-3d v) t (bust-foe-for v) nil (status-line v) msg))
                      (setf (status-line v) "Spy Intrigue requires 90 Coin and a Rival House with cities."))))))
            (:gov
