@@ -17,7 +17,7 @@
    :city-governor-id :city-mandate :city-tax-rate :city-queue :city-prod-bank :city-besieged-turns
    :army :army-id :army-name :army-house-id :army-kind :army-q :army-r :army-prev-q :army-prev-r
    :army-target-q :army-target-r :army-general-id :army-lt1-id :army-lt2-id
-   :army-squads :army-formation :army-ritual :army-morale :army-supply :army-supply-path :army-embarked-p :army-entrenched-p
+   :army-squads :army-formation :army-ritual :army-morale :army-supply :army-supply-path :army-embarked-p :army-entrenched-p :army-forced-march-p
    :house :house-id :house-name :house-culture-id :house-player-p :house-grain :house-stone :house-coin :house-lore
    :house-techs :house-active-tech :house-tech-progress :house-discovered-archives :house-treaties :house-relics
    :pending-clash :clash-att-army-id :clash-def-army-id :clash-city-id :clash-q :clash-r :clash-battle
@@ -37,7 +37,7 @@
    ;; Player & Governor commands
    :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
-   :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :banner-pave-hex :set-active-research
+   :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :toggle-army-forced-march :requisition-field-rations :banner-pave-hex :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :call-ally-to-war :integrate-vassal :demand-tribute :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
    ;; WeGo Turn & Battle resolution
    :end-turn-wego :apply-battle-outcome :build-battle-report
@@ -110,7 +110,8 @@
   (supply 100 :type fixnum)
   (supply-path nil :type list)
   (embarked-p nil :type boolean)
-  (entrenched-p nil :type boolean))
+  (entrenched-p nil :type boolean)
+  (forced-march-p nil :type boolean))
 
 (defstruct house
   (id 0 :type fixnum)
@@ -1242,8 +1243,49 @@
     (when (and a (eq (army-kind a) :banner) (not (army-embarked-p a)))
       (let ((nv (not (army-entrenched-p a))))
         (setf (army-entrenched-p a) nv)
-        (when nv (setf (army-target-q a) nil (army-target-r a) nil))
+        (when nv (setf (army-forced-march-p a) nil (army-target-q a) nil (army-target-r a) nil))
         nv))))
+
+(defun toggle-army-forced-march (camp army-id)
+  "Toggle Forced March stance on a Banner Army (+1 hex WeGo movement for -20 Grain & -10 Morale per marching turn)."
+  (let ((a (find-army camp army-id)))
+    (cond
+      ((or (null a) (not (eq (army-kind a) :banner)))
+       (values nil "Select a Banner Army to toggle Forced March."))
+      ((army-forced-march-p a)
+       (setf (army-forced-march-p a) nil)
+       (values nil (format nil "~a stood down from Forced March to standard pace." (army-name a))))
+      ((< (army-morale a) 40)
+       (values nil (format nil "~a Morale (~d%%) is too exhausted for Forced March (needs 40%%+)."
+                           (army-name a) (army-morale a))))
+      (t
+       (setf (army-forced-march-p a) t
+             (army-entrenched-p a) nil)
+       (values t (format nil "~a ordered FORCED MARCH (+1 Hex/T, -20 Grain, -10 Morale when marching)!"
+                         (army-name a)))))))
+
+(defun requisition-field-rations (camp army-id)
+  "Dispatch emergency field-ration mules to a cut-off or fatigued Banner Army (-55 Coin -> +60% Supply, +16 Morale)."
+  (let* ((a (find-army camp army-id))
+         (h (and a (find-house camp (army-house-id a)))))
+    (cond
+      ((or (null a) (null h) (not (eq (army-kind a) :banner)))
+       (values nil "Select a Banner Army to dispatch Emergency Field Rations."))
+      ((and (>= (army-supply a) 100) (>= (army-morale a) 85))
+       (values nil (format nil "~a is already well-supplied (~d%%) and high-morale (~d%%)."
+                           (army-name a) (army-supply a) (army-morale a))))
+      ((< (house-coin h) 55)
+       (values nil "Emergency Field Rations require 55 Coin."))
+      (t
+       (decf (house-coin h) 55)
+       (setf (army-supply a) (min 100 (+ (army-supply a) 60))
+             (army-morale a) (min 100 (+ (army-morale a) 16)))
+       (let ((msg (format nil "FIELD RATIONS! Pack-mules resupplied ~a (+60%% Supply, +16 Morale, -55C)!"
+                          (army-name a))))
+         (when (house-player-p h)
+           (push msg (camp-dispatch camp))
+           (record-chronicle camp :city msg))
+         (values t msg))))))
 
 (defun banner-pave-hex (camp army-id)
   "Order Banner Army field engineers to pave an Imperial Stone Road on land or erect a permanent Arched Moon Bridge on a river (-45 Stone, -35 Coin)."
@@ -2788,12 +2830,26 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
       (when (and (army-target-q a) (army-target-r a)
                  (not (and (= (army-q a) (army-target-q a)) (= (army-r a) (army-target-r a)))))
         (let* ((h (find-house camp (army-house-id a)))
+               (fm-ok (and (army-forced-march-p a)
+                           (>= (army-morale a) 40)
+                           (>= (house-grain h) 20)))
                (base-steps (if (and (eq season :spring) (not (house-has-tech-p h :stone-causeways))) 1 2))
                (steps (+ base-steps
+                         (if fm-ok 1 0)
                          (if (house-has-tech-p h :dynastic-highways) 1 0)
                          (if (and (army-embarked-p a) (or (house-has-tech-p h :deep-water-fleets) (house-has-tech-p h :ashen-wind-sails))) 1 0)))
                (eriv (house-can-embark-river-p camp h))
                (esea (house-can-embark-sea-p camp h)))
+          (cond
+            (fm-ok
+             (decf (house-grain h) 20)
+             (setf (army-morale a) (max 25 (- (army-morale a) 10)))
+             (when (house-player-p h)
+               (push (format nil "FORCED MARCH! ~a pressed double-time (+1 Hex, -20 Grain, -10 Morale)."
+                             (army-name a))
+                     (camp-dispatch camp))))
+            ((army-forced-march-p a)
+             (setf (army-forced-march-p a) nil)))
           (dotimes (i steps)
             (let ((next (w:find-step-toward wm (army-q a) (army-r a) (army-target-q a) (army-target-r a)
                                             (if (rivers-frozen-p camp) :winter season)
@@ -3314,7 +3370,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                                          :gen (army-general-id a) :lt1 (army-lt1-id a) :lt2 (army-lt2-id a)
                                          :squads (army-squads a) :form (army-formation a) :rit (army-ritual a)
                                          :morale (army-morale a) :supply (army-supply a)
-                                         :embarked (army-embarked-p a) :entrenched (army-entrenched-p a)))
+                                         :embarked (army-embarked-p a) :entrenched (army-entrenched-p a)
+                                         :forced-march (army-forced-march-p a)))
                                  (camp-armies camp))
                  :officers (mapcar (lambda (o)
                                      (list :id (officer-id o) :name (officer-name o) :house (officer-house-id o)
@@ -3385,7 +3442,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                                               :squads (getf a :squads) :formation (getf a :form) :ritual (getf a :rit)
                                               :morale (getf a :morale) :supply (or (getf a :supply) 100)
                                               :embarked-p (getf a :embarked)
-                                              :entrenched-p (and (getf a :entrenched) t)))
+                                              :entrenched-p (and (getf a :entrenched) t)
+                                              :forced-march-p (and (getf a :forced-march) t)))
                                  (getf pl :armies))
                  :officers (mapcar (lambda (o)
                                      (make-officer :id (getf o :id) :name (getf o :name) :house-id (getf o :house)

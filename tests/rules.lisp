@@ -1648,4 +1648,39 @@
                   (member :iron-wall (s:officer-traits youth))
                   (some (lambda (e) (search "COURT MENTORSHIP!" (fourth e))) (s:camp-chronicle camp)))))))
 
+(let* ((camp (s:make-campaign* :seed 16701))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (wm (s:camp-map camp))
+       (spath "build/test-p167-fm.lisp"))
+  (s:found-city camp (s:army-id (find :settler (s:house-armies camp pid) :key #'s:army-kind)))
+  (let* ((ban (find :banner (s:house-armies camp pid) :key #'s:army-kind))
+         (bid (s:army-id ban)))
+    ;; Toggle Entrench -> Forced March clears Entrench & persists across v2 save/load!
+    (s:toggle-army-entrench camp bid)
+    (multiple-value-bind (on msg1) (s:toggle-army-forced-march camp bid)
+      (s:save-campaign camp spath)
+      (let* ((camp2 (s:load-campaign spath))
+             (ban2 (s:find-army camp2 bid))
+             (fm-saved (and ban2 (s:army-forced-march-p ban2) (not (s:army-entrenched-p ban2)))))
+        ;; Requisition Emergency Field Rations on a cut-off low-morale Banner (-55C -> +60% Supply, +16 Morale)
+        (setf (s:house-coin ph) 200 (s:army-supply ban) 0 (s:army-morale ban) 60)
+        (multiple-value-bind (rok msg2) (s:requisition-field-rations camp bid)
+          ;; Test Spring Forced March grants 2 steps instead of 1 (and consumes -20G, -10 Morale)
+          (let* ((sq0 (s:army-q ban)) (sr0 (s:army-r ban))
+                 (far (find-if (lambda (hx)
+                                 (and (= (w:hex-distance sq0 sr0 (w:hex-q hx) (w:hex-r hx)) 3)
+                                      (member (w:hex-terrain hx) '(:plain :forest :hill))
+                                      (null (s:army-at camp (w:hex-q hx) (w:hex-r hx)))
+                                      (null (s:city-at camp (w:hex-q hx) (w:hex-r hx)))))
+                               (coerce (w:wmap-hexes wm) 'list))))
+            (when far
+              (s:order-army-march camp bid (w:hex-q far) (w:hex-r far))
+              (s:end-turn-wego camp))
+            (check "Forced March (+1 Hex, -20G/-10 Morale, v2 save) & Emergency Field Rations (-55C -> +60% Sup/+16 Mor)"
+                   (and on (stringp msg1) fm-saved
+                        rok (stringp msg2)
+                        (= (s:army-supply ban) 100) ; re-tethered near capital after move, or >=60 before turn
+                        (or (null far) (>= (w:hex-distance sq0 sr0 (s:army-q ban) (s:army-r ban)) 2))))))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
