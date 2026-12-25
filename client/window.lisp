@@ -62,6 +62,7 @@
    (replay-idx  :initform 0 :accessor replay-idx)
    (replay-playing-p :initform nil :accessor replay-playing-p)
    (replay-ticks :initform 0 :accessor replay-ticks)
+   (chronicle-filter :initform 0 :accessor chronicle-filter) ; 0=All 1=Wars/Duels 2=Cities/Wonders 3=Decrees/Archives
    (inspect-idx :initform 0 :accessor inspect-idx)
    (queue-idx   :initform 0 :accessor queue-idx)
    (active-clash :initform nil :accessor active-clash)
@@ -418,6 +419,9 @@
            (put c (+ x 20) (+ row 3) +bad+
                 (format nil "BESIEGED T~d · Gate -~d% · Prod -50%" (s:city-besieged-turns ct) pen))
            (incf row 26)))
+       (when (and off (s:officer-relic off) (s:house-has-tech-p (s:player-house camp) :relic-sanctuaries))
+         (put c (+ x 14) row +gold+ "Sanctuary Aura: +5G +5C +4L +1Loy")
+         (incf row 20))
        (put c (+ x 14) row +muted+ "City & Commandery Queue:") (incf row 20)
        (if (s:city-queue ct)
            (dolist (qi (subseq (s:city-queue ct) 0 (min 3 (length (s:city-queue ct)))))
@@ -852,30 +856,41 @@
                               (if gov (s:officer-name gov) "None") (if gov (s:officer-loyalty gov) 0)
                               (d:mandate-name (d:find-mandate (s:city-mandate ct)))))
                  (incf ry 23)))))
-        (5 ;; BOLD EMERGENT ADDITION #3: DYNASTY CHRONICLE & ERA MAP REPLAY SCRUBBER!
+        (5 ;; BOLD EMERGENT ADDITION #3: DYNASTY CHRONICLE (FILTERABLE!) & ERA MAP REPLAY SCRUBBER!
          (let* ((snaps (s:camp-snapshots camp))
                 (nsnaps (length snaps))
                 (ridx (if (plusp nsnaps) (max 0 (min (1- nsnaps) (replay-idx v))) 0))
                 (snap (and (plusp nsnaps) (nth ridx snaps)))
+                (cfilt (mod (chronicle-filter v) 4))
+                (filt-name (nth cfilt '("ALL" "BATTLES & DUELS" "CITIES & WONDERS" "DECREES & ARCHIVES")))
+                (f-items (case cfilt
+                           (1 (remove-if-not (lambda (e) (member (third e) '(:battle :duel :war :revolt))) items))
+                           (2 (remove-if-not (lambda (e) (member (third e) '(:city :wonder))) items))
+                           (3 (remove-if-not (lambda (e) (member (third e) '(:decree :archive :tech))) items))
+                           (t items)))
+                (fcnt (length f-items))
+                (fsel (if (plusp fcnt) (max 0 (min (1- fcnt) sel)) 0))
                 (map-col-w 360)
                 (annal-w (- bw map-col-w 44))
                 (cw (max 8 (measure-text "M" :font :mono)))
                 (max-ch (max 32 (floor annal-w cw))))
-           ;; Left Column: Scrollable Dynasty Chronicle Annals
-           (put c (+ bx 18) ry +gold+ (format nil "DYNASTY CHRONICLE (~d Annals) · [W/S] Scroll" cnt))
+           ;; Left Column: Scrollable & Filterable Dynasty Chronicle Annals
+           (put c (+ bx 18) ry +gold+ (format nil "CHRONICLE (~d) · [X] Filter: ~a" fcnt filt-name))
            (incf ry 26)
-           (let* ((vis 14)
-                  (start (max 0 (min (max 0 (- cnt vis)) (- sel (floor vis 2))))))
-             (loop for i from start below (min cnt (+ start vis))
-                   for ent = (nth i items)
-                   for ey = (first ent) for es = (second ent) for ek = (third ent) for et = (fourth ent)
-                   for col = (case ek ((:duel :revolt :battle) +bad+) ((:city :wonder :archive) +gold+) (t +jade+))
-                   for txt = (format nil "Y~d ~a: ~a" ey (d:season-label es) et)
-                   for fit = (if (> (length txt) max-ch) (format nil "~a..." (subseq txt 0 (max 4 (- max-ch 3)))) txt)
-                   while (< ry (+ by bh -40)) do
-               (when (= i sel) (canvas-fill-rect c (+ bx 14) (- ry 3) annal-w 22 #x243430ff))
-               (put c (+ bx 20) ry (if (= i sel) +ink+ col) fit)
-               (incf ry 23)))
+           (if (zerop fcnt)
+               (put c (+ bx 20) ry +muted+ "(No annals match this filter yet — press [X] for ALL)")
+               (let* ((vis 14)
+                      (start (max 0 (min (max 0 (- fcnt vis)) (- fsel (floor vis 2))))))
+                 (loop for i from start below (min fcnt (+ start vis))
+                       for ent = (nth i f-items)
+                       for ey = (first ent) for es = (second ent) for ek = (third ent) for et = (fourth ent)
+                       for col = (case ek ((:duel :revolt :battle :war) +bad+) ((:city :wonder :archive) +gold+) (t +jade+))
+                       for txt = (format nil "Y~d ~a: ~a" ey (d:season-label es) et)
+                       for fit = (if (> (length txt) max-ch) (format nil "~a..." (subseq txt 0 (max 4 (- max-ch 3)))) txt)
+                       while (< ry (+ by bh -40)) do
+                   (when (= i fsel) (canvas-fill-rect c (+ bx 14) (- ry 3) annal-w 22 #x243430ff))
+                   (put c (+ bx 20) ry (if (= i fsel) +ink+ col) fit)
+                   (incf ry 23))))
            ;; Right Column: Interactive 48x32 Era Map History Replay Scrubber!
            (let* ((rx (+ bx bw (- map-col-w) -14))
                   (ry0 (+ by 48))
@@ -1921,6 +1936,11 @@
               ((= tab 1)
                ;; [X] on Archives jumps straight to Mortal Court to equip recovered Relics!
                (setf (ledger-tab v) 2 (ledger-idx v) 0)
+               (au:play-sfx :click))
+              ((= tab 5)
+               ;; [X] on Chronicle cycles Event Category Filter (All / Battles / Cities / Decrees)!
+               (setf (chronicle-filter v) (mod (1+ (chronicle-filter v)) 4)
+                     (ledger-idx v) 0)
                (au:play-sfx :click))
               (cur
                (case tab

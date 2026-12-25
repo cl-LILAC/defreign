@@ -549,6 +549,32 @@
           (check "Post-battle Relic looting transfers enemy General's Relic into victor's vault & report"
                  (and (stringp (getf rep :looted-relic))
                       (member :cinnabar-halberd (s:house-relics ph))
-                      (null (s:officer-relic eg))))))))))))
+                      (null (s:officer-relic eg))))))))
+
+  ;; 37. P38 City Relic Sanctuary Aura & Excavated Monolith Scholar Shrine Zero-GC
+  (let* ((scamp (s:make-campaign* :seed 20261224))
+         (ph (s:player-house scamp))
+         (st (find :settler (s:house-armies scamp (s:house-id ph)) :key #'s:army-kind))
+         (cap (s:found-city scamp (s:army-id st)))
+         (gov (s:find-officer scamp (s:city-governor-id cap))))
+    (multiple-value-bind (g0 s0 c0 l0) (s:estimate-house-income scamp (s:house-id ph))
+      (declare (ignore s0))
+      (pushnew :relic-sanctuaries (s:house-techs ph))
+      (setf (s:officer-relic gov) :cinnabar-halberd)
+      (multiple-value-bind (g1 s1 c1 l1) (s:estimate-house-income scamp (s:house-id ph))
+        (declare (ignore s1))
+        (check "Relic Sanctuaries tech activates Commandery Relic Aura (+5G/+5C/+4L)"
+               (and (= (- g1 g0) 5) (= (- c1 c0) 5) (= (- l1 l0) 4)))))
+    ;; Mark nearest monolith excavated & verify Scholar Shrine stays zero-GC!
+    (let* ((wm (s:camp-map scamp))
+           (mhx (find :monolith (w:wmap-hexes wm) :key #'w:hex-deposit))
+           (gsurf (r:make-surface* 800 450 :snap-p t :gpu-mode-p t)))
+      (when mhx
+        (setf (w:hex-ruin-state mhx) :excavated)
+        (sc:render-overland-3d gsurf scamp (w:hex-q mhx) (w:hex-r mhx))
+        (let ((b0 (sb-ext:get-bytes-consed)))
+          (dotimes (i 10) (sc:render-overland-3d gsurf scamp (w:hex-q mhx) (w:hex-r mhx)))
+          (check "Excavated Monolith Scholar Pavilion Shrine preserves zero-GC (< 4096 B/frame)"
+                 (< (floor (- (sb-ext:get-bytes-consed) b0) 10) 4096))))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

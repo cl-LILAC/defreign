@@ -10,7 +10,7 @@
    :officer-cmd :officer-val :officer-gui :officer-stw :officer-loyalty :officer-ambition
    :officer-traits :officer-relic :officer-city-id :officer-army-id :officer-captive-by :officer-bust-seed
    :officer-wins :officer-duels :officer-sieges
-   :predict-governor-build :army-combat-power
+   :predict-governor-build :army-combat-power :house-has-tech-p
    :city :city-id :city-name :city-house-id :city-q :city-r :city-pop :city-wall-level
    :city-granary-p :city-academy-p :city-port-p :city-wonder-p :city-wonder-turns
    :city-governor-id :city-mandate :city-queue :city-prod-bank :city-besieged-turns
@@ -510,7 +510,10 @@
             (let ((gov (find-officer camp (city-governor-id c))))
               (when (house-has-tech-p h :grand-chancellery) (incf co 4) (incf g 4))
               (when (officer-has-trait-p gov :silver-tongue)  (incf co 6))
-              (when (officer-has-trait-p gov :omen-reader)    (incf lo 4)))))
+              (when (officer-has-trait-p gov :omen-reader)    (incf lo 4))
+              ;; Relic Sanctuary Aura: Relic-bearing Governor radiates Commandery bonuses!
+              (when (and gov (officer-relic gov) (house-has-tech-p h :relic-sanctuaries))
+                (incf g 5) (incf co 5) (incf lo 4)))))
         (dolist (tr (house-treaties h))
           (case (cdr tr)
             (:trade    (incf co 10))
@@ -1612,7 +1615,10 @@
                 (when (house-has-tech-p h :grand-chancellery) (incf co 4) (incf g 4))
                 (when (officer-has-trait-p gov :master-builder) (incf cprod 6))
                 (when (officer-has-trait-p gov :silver-tongue)  (incf co 6))
-                (when (officer-has-trait-p gov :omen-reader)    (incf lo 4))))
+                (when (officer-has-trait-p gov :omen-reader)    (incf lo 4))
+                (when (and gov (officer-relic gov) (house-has-tech-p h :relic-sanctuaries))
+                  (incf g 5) (incf co 5) (incf lo 4)
+                  (setf (officer-loyalty gov) (min 100 (1+ (officer-loyalty gov)))))))
             ;; City Population Growth from surplus Grain
             (when (and (zerop (city-besieged-turns c))
                        (< (city-pop c) 12)
