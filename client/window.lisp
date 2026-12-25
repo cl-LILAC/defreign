@@ -1541,7 +1541,7 @@
                                      (let ((ar (s:find-army camp (s:officer-army-id o))))
                                        (if (and ar (eql (s:army-general-id ar) (s:officer-id o))) "[GEN]    " "[LT]     ")))
                                     (t "[COURT]  "))
-                   while (< ry (+ by bh -40)) do
+                   while (< ry (+ by bh -92)) do
                (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 3) (- bw 334) 22 #x243430ff))
                (push (list (+ bx 14) (- ry 3) (+ bx bw -320) (+ ry 19) i) rrects)
                (put c (+ bx 20) ry (cond (cap-p +bad+) ((< (s:officer-loyalty o) 55) +bad+) (is-sel +gold+) (t +ink+))
@@ -1555,6 +1555,27 @@
                             (if (s:officer-oath-ids o) " [OATH]" "")
                             (if (s:officer-relic o) (d:relic-name (d:find-relic (s:officer-relic o))) "No Relic")))
                (incf ry 24)))
+         ;; Bottom-left RotK X Imperial Grand Court Banquet Ribbon (lifts ALL officers +10 Loyalty & +20 Lore!)
+         (let* ((bx0 (+ bx 14)) (by0 (+ by bh -86)) (bw0 (- bw 334)) (bh0 42)
+                (bcd (s:camp-banquet-cd camp))
+                (bcost (if (s:house-has-tech-p ph :imperial-bureaucracy) 70 90))
+                (b-ok (and (zerop bcd) (>= (s:house-coin ph) bcost))))
+           (canvas-fill-rect c bx0 by0 bw0 bh0 #x111716ff)
+           (canvas-fill-rect c bx0 by0 bw0 1 +bronze-hi+)
+           (canvas-fill-rect c bx0 (+ by0 bh0 -1) bw0 1 +bronze-lo+)
+           (canvas-fill-rect c bx0 by0 1 bh0 +bronze-hi+)
+           (canvas-fill-rect c (+ bx0 bw0 -1) by0 1 bh0 +bronze-lo+)
+           (let ((btn-x (+ bx0 10)) (btn-y (+ by0 8)) (btn-w (- bw0 20)))
+             (canvas-fill-rect c btn-x btn-y btn-w 26 (if b-ok #x2f2312ee #x1a1e1dee))
+             (canvas-fill-rect c btn-x btn-y btn-w 1 (if b-ok +gold+ +bronze-hi+))
+             (canvas-fill-rect c btn-x (+ btn-y 25) btn-w 1 +bronze-lo+)
+             (canvas-fill-rect c btn-x btn-y 1 26 +bronze-hi+)
+             (canvas-fill-rect c (+ btn-x btn-w -1) btn-y 1 26 +bronze-lo+)
+             (put c (+ btn-x 12) (+ btn-y 5) (if b-ok +gold+ +muted+)
+                  (if (plusp bcd)
+                      (format nil "[B] Imperial Grand Court Banquet — Cooldown (~d Season~:p)" bcd)
+                      (format nil "[B] Host Imperial Grand Court Banquet (-~dC -> +10 Loy ALL Officers & +20 Lore)" bcost)))
+             (push (list btn-x btn-y (+ btn-x btn-w) (+ btn-y 26) :field-rations) rrects)))
          ;; Live 3D Sculpted Officer Bust & Dossier Card for the selected Court Officer!
          (let ((sel-o (and (plusp cnt) (nth sel items))))
            (when sel-o
@@ -4389,10 +4410,16 @@
                  (au:play-sfx :scroll)
                  (setf (status-line v) (format nil "Exported Imperial Annals Scroll -> ~a" (namestring p)))))))
            (:field-rations
-            (when (= tab 4)
-              (multiple-value-bind (ok msg) (s:trade-imperial-market camp :buy-grain pid)
-                (au:play-sfx (if ok :market :click))
-                (setf (status-line v) msg))))
+            (cond
+              ((= tab 2)
+               (multiple-value-bind (ok msg) (s:host-imperial-banquet camp pid)
+                 (au:play-sfx (if ok :festival :click))
+                 (when ok (setf (bust-for v) nil))
+                 (setf (status-line v) msg)))
+              ((= tab 4)
+               (multiple-value-bind (ok msg) (s:trade-imperial-market camp :buy-grain pid)
+                 (au:play-sfx (if ok :market :click))
+                 (setf (status-line v) msg)))))
            (:lt
             (cond
               ((and (= tab 2) cur (null (s:officer-captive-by cur)))
