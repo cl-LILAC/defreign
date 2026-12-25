@@ -6,7 +6,7 @@
 ;;;;  - Zero-C evdev gamepad + keyboard parity + 0 B steady-state idle discipline
 (defpackage :defreign.generix
   (:use :cl :generix.protocol :generix.ui :generix.canvas)
-  (:local-nicknames (:d :defreign.data) (:w :defreign.world) (:b :defreign.battle)
+  (:local-nicknames (:d :defreign.data) (:doc :defreign.doctrines) (:w :defreign.world) (:b :defreign.battle)
                     (:s :defreign.sim) (:r :defreign.raster) (:sc :defreign.scene)
                     (:gpu :defreign.gpu) (:p :defreign.pad)
                     (:win :generix.windows) (:session :generix.session) (:wm :generix.tier1))
@@ -51,6 +51,7 @@
    (ledger-tab  :initform 0 :accessor ledger-tab)
    (ledger-idx  :initform 0 :accessor ledger-idx)
    (replay-idx  :initform 0 :accessor replay-idx)
+   (inspect-idx :initform 0 :accessor inspect-idx)
    (queue-idx   :initform 0 :accessor queue-idx)
    (active-clash :initform nil :accessor active-clash)
    (battle-speed :initform 1 :accessor battle-speed)
@@ -670,20 +671,70 @@
                             (if (> nsnaps 1) (floor (* 100 ridx) (1- nsnaps)) 100) +gold+))))))))
     (put c (+ bx 18) (+ by bh -26) +muted+ "[Q/E or LB/RB] Switch Tab · [W/S] Move · [A/D] Scrub/Confirm · [X] Alt · [B/Esc] Close")))
 
+(defun paint-sexpr-line (c x y line)
+  "Render one S-expression line with clean fixed-pitch Ink/Jade/Lacquer Lisp syntax highlighting."
+  (let* ((trimmed (string-left-trim '(#\Space #\Tab) line))
+         (n (length line))
+         (cw (max 8 (measure-text "M" :font :mono))))
+    (cond
+      ((and (plusp (length trimmed)) (char= (char trimmed 0) #\;))
+       (put c x y +muted+ line))
+      (t
+       (let ((cx x) (i 0))
+         (loop while (< i n) do
+           (let ((ch (char line i)))
+             (cond
+               ((char= ch #\")
+                (let* ((end (or (position #\" line :start (1+ i)) (1- n)))
+                       (tok (subseq line i (min n (1+ end)))))
+                  (put c cx y +ok+ tok)
+                  (incf cx (* (length tok) cw))
+                  (setf i (1+ end))))
+               ((member ch '(#\( #\) #\Space #\Tab))
+                (unless (member ch '(#\Space #\Tab))
+                  (put c cx y +border+ (string ch)))
+                (incf cx cw)
+                (incf i))
+               (t
+                (let* ((end (or (position-if (lambda (k) (member k '(#\( #\) #\Space #\Tab #\"))) line :start i) n))
+                       (tok (subseq line i end))
+                       (col (cond
+                              ((char= ch #\:) +gold+)
+                              ((or (string= tok "defmandate") (string= tok "defformation")
+                                   (string= tok "defomen") (string= tok "defculture")
+                                   (string= tok "defrelic") (string= tok "defritual")
+                                   (string= tok "banner-army") (string= tok "commandery")
+                                   (string= tok "hex")) +lacquer+)
+                              ((digit-char-p ch) +jade+)
+                              (t +ink+))))
+                  (put c cx y col tok)
+                  (incf cx (* (length tok) cw))
+                  (setf i end)))))))))))
+
 (defun paint-overlays (v c x y w h)
   (let ((camp (camp v)))
     (case (view-mode v)
       (:radial (paint-radial-wheel v c x y w h))
       (:inspect
-       (multiple-value-bind (title sexpr) (s:inspect-sexpr-for-hex camp (cur-q v) (cur-r v))
-         (let* ((bw (min (- w 60) 760)) (bh (min (- h 110) 420))
-                (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2))))
-           (lacquer-box c bx by bw bh #x0c1110f5)
-           (put c (+ bx 18) (+ by 16) +gold+ (format nil "INSPECT (X) · ~a" title))
-           (loop for line in (d:format-sexpr-pretty sexpr) for ry from (+ by 48) by 20
-                 while (< ry (+ by bh -34))
-                 do (put c (+ bx 20) ry +jade+ line))
-           (put c (+ bx 18) (+ by bh -28) +muted+ "Data-driven S-expression · Editable Governor & Formation Doctrines · Press B/Esc to close"))))
+       (let* ((pages (s:inspect-pages-for-hex camp (cur-q v) (cur-r v)))
+              (np (max 1 (length pages)))
+              (pi-idx (mod (inspect-idx v) np))
+              (pg (nth pi-idx pages))
+              (title (car pg)) (sexpr (cdr pg))
+              (bw (min (- w 52) 820)) (bh (min (- h 110) 440))
+              (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2))))
+         (lacquer-box c bx by bw bh #x0c1110f5)
+         (put c (+ bx 18) (+ by 14) +gold+
+              (format nil "INSPECT (X) [~d/~d] · ~a" (1+ pi-idx) np title))
+         (canvas-fill-rect c (+ bx 16) (+ by 38) (- bw 32) 1 +inner+)
+         (loop for line in (d:format-sexpr-pretty sexpr) for ry from (+ by 48) by 21
+               while (< ry (+ by bh -62))
+               do (paint-sexpr-line c (+ bx 20) ry line))
+         (canvas-fill-rect c (+ bx 16) (+ by bh -54) (- bw 32) 1 +inner+)
+         (put c (+ bx 18) (+ by bh -46) +jade+
+              "[Q/E] Cycle S-Expr Page · [A] Export Editable Template · [R] Hot-Reload Doctrines · [B/X] Close")
+         (put c (+ bx 18) (+ by bh -24) +muted+
+              (format nil "Doctrines Dir: ~a" (namestring (doc:doctrines-dir))))))
       (:ledger (paint-ledger v c x y w h))
       (:clash-prompt
        (let* ((cl (active-clash v)) (bat (and cl (s:clash-battle cl)))
@@ -919,8 +970,15 @@
        (when (member act '(:a :b :start))
          (setf (view-mode v) :overland (dirty-3d v) t)))
       (:inspect
-       (when (member act '(:b :x))
-         (setf (view-mode v) :overland)))
+       (let ((np (max 1 (length (s:inspect-pages-for-hex camp (cur-q v) (cur-r v))))))
+         (case act
+           ((:b :x) (setf (view-mode v) :overland))
+           ((:lb :left) (setf (inspect-idx v) (mod (+ (inspect-idx v) (1- np)) np)))
+           ((:rb :right) (setf (inspect-idx v) (mod (1+ (inspect-idx v)) np)))
+           (:a (let ((p (doc:export-doctrine-template)))
+                 (setf (status-line v) (format nil "Exported editable Lisp doctrine template: ~a" (namestring p)))))
+           (:rt (let ((n (doc:reload-custom-doctrines)))
+                  (setf (status-line v) (format nil "Hot-reloaded ~d custom Lisp doctrine(s) safely!" n)))))))
       (:ledger
        (let* ((ph (s:player-house camp)) (pid (s:house-id ph))
               (tab (ledger-tab v))
@@ -1047,7 +1105,7 @@
               (let ((it (nth (queue-idx v) items)))
                 (glide-to-hex v (first it) (second it))
                 (setf (status-line v) (format nil "Queue (~d/~d): ~a" (1+ (queue-idx v)) (length items) (fifth it)))))))
-         (:x (setf (view-mode v) :inspect))
+         (:x (setf (view-mode v) :inspect (inspect-idx v) 0))
          (:y (setf (view-mode v) :ledger (ledger-tab v) 0))
          (:start (trigger-wego-turn v))
          (:snap (when (surf3d v)

@@ -6,6 +6,7 @@
   :description "Deterministic headless 48x32 WeGo grand strategy, dual tech trees, governors, and prep-only auto-battler"
   :serial t
   :components ((:file "src/data")
+               (:file "src/doctrines")
                (:file "src/world")
                (:file "src/battle")
                (:file "src/sim")))

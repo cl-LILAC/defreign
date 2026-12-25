@@ -4,7 +4,7 @@
 ;;;; Port Embarkation barges, supply tethers, 4 victory paths, S-expr saves.
 (defpackage :defreign.sim
   (:use :cl)
-  (:local-nicknames (:d :defreign.data) (:w :defreign.world) (:b :defreign.battle))
+  (:local-nicknames (:d :defreign.data) (:doc :defreign.doctrines) (:w :defreign.world) (:b :defreign.battle))
   (:export
    :officer :officer-id :officer-name :officer-house-id :officer-age :officer-max-age
    :officer-cmd :officer-val :officer-gui :officer-stw :officer-loyalty :officer-ambition
@@ -27,7 +27,7 @@
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
    :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range
    :house-treaty-with :valid-tile-build-p :house-score
-   :actionable-items :inspect-sexpr-for-hex
+   :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
    :found-city :queue-city-build :appoint-governor :bestow-stipend :equip-relic
    :order-army-march :set-army-formation :set-army-ritual :set-active-research
@@ -545,30 +545,41 @@
              (w:hex-ring-within wm (city-q c) (city-r c) 2))))
 
 (defun run-governor-mandate (camp c)
-  "Evaluate delegated Governor's S-expression Mandate policy when city queue is empty."
+  "Evaluate delegated Governor's S-expression Mandate policy (custom or built-in) when queue is empty."
   (when (and (city-governor-id c) (null (city-queue c)))
     (let* ((h (find-house camp (city-house-id c)))
-           (enemy-near (some (lambda (a)
-                               (and (not (eql (army-house-id a) (house-id h)))
-                                    (<= (w:hex-distance (city-q c) (city-r c) (army-q a) (army-r a)) 4)))
-                             (camp-armies camp)))
-           (pick (ecase (city-mandate c)
-                   (:grow
-                    (cond ((< (house-grain h) 180) :terraced-farm)
-                          ((not (city-granary-p c)) :granary)
-                          ((not (city-academy-p c)) :academy)
-                          (t :stone-road)))
-                   (:fortify
-                    (cond ((< (house-grain h) 140) :terraced-farm)
-                          ((and (eq (camp-season camp) :autumn) (< (city-wall-level c) 2)) :citadel-walls)
-                          (enemy-near :levy-infantry)
-                          (t :watchtower)))
-                   (:supply-hub
-                    (cond ((not (city-port-p c)) :river-port)
-                          ((not (city-granary-p c)) :granary)
-                          (t :terraced-farm)))
-                   (:frontier-war
-                    (if enemy-near :levy-cavalry :levy-siege)))))
+           (enemy-dist (loop for a in (camp-armies camp)
+                             when (not (eql (army-house-id a) (house-id h)))
+                               minimize (w:hex-distance (city-q c) (city-r c) (army-q a) (army-r a)) into best
+                             finally (return (if (> best 0) best nil))))
+           (enemy-near (and enemy-dist (<= enemy-dist 4)))
+           (custom (doc:find-custom-mandate-rules (city-mandate c)))
+           (pick (or (and custom
+                          (doc:eval-mandate-rules custom
+                                                  :grain (house-grain h)
+                                                  :granary-p (city-granary-p c)
+                                                  :academy-p (city-academy-p c)
+                                                  :port-p (city-port-p c)
+                                                  :wall-level (city-wall-level c)
+                                                  :season (camp-season camp)
+                                                  :enemy-dist enemy-dist))
+                     (ecase (city-mandate c)
+                       (:grow
+                        (cond ((< (house-grain h) 180) :terraced-farm)
+                              ((not (city-granary-p c)) :granary)
+                              ((not (city-academy-p c)) :academy)
+                              (t :stone-road)))
+                       (:fortify
+                        (cond ((< (house-grain h) 140) :terraced-farm)
+                              ((and (eq (camp-season camp) :autumn) (< (city-wall-level c) 2)) :citadel-walls)
+                              (enemy-near :levy-infantry)
+                              (t :watchtower)))
+                       (:supply-hub
+                        (cond ((not (city-port-p c)) :river-port)
+                              ((not (city-granary-p c)) :granary)
+                              (t :terraced-farm)))
+                       (:frontier-war
+                        (if enemy-near :levy-cavalry :levy-siege))))))
       (let ((tile (when (member pick '(:terraced-farm :iron-mine :stone-road :river-port :watchtower :frontier-fort))
                     (pick-tile-for-build camp c pick))))
         (queue-city-build camp (city-id c) pick (and tile (w:hex-q tile)) (and tile (w:hex-r tile)))))))
@@ -1180,25 +1191,74 @@
               items)))
     (nreverse items)))
 
+(defun inspect-pages-for-hex (camp q r)
+  "Return a list of (title . sexpr-string) pages for rich Press X Inspect on hex (Q,R)."
+  (let* ((a (army-at camp q r))
+         (c (city-at camp q r))
+         (hx (w:hex-at (camp-map camp) q r))
+         (pages nil))
+    (when a
+      (let* ((fdef (d:find-formation (army-formation a)))
+             (h (find-house camp (army-house-id a)))
+             (g (and (army-general-id a) (find-officer camp (army-general-id a))))
+             (rdef (and (army-ritual a) (d:find-ritual (army-ritual a)))))
+        (push (cons (format nil "Formation Doctrine · ~a (~a)" (army-name a) (d:formation-name fdef))
+                    (d:formation-sexpr fdef))
+              pages)
+        (push (cons (format nil "Live Banner State · ~a" (army-name a))
+                    (format nil ";; LIVE BANNER ARMY TELEMETRY~%(banner-army ~s~%  (:house ~s :kind ~s :hex (~d ~d))~%  (:general ~s :cmd ~d :val ~d :gui ~d)~%  (:formation ~s :ritual ~s)~%  (:supply ~d :tether-hexes ~d :morale ~d :embarked ~s)~%  (:squads ~s))"
+                            (army-name a) (house-name h) (army-kind a) q r
+                            (if g (officer-name g) "None") (if g (officer-cmd g) 0) (if g (officer-val g) 0) (if g (officer-gui g) 0)
+                            (army-formation a) (army-ritual a)
+                            (army-supply a) (length (army-supply-path a)) (army-morale a) (army-embarked-p a)
+                            (army-squads a)))
+              pages)
+        (when rdef
+          (push (cons (format nil "Prepared Battle Ritual · ~a" (d:ritual-name rdef))
+                      (d:ritual-sexpr rdef))
+                pages))))
+    (when c
+      (let* ((mdef (d:find-mandate (city-mandate c)))
+             (h (find-house camp (city-house-id c)))
+             (cdef (d:find-culture (house-culture-id h)))
+             (gov (and (city-governor-id c) (find-officer camp (city-governor-id c)))))
+        (push (cons (format nil "Governor Mandate · ~a (~a)" (city-name c) (d:mandate-name mdef))
+                    (d:mandate-sexpr mdef))
+              pages)
+        (push (cons (format nil "Live Commandery State · ~a" (city-name c))
+                    (format nil ";; LIVE COMMANDERY & GOVERNOR STATE~%(commandery ~s~%  (:house ~s :hex (~d ~d) :pop ~d :wall-lv ~d)~%  (:granary ~s :academy ~s :port ~s :wonder ~s :besieged ~d)~%  (:governor ~s :loyalty ~d :ambition ~d :stw ~d)~%  (:mandate ~s :queue ~s))"
+                            (city-name c) (house-name h) q r (city-pop c) (city-wall-level c)
+                            (city-granary-p c) (city-academy-p c) (city-port-p c) (city-wonder-p c) (city-besieged-turns c)
+                            (if gov (officer-name gov) "None") (if gov (officer-loyalty gov) 0)
+                            (if gov (officer-ambition gov) 0) (if gov (officer-stw gov) 0)
+                            (city-mandate c) (mapcar #'car (city-queue c))))
+              pages)
+        (push (cons (format nil "Warlord Culture Doctrine · ~a (~a)" (house-name h) (d:culture-name cdef))
+                    (d:culture-doctrine-sexpr cdef))
+              pages)))
+    (when (and hx (eq (w:hex-deposit hx) :monolith))
+      (let ((rdef (first d:*relics*)))
+        (push (cons (format nil "Ancient Monolith · ~a" (d:relic-name rdef))
+                    (d:relic-sexpr rdef))
+              pages)))
+    (let ((odef (d:find-omen (camp-omen camp))))
+      (push (cons (format nil "Celestial Omen · ~a" (d:omen-name odef))
+                  (d:omen-sexpr odef))
+            pages))
+    (when hx
+      (multiple-value-bind (yg ys yc yl) (w:hex-yields hx (camp-season camp))
+        (push (cons (format nil "Hex Geography · (~d,~d)" q r)
+                    (format nil ";; HEX TILE DATA~%(hex (~d ~d)~%  (:terrain ~s :elevation ~d :season ~s)~%  (:deposit ~s :improvement ~s :road ~s :bridge ~s)~%  (:yields (:grain ~d :stone ~d :coin ~d :lore ~d)))"
+                            q r (w:hex-terrain hx) (w:hex-elev hx) (camp-season camp)
+                            (w:hex-deposit hx) (w:hex-improvement hx) (w:hex-road-p hx) (w:hex-bridge-p hx)
+                            yg ys yc yl))
+              pages)))
+    (nreverse pages)))
+
 (defun inspect-sexpr-for-hex (camp q r)
   "Return (values title sexpr-string) for Press X Inspect on hex (Q,R)."
-  (let ((a (army-at camp q r))
-        (c (city-at camp q r))
-        (hx (w:hex-at (camp-map camp) q r)))
-    (cond
-      (a (let ((fdef (d:find-formation (army-formation a))))
-           (values (format nil "Formation Doctrine · ~a (~a)" (army-name a) (d:formation-name fdef))
-                   (d:formation-sexpr fdef))))
-      (c (let ((mdef (d:find-mandate (city-mandate c))))
-           (values (format nil "Governor Mandate · ~a (~a)" (city-name c) (d:mandate-name mdef))
-                   (d:mandate-sexpr mdef))))
-      ((and hx (eq (w:hex-deposit hx) :monolith))
-       (let ((rdef (first d:*relics*)))
-         (values (format nil "Ancient Monolith · ~a" (d:relic-name rdef))
-                 (d:relic-sexpr rdef))))
-      (t (let ((odef (d:find-omen (camp-omen camp))))
-           (values (format nil "Celestial Omen · ~a" (d:omen-name odef))
-                   (d:omen-sexpr odef)))))))
+  (let ((first-page (first (inspect-pages-for-hex camp q r))))
+    (values (car first-page) (cdr first-page))))
 
 ;;; ==================== S-EXPRESSION SAVE & LOAD ====================
 (defun save-campaign (camp path)
