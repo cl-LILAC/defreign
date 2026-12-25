@@ -2480,4 +2480,37 @@
                 (member :peerless-duelist (s:officer-traits top))
                 (>= (s:officer-val top) 89)))))
 
+;; 161. P251 RotK X Tactical Siege Breaching Sap (dig-siege-sap: Gate -30%, Wall crack w/ :siege-breaker, Chronicle)
+(let* ((camp (s:make-campaign* :seed 25101))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (st (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+       (cap (s:found-city camp (s:army-id st)))
+       (ban (find :banner (s:house-armies camp pid) :key #'s:army-kind))
+       (ag (and ban (s:army-general-id ban) (s:find-officer camp (s:army-general-id ban))))
+       (rc (find-if (lambda (c) (/= (s:city-house-id c) pid)) (s:camp-cities camp))))
+  (declare (ignore cap))
+  (setf (s:city-wall-level rc) 3
+        (s:city-besieged-turns rc) 0
+        (s:house-coin ph) 200 (s:house-stone ph) 150)
+  (when ag (pushnew :siege-breaker (s:officer-traits ag)))
+  ;; Place Banner adjacent (dist 1) to hostile Lv.3 walled city
+  (block place-adj
+    (w:do-hex-neighbors (nq nr (s:camp-map camp) (s:city-q rc) (s:city-r rc))
+      (let ((hx (w:hex-at (s:camp-map camp) nq nr)))
+        (when (and hx (member (w:hex-terrain hx) '(:plain :forest :hill)))
+          (setf (s:army-q ban) nq (s:army-r ban) nr (s:army-embarked-p ban) nil)
+          (return-from place-adj t)))))
+  (let ((found-rc (s:adjacent-hostile-walled-city camp ban)))
+    (multiple-value-bind (sapped msg) (s:dig-siege-sap camp (s:army-id ban))
+      (check "Tactical Siege Breaching Sap undermines Gate (+2 siege turns), cracks Lv.3->Lv.2 wall & logs Chronicle"
+             (and (eq found-rc rc)
+                  (eq sapped rc) (stringp msg)
+                  (= (s:house-coin ph) 170)
+                  (= (s:house-stone ph) 130)
+                  (= (s:city-besieged-turns rc) 2)
+                  (= (s:city-wall-level rc) 2)
+                  (eq (s:house-treaty-with camp pid (s:city-house-id rc)) :war)
+                  (some (lambda (e) (search "SIEGE SAP!" (fourth e))) (s:camp-chronicle camp)))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
