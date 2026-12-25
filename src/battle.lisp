@@ -221,12 +221,12 @@
 
 (declaim (inline arm-counter-mult))
 (defun arm-counter-mult (att-arm def-arm)
-  (declare (optimize (speed 3) (safety 1)))
-  (cond
-    ((and (eq att-arm :infantry) (eq def-arm :cavalry)) 1.28f0)
-    ((and (eq att-arm :cavalry)  (eq def-arm :ranged))  1.32f0)
-    ((and (eq att-arm :ranged)   (eq def-arm :infantry)) 1.18f0)
-    ((and (eq att-arm :siege)    (eq def-arm :infantry)) 1.22f0)
+  (declare (optimize (speed 3) (safety 0)))
+  (case att-arm
+    (:infantry (if (eq def-arm :cavalry) 1.28f0 1.0f0))
+    (:cavalry  (if (eq def-arm :ranged)  1.32f0 1.0f0))
+    (:ranged   (if (eq def-arm :infantry) 1.18f0 1.0f0))
+    (:siege    (if (eq def-arm :infantry) 1.22f0 1.0f0))
     (t 1.0f0)))
 
 (declaim (type (simple-array t (32)) *bat-att-sq* *bat-def-sq*)
@@ -237,7 +237,7 @@
 
 (declaim (inline nearest-enemy-vec))
 (defun nearest-enemy-vec (u foes n-foes)
-  (declare (optimize (speed 3) (safety 1))
+  (declare (optimize (speed 3) (safety 0))
            (type bsquad u)
            (type (simple-array t (32)) foes)
            (type (integer 0 32) n-foes))
