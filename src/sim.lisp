@@ -21,7 +21,7 @@
    :house-techs :house-active-tech :house-tech-progress :house-discovered-archives :house-treaties :house-relics
    :pending-clash :clash-att-army-id :clash-def-army-id :clash-city-id :clash-q :clash-r :clash-battle
    :campaign :make-campaign* :camp-seed :camp-year :camp-season :camp-turn :camp-omen :camp-next-omen
-   :player-can-forecast-omen-p
+   :player-can-forecast-omen-p :rivers-frozen-p
    :camp-map :camp-houses :camp-cities :camp-armies :camp-officers
    :camp-pending-clashes :camp-dispatch :camp-victory :camp-victory-reason :camp-history
    :camp-chronicle :camp-snapshots :camp-dilemma :record-chronicle :record-map-snapshot
@@ -296,6 +296,11 @@
       (setf (city-port-p c) t))
     (reveal-around camp hid (city-q c) (city-r c) 4)))
 
+(defun rivers-frozen-p (camp)
+  "T when rivers are frozen solid and crossable on foot (Winter OR Early Frost Celestial Omen)."
+  (or (eq (camp-season camp) :winter)
+      (eq (camp-omen camp) :early-frost)))
+
 (defun refresh-supply-tethers (camp)
   (let ((wm (camp-map camp)))
     (dolist (a (camp-armies camp))
@@ -308,7 +313,8 @@
         (if (null cities)
             (setf (army-supply a) 100 (army-supply-path a) nil) ; Lone Settler before Capital founded
             (multiple-value-bind (pct path)
-                (w:compute-supply-tether wm (house-id h) (army-q a) (army-r a) cities (camp-season camp)
+                (w:compute-supply-tether wm (house-id h) (army-q a) (army-r a) cities
+                                         (if (rivers-frozen-p camp) :winter (camp-season camp))
                                          :max-range (house-supply-range camp h)
                                          :can-embark-river (house-can-embark-river-p camp h)
                                          :blocked-coords blocked)
@@ -570,6 +576,7 @@
             (:alliance (incf co 8) (incf lo 4))
             (:vassal   (incf co 14) (incf g 12))))
         (when (and (eq season :autumn) (house-has-tech-p h :crop-rotation)) (setf g (floor (* g 125) 100)))
+        (when (eq (camp-omen camp) :jade-rain) (setf g (floor (* g 115) 100)))
         (when (house-has-tech-p h :coin-minting) (setf co (floor (* co 120) 100)))
         (when (house-has-tech-p h :imperial-bureaucracy) (setf co (floor (* co 120) 100)))
         (setf co (max 2 (- co (* banners (if (house-has-tech-p h :war-commissariat) 6 8)))))
@@ -1631,7 +1638,8 @@
                (esea (house-can-embark-sea-p camp h)))
           (dotimes (i steps)
             (let ((next (w:find-step-toward wm (army-q a) (army-r a) (army-target-q a) (army-target-r a)
-                                            season :can-embark-river eriv :can-embark-sea esea)))
+                                            (if (rivers-frozen-p camp) :winter season)
+                                            :can-embark-river eriv :can-embark-sea esea)))
               (unless next (return))
               (let* ((nq (car next)) (nr (cdr next))
                      (other (army-at camp nq nr))
@@ -1714,7 +1722,8 @@
     (dolist (a (camp-armies camp))
       (let ((h (find-house camp (army-house-id a))))
         (if (zerop (army-supply a))
-            (let* ((raw-loss (if (eq season :winter) (if (house-has-tech-p h :frost-invocations) 8 15) 9))
+            (let* ((raw-loss (+ (if (eq season :winter) (if (house-has-tech-p h :frost-invocations) 8 15) 9)
+                                (if (eq (camp-omen camp) :early-frost) 4 0)))
                    (loss (if (house-has-tech-p h :whispering-granaries) (max 3 (floor raw-loss 2)) raw-loss)))
               (setf (army-morale a) (max 20 (- (army-morale a) loss)))
               (when (house-player-p h)
@@ -1777,6 +1786,7 @@
             (:vassal   (incf co 14) (incf g 12))))
         ;; Seasonal & Tech Economy Multipliers + Standing Banner Upkeep
         (when (and (eq season :autumn) (house-has-tech-p h :crop-rotation)) (setf g (floor (* g 125) 100)))
+        (when (eq (camp-omen camp) :jade-rain) (setf g (floor (* g 115) 100)))
         (when (house-has-tech-p h :coin-minting) (setf co (floor (* co 120) 100)))
         (when (house-has-tech-p h :imperial-bureaucracy) (setf co (floor (* co 120) 100)))
         (let* ((upkeep-per (if (house-has-tech-p h :war-commissariat) 6 8))
@@ -1820,7 +1830,9 @@
             (incf (officer-age o))
             (when (officer-has-trait-p o :proud)
               (setf (officer-ambition o) (min 100 (1+ (officer-ambition o))))))
-          ;; Omen & Relic loyalty/ambition drift (shielded by Omen Warding / slowed by Bureaucracy, Stipends & Omen-Reader)
+          ;; Omen & Relic loyalty/ambition drift (shielded by Omen Warding / blessed by Jade Spring Rain!)
+          (when (and oh (null (officer-captive-by o)) (eq (camp-omen camp) :jade-rain))
+            (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 2))))
           (when (and oh (> (officer-ambition o) 65) (minusp (d:omen-loyalty-mod omen-def))
                      (not (house-has-tech-p oh :omen-warding)))
             (let* ((mod (d:omen-loyalty-mod omen-def))
@@ -1920,6 +1932,8 @@
                   (camp-dispatch camp))))))
     (when (eq (camp-season camp) :winter)
       (push "WINTER FREEZE: Rivers have frozen solid—armies may cross ice hexes!" (camp-dispatch camp)))
+    (when (and (not (eq (camp-season camp) :winter)) (eq (camp-omen camp) :early-frost))
+      (push "EARLY FROST OMEN: Autumn rivers have frozen solid—armies may cross ice early!" (camp-dispatch camp)))
     ;; Dynamic Rival Peace/Vassal Overtures when outmatched, else periodic Imperial Court Dilemma (every 8 turns)
     (when (and (null (camp-dilemma camp))
                (>= (camp-turn camp) 6)

@@ -742,7 +742,28 @@
         (let ((b0 (sb-ext:get-bytes-consed)))
           (dotimes (i 10) (sc:render-battle-3d gsurf dbat (* 0.1f0 (float i 1f0))))
           (check "Mounted 1v1 Officer Duel 3D arena preserves zero-GC (< 2048 B/frame)"
-                 (< (floor (- (sb-ext:get-bytes-consed) b0) 10) 2048)))))
+                 (< (floor (- (sb-ext:get-bytes-consed) b0) 10) 2048))))
+
+      ;; 49. P57 Early Frost Frozen Autumn Rivers & Jade Spring Rain Harvest/Loyalty Blessings
+      (let* ((ecamp (s:make-campaign* :seed 20261224))
+             (ph (s:player-house ecamp))
+             (pid (s:house-id ph))
+             (st (find :settler (s:house-armies ecamp pid) :key #'s:army-kind))
+             (cap (s:found-city ecamp (s:army-id st)))
+             (off (first (s:house-officers ecamp pid))))
+        (setf (s:camp-season ecamp) :autumn (s:camp-omen ecamp) :early-frost)
+        (let ((frz-aut (s:rivers-frozen-p ecamp)))
+          (setf (s:camp-season ecamp) :spring (s:camp-omen ecamp) :clear-heavens)
+          (let ((g-clear (nth-value 0 (s:estimate-house-income ecamp pid))))
+            (setf (s:camp-omen ecamp) :jade-rain
+                  (s:officer-loyalty off) 70)
+            (let ((g-jade (nth-value 0 (s:estimate-house-income ecamp pid))))
+              (s:end-turn-wego ecamp)
+              (check "Early Frost freezes Autumn rivers & Jade Spring Rain boosts Grain +15% and Officer Loyalty"
+                     (and frz-aut
+                          (> g-jade g-clear)
+                          (>= (s:officer-loyalty off) 72)
+                          cap)))))))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

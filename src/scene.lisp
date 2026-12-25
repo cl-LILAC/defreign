@@ -460,32 +460,50 @@
                                   10f0 br bg bb))))))))))
 
 (defun draw-omen-sky-3d (surf cx cy orbit zoom omen anim-phase)
-  "Render subtle celestial omen phenomena (Amber Comet, Blood Eclipse, Pale Aurora) in distant upper sky."
+  "Render atmospheric 3D Celestial Omen sky phenomena & valley effects at 0 B/frame."
   (let* ((ang (float orbit 1f0))
-         (dist (* 1350f0 (float zoom 1f0)))
-         ;; Place celestial phenomenon far ahead in camera view direction, high above horizon ridges
+         (z (float zoom 1f0))
+         (dist (* 640f0 z))
+         ;; Place sky phenomena along the visible upper-horizon ridge inside the 16:9 frustum!
          (sx (- cx (* dist (sin ang))))
          (sy (- cy (* dist (cos ang))))
          (rx (cos ang)) (ry (- (sin ang)))
-         (sz (* 420f0 (float zoom 1f0))))
+         (sz (* 215f0 z)))
     (case omen
       (:amber-comet
-       (let ((hx (+ sx (* 180f0 rx))) (hy (+ sy (* 180f0 ry))) (hz (+ sz 45f0)))
-         (r:streak surf *tex-mist* hx hy hz (- hx (* 380f0 rx)) (- hy (* 380f0 ry)) (+ hz 110f0)
-                   34f0 4f0 250 176 74 :mode :add :alpha 210)
-         (r:sprite surf *tex-mist* hx hy hz 92f0 255 216 112 :mode :add :alpha 235)))
+       (let ((hx (+ sx (* 180f0 rx z))) (hy (+ sy (* 180f0 ry z))) (hz (+ sz (* 18f0 z))))
+         (r:streak surf *tex-mist* hx hy hz (- hx (* 340f0 rx z)) (- hy (* 340f0 ry z)) (+ hz (* 65f0 z))
+                   36f0 5f0 255 168 58 :mode :add :alpha 235)
+         (r:sprite surf *tex-mist* hx hy hz (* 96f0 z) 255 218 112 :mode :add :alpha 245)))
       (:blood-eclipse
-       (let ((hx (+ sx (* 120f0 rx))) (hy (+ sy (* 120f0 ry))) (hz (+ sz 55f0)))
-         (r:sprite surf *tex-mist* hx hy hz 175f0 232 82 52 :mode :add :alpha 220)
-         (r:sprite surf *tex-mist* hx hy hz 98f0 250 154 78 :mode :add :alpha 210)
-         (r:sprite surf *tex-cloth* hx hy (+ hz 2f0) 64f0 24 14 16 :mode :mix :alpha 235)))
+       (let ((hx (+ sx (* 120f0 rx z))) (hy (+ sy (* 120f0 ry z))) (hz (+ sz (* 24f0 z))))
+         (r:sprite surf *tex-mist* hx hy hz (* 165f0 z) 236 74 44 :mode :add :alpha 235)
+         (r:sprite surf *tex-mist* hx hy hz (* 92f0 z) 254 148 68 :mode :add :alpha 225)
+         (r:sprite surf *tex-mist* hx hy (+ hz 2f0) (* 72f0 z) 22 10 14 :mode :mix :alpha 252)))
       (:pale-aurora
        (dotimes (i 5)
-         (let* ((off (* (- i 2) 145f0))
-                (wave (* 28f0 (sin (+ (* anim-phase 1.8f0) (* i 0.9f0)))))
-                (px (+ sx (* off rx))) (py (+ sy (* off ry))) (pz (+ sz 35f0 wave)))
-           (r:streak surf *tex-mist* px py pz (+ px (* 95f0 rx)) (+ py (* 95f0 ry)) (+ pz 120f0)
-                     68f0 28f0 112 232 210 :mode :add :alpha 145)))))))
+         (let* ((off (* (- i 2) 130f0 z))
+                (wave (* 22f0 (sin (+ (* anim-phase 1.8f0) (* i 0.9f0)))))
+                (px (+ sx (* off rx))) (py (+ sy (* off ry))) (pz (+ sz wave)))
+           (r:streak surf *tex-mist* px py pz (+ px (* 85f0 rx z)) (+ py (* 85f0 ry z)) (+ pz (* 95f0 z))
+                     64f0 24f0 112 236 214 :mode :add :alpha 165))))
+      (:early-frost
+       ;; Crystalline azure-silver frost gusts sweeping across the chilled valley!
+       (dotimes (i 12)
+         (let* ((px (+ cx (- (mod (+ (* i 263) (round (* anim-phase 70f0))) 1100) 550)))
+                (py (+ cy (- (mod (* (+ i 7) 197) 900) 450)))
+                (pz (+ 48f0 (mod (* i 37) 180))))
+           (r:streak surf *tex-ice* px py pz (+ px 38f0) (+ py 12f0) (- pz 22f0)
+                     8f0 2f0 198 242 255 :mode :add :alpha 175)
+           (r:sprite surf *tex-mist* px py pz 22f0 196 238 252 :mode :add :alpha 145))))
+      (:jade-rain
+       ;; Luminous celadon-jade spring blessing rain streaks & mist across the valley!
+       (dotimes (i 14)
+         (let* ((px (+ cx (- (mod (* (+ i 5) 241) 1100) 550)))
+                (py (+ cy (- (mod (* (+ i 11) 181) 900) 450)))
+                (pz (- 280f0 (mod (+ (* i 41) (* anim-phase 220f0)) 240f0))))
+           (r:streak surf *tex-mist* px py pz (+ px 16f0) py (- pz 48f0)
+                     6f0 2f0 108 238 188 :mode :add :alpha 185)))))))
 
 ;;; ==================== 1. OVERLAND 3D HEX DIORAMA ====================
 (defun render-overland-3d (surf camp cur-q cur-r &key cam-x cam-y (orbit 0.55f0) (tilt 0.72f0) (zoom 1.0f0) (lens :clean) (wego-t 0f0) (anim-phase 0f0) place-city-id place-build-id march-from-id)
@@ -535,7 +553,9 @@
                        (z1 (hex-top-z hx)))
                   (multiple-value-bind (wx wy) (hex-world-xy hq hr)
                     (multiple-value-bind (tr tg tb) (terrain-rgb (w:hex-terrain hx) season)
-                      ;; Coastal Shallows vs Deep Open Sea Bathymetry (zero-alloc!)
+                      ;; Coastal Shallows vs Deep Open Sea Bathymetry + Early Frost Frozen Autumn Rivers!
+                      (when (and (eq (w:hex-terrain hx) :river) (s:rivers-frozen-p camp))
+                        (setf tr 186 tg 226 tb 236))
                       (when (eq (w:hex-terrain hx) :sea)
                         (if (hex-adjacent-terrain-p wm hq hr :land)
                             (if (eq season :winter)
@@ -574,6 +594,7 @@
                         (setf tr (min 255 (+ tr 36)) tg (min 255 (+ tg 30)) tb (min 255 (+ tb 14))))
                       (let ((top-tex (cond
                                        ((eq (w:hex-improvement hx) :terraced-farm) *tex-wheat*)
+                                       ((and (eq (w:hex-terrain hx) :river) (s:rivers-frozen-p camp)) *tex-ice*)
                                        ((and (member (w:hex-terrain hx) '(:river :sea)) (eq season :winter)) *tex-ice*)
                                        ((member (w:hex-terrain hx) '(:river :sea)) *tex-water*)
                                        ((eq (w:hex-terrain hx) :mountain) *tex-rock*)
@@ -851,7 +872,7 @@
 
             ;; Seasonal 3D atmospheric weather particles & celestial Omen sky phenomenon!
             (draw-seasonal-weather surf cx cy season anim-phase)
-            (when (member omen '(:amber-comet :blood-eclipse :pale-aurora))
+            (when (member omen '(:amber-comet :blood-eclipse :pale-aurora :early-frost :jade-rain))
               (r:with-z-bias (surf 2800f0)
                 (draw-omen-sky-3d surf cx cy orbit zoom omen anim-phase)))))))))
 
