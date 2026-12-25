@@ -1622,6 +1622,14 @@
             ;; Subtle battlefield dust plumes beneath charging cavalry & infantry (land arenas only!)
             (when (and (not (eq arena :water)) (member arm '(:cavalry :infantry)))
               (r:sprite surf *tex-mist* (- ux 6f0) (+ uy 8f0) (+ base-z 8f0) 28f0 198 184 148 :mode :mix :alpha 85))
+            ;; Crisp Steel-Clash Spark Crosses when squad takes active combat impact!
+            (when (plusp (b:bsquad-hit-flash u))
+              (let ((sx (+ ux (* dir 16f0))) (sz (+ base-z 24f0)))
+                (r:streak surf *tex-ice* (- sx 12f0) (- uy 8f0) (- sz 8f0) (+ sx 12f0) (+ uy 8f0) (+ sz 12f0)
+                          5f0 2f0 255 242 172 :mode :add :alpha 215)
+                (r:streak surf *tex-ice* (- sx 12f0) (+ uy 8f0) (+ sz 10f0) (+ sx 12f0) (- uy 8f0) (- sz 6f0)
+                          5f0 2f0 255 206 108 :mode :add :alpha 210)
+                (r:sprite surf *tex-mist* sx uy sz 26f0 255 224 128 :mode :add :alpha 185)))
             ;; Tall Fluttering Unit-Arm Battle Standard + Gilded Finial + Post-Clash Victory Salute!
             (let* ((pz (+ base-z salute))
                    (fx (- ux (* dir 12f0)))
@@ -1746,18 +1754,37 @@
              (z1 (+ base-z 24f0 (* arc-h (sin (* (float pi 1f0) u1))))))
         (cond
           (pw
-           ;; Era 4 Black-Powder Cannonball / Fire-Lance Burst + Trailing Powder Smoke Plume!
-           (r:streak surf *tex-cloth* px py z0
-                     (- px (* 3.2f0 (b:bproj-vx p))) (- py (* 3.2f0 (b:bproj-vy p))) z1
-                     13f0 4f0 255 134 46)
-           (r:sprite surf *tex-mist* px py z0 28f0 255 186 78 :mode :add :alpha 225)
-           (r:sprite surf *tex-mist* (- px (* 2.8f0 (b:bproj-vx p))) (- py (* 2.8f0 (b:bproj-vy p))) z1
-                     42f0 214 218 216 :mode :mix :alpha 165))
+           ;; Era 4 Black-Powder Cannonball / Fire-Lance Shell + Muzzle Flash + Shrapnel Impact Bloom!
+           (let ((tx (- px (* 3.2f0 (b:bproj-vx p))))
+                 (ty (- py (* 3.2f0 (b:bproj-vy p)))))
+             (r:draw-box surf *tex-rock* px py z0 7f0 7f0 7f0 56 54 60)
+             (r:streak surf *tex-cloth* px py z0 tx ty z1 13f0 4f0 255 138 48 :mode :add :alpha 225)
+             (r:sprite surf *tex-mist* px py z0 28f0 255 192 84 :mode :add :alpha 225)
+             (r:sprite surf *tex-mist* tx ty z1 42f0 214 218 216 :mode :mix :alpha 165)
+             (when (< u0 0.20f0)
+               ;; Muzzle-flash gold flare + black-powder launch cloud
+               (r:sprite surf *tex-mist* tx ty z1 54f0 255 228 134 :mode :add :alpha 235)
+               (r:sprite surf *tex-mist* tx ty (+ z1 10f0) 64f0 206 210 212 :mode :mix :alpha 155))
+             (when (> u0 0.84f0)
+               ;; Kinetic shell detonation bloom + rising smoke plume
+               (r:sprite surf *tex-mist* px py z0 62f0 255 148 56 :mode :add :alpha 240)
+               (r:sprite surf *tex-mist* px py (+ z0 16f0) 56f0 186 184 182 :mode :mix :alpha 175))))
+          ((b:bproj-fire-p p)
+           ;; Flaming Siege Pots & Fire-Arrow Twin Blazing Arcs + Impact Flame Flare!
+           (let ((tx (- px (* 2.8f0 (b:bproj-vx p))))
+                 (ty (- py (* 2.8f0 (b:bproj-vy p)))))
+             (r:streak surf *tex-cloth* px py z0 tx ty z1 10f0 2.5f0 254 176 64 :mode :add :alpha 225)
+             (r:streak surf *tex-cloth* px (+ py 7f0) (- z0 4f0) tx (+ ty 7f0) (- z1 4f0) 7f0 2f0 252 134 48 :mode :add :alpha 195)
+             (r:sprite surf *tex-mist* px py z0 22f0 255 186 78 :mode :add :alpha 200)
+             (when (> u0 0.85f0)
+               (r:sprite surf *tex-mist* px py z0 44f0 255 154 58 :mode :add :alpha 225))))
           (t
-           (r:streak surf *tex-cloth* px py z0
-                     (- px (* 2.6f0 (b:bproj-vx p))) (- py (* 2.6f0 (b:bproj-vy p))) z1
-                     (if (b:bproj-fire-p p) 10f0 4.5f0) 2f0
-                     (if (b:bproj-fire-p p) 254 244) (if (b:bproj-fire-p p) 176 236) (if (b:bproj-fire-p p) 64 208))))))
+           ;; Crisp 3-Arrow Fanned Volley Hail with bright ivory-gold fletching streaks!
+           (let ((tx (- px (* 2.6f0 (b:bproj-vx p))))
+                 (ty (- py (* 2.6f0 (b:bproj-vy p)))))
+             (r:streak surf *tex-cloth* px py z0 tx ty z1 4.5f0 2f0 246 238 208)
+             (r:streak surf *tex-cloth* (- px 4f0) (+ py 9f0) (- z0 4f0) (- tx 4f0) (+ ty 9f0) (- z1 4f0) 3.5f0 1.5f0 232 224 196)
+             (r:streak surf *tex-cloth* (+ px 4f0) (- py 9f0) (+ z0 4f0) (+ tx 4f0) (- ty 9f0) (+ z1 4f0) 3.5f0 1.5f0 232 224 196))))))
 
     ;; Live Seasonal Weather Particles over the 3D Battle Arena!
     (draw-seasonal-weather surf 0f0 0f0 season anim-phase))))
