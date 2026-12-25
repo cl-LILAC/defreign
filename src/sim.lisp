@@ -1355,6 +1355,20 @@
                   (and def (house-player-p (find-house camp (army-house-id def))))
                   (and dc  (house-player-p (find-house camp (city-house-id dc)))))
           (push msg (camp-dispatch camp)))))
+    ;; Engrave Historic War-Memorial Stele on land battlefields (especially 1v1 Officer Duels!)
+    (let ((bhx (and (w:in-bounds-p (camp-map camp) (clash-q clash) (clash-r clash))
+                    (w:hex-at (camp-map camp) (clash-q clash) (clash-r clash)))))
+      (when (and bhx (not (member (w:hex-terrain bhx) '(:sea :river)))
+                 (null (w:hex-battle-memorial bhx))
+                 (or (eq (b:battle-duel-state bat) :done) (null dc)))
+        (setf (w:hex-battle-memorial bhx)
+              (if (eq (b:battle-duel-state bat) :done)
+                  (format nil "Y~d ~a: Duel of ~a vs ~a"
+                          (camp-year camp) (d:season-label (camp-season camp))
+                          (b:battle-att-gen-name bat) (b:battle-def-gen-name bat))
+                  (format nil "Y~d ~a: Clash of ~a & ~a"
+                          (camp-year camp) (d:season-label (camp-season camp))
+                          (b:battle-att-name bat) (b:battle-def-name bat))))))
     (if (eq (b:battle-winner bat) :attacker)
         (progn
           (when att
@@ -1964,10 +1978,12 @@
            (loop for hx across (w:wmap-hexes wm)
                  when (or (w:hex-improvement hx) (w:hex-road-p hx) (w:hex-bridge-p hx)
                           (not (eq (w:hex-ruin-state hx) :unexcavated))
-                          (plusp (w:hex-explored hx)))
+                          (plusp (w:hex-explored hx))
+                          (w:hex-battle-memorial hx))
                    collect (list (w:hex-q hx) (w:hex-r hx)
                                  (w:hex-improvement hx) (w:hex-road-p hx) (w:hex-bridge-p hx)
-                                 (w:hex-ruin-state hx) (w:hex-explored hx)))))
+                                 (w:hex-ruin-state hx) (w:hex-explored hx)
+                                 (w:hex-battle-memorial hx)))))
     (with-open-file (out path :direction :output :if-exists :supersede :external-format :utf-8)
       (with-standard-io-syntax
         (let ((*print-pretty* t))
@@ -2035,7 +2051,8 @@
                 (w:hex-road-p hx)      (fourth hd)
                 (w:hex-bridge-p hx)    (fifth hd)
                 (w:hex-ruin-state hx)  (or (sixth hd) :unexcavated)
-                (w:hex-explored hx)    (or (seventh hd) 0)))))
+                (w:hex-explored hx)    (or (seventh hd) 0)
+                (w:hex-battle-memorial hx) (eighth hd)))))
     (let ((camp (make-campaign
                  :seed seed :rng rng :map wm
                  :year (getf pl :year) :season (getf pl :season) :turn (getf pl :turn)

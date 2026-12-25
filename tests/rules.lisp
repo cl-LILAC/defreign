@@ -622,6 +622,28 @@
       (check "actionable-items prioritizes BESIEGED cities & SUPPLY CUT banners ahead of idle items"
              (and (>= (length qlist) 2)
                   (search "BESIEGED" (fifth (first qlist)))
-                  (some (lambda (it) (search "SUPPLY CUT" (fifth it))) qlist)))))))))
+                  (some (lambda (it) (search "SUPPLY CUT" (fifth it))) qlist)))))
+
+  ;; 41. P44 Historic 3D Duel/Battle-Site Memorial Stele Persistence & Zero-GC
+  (let* ((mcamp (s:make-campaign* :seed 20261224))
+         (ph (s:player-house mcamp))
+         (pa (find :banner (s:house-armies mcamp (s:house-id ph)) :key #'s:army-kind))
+         (bq (s:army-q pa)) (br (s:army-r pa))
+         (bat (b:make-battle* :seed 777 :arena :field))
+         (cl (s::make-pending-clash :att-army-id (s:army-id pa) :q bq :r br :battle bat)))
+    (setf (b:battle-done-p bat) t (b:battle-winner bat) :attacker (b:battle-duel-state bat) :done (b:battle-duel-winner bat) :attacker)
+    (s:apply-battle-outcome mcamp cl)
+    (let* ((sp "build/test-save-memorial.lisp")
+           (gsurf (r:make-surface* 800 450 :snap-p t :gpu-mode-p t)))
+      (s:save-campaign mcamp sp)
+      (let* ((rc (s:load-campaign sp))
+             (rhx (w:hex-at (s:camp-map rc) bq br)))
+        (sc:render-overland-3d gsurf rc bq br)
+        (let ((b0 (sb-ext:get-bytes-consed)))
+          (dotimes (i 10) (sc:render-overland-3d gsurf rc bq br))
+          (check "Historic Duel Memorial Stele engraves on hex, persists in v2 save & renders zero-GC"
+                 (and (stringp (w:hex-battle-memorial rhx))
+                      (search "Duel" (w:hex-battle-memorial rhx))
+                      (< (floor (- (sb-ext:get-bytes-consed) b0) 10) 4096)))))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

@@ -671,6 +671,14 @@
                            (r:draw-cone surf *tex-ice* (+ wx 18f0) (- wy 10f0) (+ z1 2f0) 11f0 26f0 86 196 186)
                            (r:sprite surf *tex-mist* wx wy (+ z1 38f0 lev) 58f0 112 238 218 :mode :add :alpha 165))))
 
+                      ;; Historic 3D Duel & Battle-Site Memorial Stele + Crossed Bronze Spears (zero-alloc!)
+                      (when (and (w:hex-battle-memorial hx) (null (s:city-at camp hq hr)))
+                        (r:draw-box surf *tex-stone* (- wx 26f0) (+ wy 22f0) z1 18f0 12f0 6f0 156 150 138)
+                        (r:draw-box surf *tex-stone* (- wx 26f0) (+ wy 22f0) (+ z1 6f0) 10f0 6f0 28f0 184 178 164)
+                        (r:streak surf *tex-rock* (- wx 34f0) (+ wy 22f0) (+ z1 4f0) (- wx 18f0) (+ wy 22f0) (+ z1 36f0) 3f0 2f0 198 164 88)
+                        (r:streak surf *tex-rock* (- wx 18f0) (+ wy 22f0) (+ z1 4f0) (- wx 34f0) (+ wy 22f0) (+ z1 36f0) 3f0 2f0 198 164 88)
+                        (r:sprite surf *tex-mist* (- wx 26f0) (+ wy 22f0) (+ z1 36f0) 20f0 232 98 64 :mode :add :alpha 155))
+
                       ;; Direct Commandery Tile Placement glowing jade rings for valid hexes!
                       (when (and place-city-id place-build-id
                                  (s:valid-tile-build-p camp place-city-id place-build-id hq hr))
