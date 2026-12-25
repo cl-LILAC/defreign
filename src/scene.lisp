@@ -165,10 +165,13 @@
     (when (s:city-wonder-p c)
       (r:with-z-bias (surf -32f0)
         (r:draw-cone surf *tex-cloth* wx (- wy 6f0) (+ z0 82f0) 22f0 52f0 236 192 92)))
-    ;; Tall fluttering faction war-standard
+    ;; Tall fluttering faction war-standard & warm gatehouse lantern glow!
     (r:with-z-bias (surf -30f0)
       (r:draw-box surf *tex-wood* (+ wx 34f0) (- wy 24f0) (+ z0 8f0 wh) 4f0 4f0 64f0 122 96 68)
-      (r:draw-box surf *tex-cloth* (+ wx 50f0) (- wy 24f0) (+ z0 42f0 wh wave) 30f0 4f0 22f0 cr cg cb))))
+      (r:draw-box surf *tex-cloth* (+ wx 50f0) (- wy 24f0) (+ z0 42f0 wh wave) 30f0 4f0 22f0 cr cg cb)
+      (r:sprite surf *tex-mist* wx (+ wy 48f0) (+ z0 24f0) 30f0 250 186 82 :mode :add :alpha 165)
+      (when (s:city-wonder-p c)
+        (r:sprite surf *tex-mist* wx (- wy 6f0) (+ z0 124f0) 64f0 254 218 112 :mode :add :alpha 195)))))
 
 (defun draw-army-3d (surf wx wy z0 a camp anim-phase)
   "Sculpted low-poly Banner Army showing real squad types, fluttering standard & warm torches."
@@ -287,6 +290,36 @@
               (pz (- 400f0 (mod (+ (* i 31) (* anim-phase 85f0)) 360f0))))
          (r:sprite surf *tex-mist* px py pz 16f0 236 246 252 :mode :mix :alpha 185))))))
 
+(defparameter *edge-even-dirs* #((1 . 0) (0 . 1) (-1 . 1) (-1 . 0) (-1 . -1) (0 . -1)))
+(defparameter *edge-odd-dirs*  #((1 . 0) (1 . 1) (0 . 1)  (-1 . 0) (0 . -1)  (1 . -1)))
+
+(defun draw-territory-borders (surf wm camp hx hq hr wx wy z1)
+  "Draw crisp Civ-style 3D Faction Territory Border Ribbons along outer Commandery boundaries."
+  (let ((own (w:hex-owner hx)))
+    (when own
+      (let* ((h (s:find-house camp own))
+             (col (and h (d:culture-color (d:find-culture (s:house-culture-id h)))))
+             (br (if col (min 255 (+ (first col) 38)) 220))
+             (bg (if col (min 255 (+ (second col) 34)) 180))
+             (bb (if col (min 255 (+ (third col) 30)) 96))
+             (dirs (if (oddp hr) *edge-odd-dirs* *edge-even-dirs*))
+             (rad (* +hex-rad+ 0.945f0))
+             (rz (+ z1 3.5f0)))
+        (r:with-z-bias (surf 40f0)
+          (dotimes (ei 6)
+            (let* ((dxy (aref dirs ei))
+                   (nq (+ hq (car dxy)))
+                   (nr (+ hr (cdr dxy)))
+                   (nhx (and (w:in-bounds-p wm nq nr) (w:hex-at wm nq nr))))
+              (unless (and nhx (eql (w:hex-owner nhx) own))
+                (let* ((ej (mod (1+ ei) 6))
+                       (a0 (* (/ pi 180.0) (- (* 60 ei) 30)))
+                       (a1 (* (/ pi 180.0) (- (* 60 ej) 30))))
+                  (r:draw-line-3d surf *tex-cloth*
+                                  (+ wx (* rad (float (cos a0) 1f0))) (+ wy (* rad (float (sin a0) 1f0))) rz
+                                  (+ wx (* rad (float (cos a1) 1f0))) (+ wy (* rad (float (sin a1) 1f0))) rz
+                                  10f0 br bg bb))))))))))
+
 ;;; ==================== 1. OVERLAND 3D HEX DIORAMA ====================
 (defun render-overland-3d (surf camp cur-q cur-r &key cam-x cam-y (orbit 0.55f0) (tilt 0.72f0) (zoom 1.0f0) (lens :clean) (wego-t 0f0) (anim-phase 0f0) place-city-id place-build-id)
   "Render early-PS2 3D hex diorama with decoupled continuous 3D camera (CAM-X, CAM-Y, ORBIT, TILT, ZOOM)."
@@ -350,6 +383,10 @@
                         (r:with-z-bias (surf 90f0)
                           (r:draw-hex-column surf top-tex side-tex wx wy -36f0 z1 (* +hex-rad+ 0.985f0) tr tg tb
                                              :side-r 68 :side-g 72 :side-b 66)))
+
+                      ;; Faction Territory Border Ribbons along outer Commandery edges!
+                      (when (w:hex-owner hx)
+                        (draw-territory-borders surf wm camp hx hq hr wx wy z1))
 
                       ;; Arched bridges & cobbled roads (biased cleanly above hex tops)
                       (when (or (w:hex-road-p hx) (w:hex-bridge-p hx))
@@ -693,8 +730,11 @@
          (tr (cond (is-astro 142) (is-gov 216) (t 132)))
          (tg (cond (is-astro 196) (is-gov 178) (t 134)))
          (tb (cond (is-astro 182) (is-gov 84)  (t 138))))
-    ;; Subtle celadon studio haze behind shoulders
-    (r:sprite surf *tex-mist* 0f0 -42f0 74f0 165f0 64 110 104 :mode :mix :alpha 110)
+    ;; Role & loyalty expressive studio aura behind shoulders!
+    (cond
+      (low-loy  (r:sprite surf *tex-mist* 0f0 -42f0 74f0 175f0 198 72 52 :mode :mix :alpha 125))
+      (is-astro (r:sprite surf *tex-mist* 0f0 -42f0 74f0 175f0 78 156 142 :mode :mix :alpha 125))
+      (t        (r:sprite surf *tex-mist* 0f0 -42f0 74f0 165f0 94 114 96 :mode :mix :alpha 105)))
 
     ;; 1. Sculpted Torso, Lamellar Chestplate & Sloped Pauldrons
     (draw-tapered-prism surf *tex-cloth* 0f0 -4f0 8f0 46f0 94f0 46f0 72f0 38f0 rr rg rb)

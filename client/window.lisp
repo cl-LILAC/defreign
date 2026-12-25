@@ -833,6 +833,20 @@
                          (canvas-fill-rect c bx by tw 1 +border+)
                          (canvas-fill-rect c bx (+ by 20) tw 1 +border+)
                          (put c (+ bx 10) (+ by 3) text-col label)))))))
+          ;; YIELDS Tactical Lens: floating 3D hex G/S/C/L yield badges (drawn beneath City/Army nameplates!)
+          (when (eq (current-lens v) :yields)
+            (let ((q0 (max 0 (- (cur-q v) 3))) (q1 (min (1- (w:wmap-w wm)) (+ (cur-q v) 3)))
+                  (r0 (max 0 (- (cur-r v) 2))) (r1 (min (1- (w:wmap-h wm)) (+ (cur-r v) 2))))
+              (loop for hr from r0 to r1 do
+                (loop for hq from q0 to q1 do
+                  (let ((hx (w:hex-at wm hq hr)))
+                    (unless (or (eq (w:hex-terrain hx) :sea) (s:city-at camp hq hr))
+                      (multiple-value-bind (yg ys yc yl) (w:hex-yields hx (s:camp-season camp))
+                        (when (> (+ yg ys yc yl) 0)
+                          (multiple-value-bind (wx wy) (sc:hex-world-xy hq hr)
+                            (draw-tag wx wy (+ (sc:hex-top-z hx) 34f0)
+                                      (format nil "~dG ~dS ~dC~:[~; ~dL~]" yg ys yc (plusp yl) yl)
+                                      (if (w:hex-deposit hx) +gold+ +jade+) +ink+))))))))))
           (dolist (ct (s:camp-cities camp))
             (multiple-value-bind (wx wy) (sc:hex-world-xy (s:city-q ct) (s:city-r ct))
               (let* ((gov (and (s:city-governor-id ct) (s:find-officer camp (s:city-governor-id ct))))
@@ -980,7 +994,7 @@
              (:rb (setf (battle-speed v) (ecase (battle-speed v) (1 2) (2 4) (4 1))))))))
       (:clash-prompt
        (case act
-         (:a (setf (view-mode v) :battle (dirty-3d v) t))
+         (:a (au:play-sfx :horn) (setf (view-mode v) :battle (dirty-3d v) t))
          (:x (when (active-clash v)
                (s:apply-battle-outcome camp (active-clash v))
                (setf (active-clash v) nil
@@ -1288,10 +1302,16 @@
                 (setf (view-mode v) :dispatch))))
         (setf (dirty-3d v) t)
         (ui-invalidate v))
-      ;; Live 3D Auto-Battler playback
+      ;; Live 3D Auto-Battler playback (with synchronized Duel & Gate-Breach audio!)
       (when (and (eq (view-mode v) :battle) (active-clash v))
-        (let ((bat (s:clash-battle (active-clash v))))
+        (let* ((bat (s:clash-battle (active-clash v)))
+               (was-duel (b:battle-duel-state bat))
+               (was-gate (> (b:battle-gate-hp bat) 0f0)))
           (dotimes (i (battle-speed v)) (b:step-battle bat))
+          (when (and (null was-duel) (eq (b:battle-duel-state bat) :active))
+            (au:play-sfx :duel))
+          (when (and was-gate (<= (b:battle-gate-hp bat) 0f0))
+            (au:play-sfx :breach))
           (incf (anim-phase v) 0.06f0)
           (when (b:battle-done-p bat)
             (s:apply-battle-outcome (camp v) (active-clash v))
