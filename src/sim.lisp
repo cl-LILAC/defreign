@@ -17,7 +17,7 @@
    :city-governor-id :city-mandate :city-tax-rate :city-queue :city-prod-bank :city-besieged-turns
    :army :army-id :army-name :army-house-id :army-kind :army-q :army-r :army-prev-q :army-prev-r
    :army-target-q :army-target-r :army-general-id :army-lt1-id :army-lt2-id
-   :army-squads :army-formation :army-ritual :army-morale :army-supply :army-supply-path :army-embarked-p :army-entrenched-p :army-forced-march-p
+   :army-squads :army-formation :army-ritual :army-morale :army-supply :army-supply-path :army-embarked-p :army-entrenched-p :army-forced-march-p :army-wins :army-guard-tier
    :house :house-id :house-name :house-culture-id :house-player-p :house-grain :house-stone :house-coin :house-lore
    :house-techs :house-active-tech :house-tech-progress :house-discovered-archives :house-treaties :house-relics :house-reforged-relics :house-kinship-ids :house-title-tier :house-dynastic-title
    :pending-clash :clash-att-army-id :clash-def-army-id :clash-city-id :clash-q :clash-r :clash-battle
@@ -113,7 +113,8 @@
   (supply-path nil :type list)
   (embarked-p nil :type boolean)
   (entrenched-p nil :type boolean)
-  (forced-march-p nil :type boolean))
+  (forced-march-p nil :type boolean)
+  (wins 0 :type fixnum))
 
 (defstruct house
   (id 0 :type fixnum)
@@ -3810,6 +3811,13 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
        (d:formation-id counter-def))
       (t base))))
 
+(defun army-guard-tier (a)
+  "Return RotK X Banner Battle Honor tier: 0 (<3 wins), 1 (Veteran Banner: 3–5 wins, +4% ATK), 2 (Imperial Guard: 6+ wins, +6% ATK/+6% HP)."
+  (cond ((or (null a) (not (eq (army-kind a) :banner))) 0)
+        ((>= (army-wins a) 6) 2)
+        ((>= (army-wins a) 3) 1)
+        (t 0)))
+
 (defun army-ambush-ready-p (camp a)
   "True when Banner A is staged in :forest or :hill cover under an :ambusher or GUI>=82 commander (or :ambusher lieutenant)."
   (when (and a (eq (army-kind a) :banner))
@@ -3867,6 +3875,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                       (if (house-has-deposit-p camp (house-id ah) :iron) 1.08f0 1.0f0)
                       (if (and ag (>= (officer-rank ag) 2)) 1.06f0 1.0f0)
                       (if (>= (officer-veteran-tier ag) 2) 1.04f0 1.0f0)
+                      (if (>= (army-guard-tier att-a) 2) 1.06f0 1.0f0)
                       (if att-oath-p 1.10f0 1.0f0)))
          (near-fort-p (some (lambda (fhx)
                               (and (eq (w:hex-improvement fhx) :frontier-fort)
@@ -3882,6 +3891,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                       (if (house-has-deposit-p camp (house-id dh) :iron) 1.08f0 1.0f0)
                       (if (and dg (>= (officer-rank dg) 2)) 1.06f0 1.0f0)
                       (if (>= (officer-veteran-tier dg) 2) 1.04f0 1.0f0)
+                      (if (>= (army-guard-tier def-a) 2) 1.06f0 1.0f0)
                       (if def-oath-p 1.10f0 1.0f0)))
          (att-atk-m (* (if (and (eq arena :water) (house-has-tech-p ah :deep-water-fleets)) 1.15f0 1.0f0)
                        (if (and (eq arena :ford) (house-has-tech-p ah :river-ambush-lore)) 1.10f0 1.0f0)
@@ -3893,6 +3903,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                        (if (house-has-deposit-p camp (house-id ah) :horses) 1.08f0 1.0f0)
                        (if (and ag (>= (officer-rank ag) 2)) 1.06f0 1.0f0)
                        (case (officer-veteran-tier ag) (2 1.08f0) (1 1.04f0) (t 1.0f0))
+                       (case (army-guard-tier att-a) (2 1.06f0) (1 1.04f0) (t 1.0f0))
                        (if ambush-p 1.10f0 1.0f0)
                        (if nemesis-p 1.08f0 1.0f0)
                        (if att-oath-p 1.10f0 1.0f0)))
@@ -3905,6 +3916,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                        (if (house-has-deposit-p camp (house-id dh) :horses) 1.08f0 1.0f0)
                        (if (and dg (>= (officer-rank dg) 2)) 1.06f0 1.0f0)
                        (case (officer-veteran-tier dg) (2 1.08f0) (1 1.04f0) (t 1.0f0))
+                       (case (army-guard-tier def-a) (2 1.06f0) (1 1.04f0) (t 1.0f0))
                        (if def-beacon-p 1.08f0 1.0f0)
                        (if nemesis-p 1.08f0 1.0f0)
                        (if def-oath-p 1.10f0 1.0f0)))
@@ -4060,6 +4072,14 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
           (when att
             (setf (army-squads att) (or (b:battle-surviving-squads bat :att) '(:bronze-spear))
                   (army-q att) (clash-q clash) (army-r att) (clash-r clash))
+            (incf (army-wins att))
+            (when (and (house-player-p (find-house camp (army-house-id att)))
+                       (member (army-wins att) '(3 6)))
+              (let ((hmsg (if (= (army-wins att) 6)
+                              (format nil "IMPERIAL GUARD BANNER! ~a earned Dragon-Banner Honors (+6% ATK & +6% HP)!" (army-name att))
+                              (format nil "VETERAN BANNER! ~a earned Veteran Battle Honors (+4% ATK)!" (army-name att)))))
+                (push hmsg (camp-dispatch camp))
+                (record-chronicle camp :battle hmsg)))
             ;; Battlefield Veteran XP: victorious General & Lieutenants grow stronger over their mortal arc!
             (let ((ag (and (army-general-id att) (find-officer camp (army-general-id att))))
                   (l1 (and (army-lt1-id att) (find-officer camp (army-lt1-id att))))
@@ -4154,6 +4174,14 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
         (progn
           (when def
             (setf (army-squads def) (or (b:battle-surviving-squads bat :def) '(:bronze-spear)))
+            (incf (army-wins def))
+            (when (and (house-player-p (find-house camp (army-house-id def)))
+                       (member (army-wins def) '(3 6)))
+              (let ((hmsg (if (= (army-wins def) 6)
+                              (format nil "IMPERIAL GUARD BANNER! ~a earned Dragon-Banner Honors (+6% ATK & +6% HP)!" (army-name def))
+                              (format nil "VETERAN BANNER! ~a earned Veteran Battle Honors (+4% ATK)!" (army-name def)))))
+                (push hmsg (camp-dispatch camp))
+                (record-chronicle camp :battle hmsg)))
             (let ((dg (and (army-general-id def) (find-officer camp (army-general-id def)))))
               (when dg
                 (incf (officer-wins dg))
@@ -5105,7 +5133,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                                          :squads (army-squads a) :form (army-formation a) :rit (army-ritual a)
                                          :morale (army-morale a) :supply (army-supply a)
                                          :embarked (army-embarked-p a) :entrenched (army-entrenched-p a)
-                                         :forced-march (army-forced-march-p a)))
+                                         :forced-march (army-forced-march-p a) :wins (army-wins a)))
                                  (camp-armies camp))
                  :officers (mapcar (lambda (o)
                                      (list :id (officer-id o) :name (officer-name o) :house (officer-house-id o)
@@ -5185,7 +5213,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                                               :morale (getf a :morale) :supply (or (getf a :supply) 100)
                                               :embarked-p (getf a :embarked)
                                               :entrenched-p (and (getf a :entrenched) t)
-                                              :forced-march-p (and (getf a :forced-march) t)))
+                                              :forced-march-p (and (getf a :forced-march) t)
+                                              :wins (or (getf a :wins) 0)))
                                  (getf pl :armies))
                  :officers (mapcar (lambda (o)
                                      (make-officer :id (getf o :id) :name (getf o :name) :house-id (getf o :house)
