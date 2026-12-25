@@ -16,6 +16,7 @@
    :run-balance-sweep
    :run-culture-matrix
    :run-engine-benchmark
+   :run-visual-regression-gate
    :campaign-summary-plist))
 (in-package :defreign.harness)
 
@@ -526,3 +527,74 @@
             (list :overland-ms ov-ms :overland-bytes ov-b
                   :battle-ms bt-ms :battle-bytes bt-b
                   :skip-battle-ms sim-b-ms :sim-turn-ms sim-t-ms)))))))
+
+(defun surface-pixel-checksum (surf)
+  "Compute a fast deterministic 32-bit FNV-style checksum over SURF's pixel buffer."
+  (let* ((px (r:surface-pixels surf))
+         (n (length px))
+         (acc 2166136261))
+    (declare (type (simple-array (unsigned-byte 32) (*)) px)
+             (type (unsigned-byte 32) acc))
+    (loop for i from 0 below n by 7 do
+      (setf acc (logand #xffffffff (* (logxor acc (aref px i)) 16777619))))
+    acc))
+
+(defun run-visual-regression-gate ()
+  "Automated 3D visual & zero-GC regression gate across all 4 seasons, 6 tactical lenses,
+   4 Era IV battle arenas, and 4 cultural 3D officer busts (with Sworn Oath & Relic regalia)."
+  (let* ((camp (s:make-campaign* :seed 20261224 :player-culture :river-bureaucrats))
+         (ph (s:player-house camp))
+         (pid (s:house-id ph))
+         (st (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+         (cap (s:found-city camp (s:army-id st)))
+         (ban (find :banner (s:house-armies camp pid) :key #'s:army-kind))
+         (rh (find-if-not #'s:house-player-p (s:camp-houses camp)))
+         (cq (s:city-q cap)) (cr (s:city-r cap))
+         (gsurf (r:make-surface* 800 450 :gpu-mode-p t))
+         (bsurf (r:make-surface* 112 124 :snap-p t))
+         (ok t)
+         (max-bytes 0)
+         (bust-hashes nil))
+    (setf (s:city-pop cap) 9 (s:city-wall-level cap) 3 (s:city-port-p cap) t
+          (s:army-squads ban) '(:bombard :trebuchet :dragoon :siege-ram))
+    (when (and (s:army-general-id ban) (s:army-lt1-id ban))
+      (s:forge-sworn-oath camp (s:army-general-id ban) (s:army-lt1-id ban)))
+    (when rh (s:set-treaty camp pid (s:house-id rh) :trade))
+    ;; Warmup all 4 seasons & 6 lenses
+    (sc:render-overland-3d gsurf camp cq cr :lens :clean :anim-phase 0.5f0)
+    ;; 1. Verify all 4 seasons + 6 tactical lenses at 0 B/frame & healthy triangle budgets
+    (dolist (season '(:spring :summer :autumn :winter))
+      (setf (s:camp-season camp) season)
+      (dolist (lens '(:clean :supply :loyalty :yields :diplomacy :fog))
+        (sc:render-overland-3d gsurf camp cq cr :lens lens :anim-phase 0.75f0)
+        (let ((b0 (sb-ext:get-bytes-consed)))
+          (sc:render-overland-3d gsurf camp cq cr :lens lens :anim-phase 1.25f0)
+          (let ((bc (- (sb-ext:get-bytes-consed) b0))
+                (tc (r:surface-tri-count gsurf)))
+            (when (> bc max-bytes) (setf max-bytes bc))
+            (unless (and (zerop bc) (> tc 300) (< tc 14000))
+              (setf ok nil))))))
+    ;; 2. Verify all 4 Era IV Battle Arenas at 0 B/frame
+    (dolist (arena '(:field :ford :siege :water))
+      (let ((bat (b:make-battle* :seed 707 :arena arena :season :autumn :omen :blood-eclipse
+                                 :att-squads '(:bastion-pike :fire-lancer :dragoon :bombard :arch-diviner)
+                                 :def-squads '(:bastion-pike :fire-lancer :dragoon :bombard)
+                                 :att-ritual :wind-fire)))
+        (dotimes (i 18) (b:step-battle bat))
+        (sc:render-battle-3d gsurf bat 0.5f0)
+        (let ((b0 (sb-ext:get-bytes-consed)))
+          (sc:render-battle-3d gsurf bat 1.0f0)
+          (let ((bc (- (sb-ext:get-bytes-consed) b0))
+                (tc (r:surface-tri-count gsurf)))
+            (when (> bc max-bytes) (setf max-bytes bc))
+            (unless (and (zerop bc) (> tc 150) (< tc 14000))
+              (setf ok nil))))))
+    ;; 3. Verify all 4 Cultural 3D Officer Busts produce 4 distinct non-empty portraits
+    (let ((off (first (s:house-officers camp pid))))
+      (setf (s:officer-relic off) (d:relic-id (first d:*relics*)))
+      (dolist (cid '(:river-bureaucrats :steppe-horselords :mountain-smiths :marsh-starseers))
+        (sc:render-officer-bust-3d bsurf off :yaw 0.25f0 :culture-id cid)
+        (pushnew (surface-pixel-checksum bsurf) bust-hashes)))
+    (unless (= (length bust-hashes) 4)
+      (setf ok nil))
+    (list :ok ok :max-bytes max-bytes :distinct-busts (length bust-hashes))))
