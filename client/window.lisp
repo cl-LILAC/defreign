@@ -787,9 +787,20 @@
          (case (s:city-tax-rate ct) (:light (incf cg 4) (setf cc (max 0 (- cc 2)))) (:heavy (incf cc 7)))
          (when (s:city-festival-p camp ct) (incf cc 4) (incf cl 2))
          (when (and off (>= (s:officer-rank off) 2)) (incf cc 3) (incf cl 2))
-         (when (s:city-port-blockaded-p camp ct) (setf cc (max 0 (- cc 3))))
+         (if (s:city-port-blockaded-p camp ct)
+             (setf cc (max 0 (- cc 3)))
+             (multiple-value-bind (twc twl) (s:city-trade-winds-bonus camp ct)
+               (incf cc twc) (incf cl twl)))
          (put c (+ x 14) row +ink+ (format nil "Yields: +~dG  +~dS  +~dC  +~dL / T" cg cs cc cl))
          (incf row 20))
+       (multiple-value-bind (twc twl) (s:city-trade-winds-bonus camp ct)
+         (cond
+           ((s:city-port-blockaded-p camp ct)
+            (put c (+ x 14) row +bad+ "PORT BLOCKADED (-3C · Trade Winds Halted)")
+            (incf row 20))
+           ((plusp twc)
+            (put c (+ x 14) row +gold+ (format nil "Trade Winds Port: +~dC +~dL (Spr/Sum)" twc twl))
+            (incf row 20))))
        (when (plusp (s:city-besieged-turns ct))
          (let ((pen (min 55 (* 15 (s:city-besieged-turns ct)))))
            (canvas-fill-rect c (+ x 14) row (- w 28) 22 #x2b1210ff)
@@ -2824,9 +2835,9 @@
             (put c (+ bx 24) ry +muted+ "Wind-Fire (scorch) · Freeze-Ford (chill) · Soothe-Panic (rally morale) · Battle-Fog (shield arrows)"))
            (t
             (put-serif c (+ bx 20) ry +gold+ "Statecraft, Imperial Court, Highways & Frontier Command" :style :head) (incf ry 23)
-            (dolist (ll '("- Diplomacy (Tab 3): Warlord Archetypes (CONQ/WARD/SCHM/MAGN) · [P] Peace+Spoils · [C] Ally · [T] Spy."
-                          "- Court Craft (Tab 2): [U] Rank I/II Promote · [P] Masterwork Relic (+4) · [T] Banquet · [R] Mentor."
-                          "- Highways & Logistics: Connected Stone Roads/Moon Bridges grant +1 free step [HWY +1]; [U] March!"
+            (dolist (ll '("- Diplomacy (Tab 3): Archetypes (CONQ/WARD/SCHM/MAGN) · [P] Marriage/Reparations · [C] Ally · [T] Spy."
+                          "- Court Craft (Tab 2): [F] Sort (ROLE/CMD/VAL/GUI/STW/LOY/VET) · [U] Rank I/II · [P] Relic +4 · [T] Oath."
+                          "- Highways, Ports & Spy Shield: Stone Roads +1 step [HWY +1] · Trade Winds (+4-6C) · Counter-Spy Shield."
                           "- Frontier & Empire (Tab 4): [G] Grand Census (-40G -30C) · [B/R] Seasonal Rice Exchange · 22 Dilemmas."))
               (put c (+ bx 24) ry +ink+ ll)
               (incf ry 21))
