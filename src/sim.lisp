@@ -37,7 +37,7 @@
    :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
    :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :set-active-research
-   :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :demand-tribute :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
+   :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :demand-tribute :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
    ;; WeGo Turn & Battle resolution
    :end-turn-wego :apply-battle-outcome :build-battle-report
    ;; Persistence
@@ -1280,6 +1280,61 @@
              (record-chronicle camp :war wmsg))
            :war)
           (t :refused))))))
+
+(defun dispatch-spy-rumor (camp rival-id)
+  "Spend 90 Coin to send your highest-Guile Spymaster to sow rumors in a RIVAL-ID commandery,
+scouting radius-4 vision, eroding Governor Loyalty (-18), and triggering City Defection if Loyalty < 32
+on a multi-city rival. Returns (values status message) where status is :defected, :subverted, :failed, or NIL."
+  (let* ((ph (player-house camp)) (pid (house-id ph))
+         (rh (find-house camp rival-id))
+         (rcities (and rh (house-cities camp rival-id)))
+         (my-offs (house-officers camp pid)))
+    (when (and ph rh (not (eql pid rival-id)) (>= (house-coin ph) 90) rcities my-offs)
+      (let* ((spy (car (sort (copy-list my-offs) #'>
+                             :key (lambda (o)
+                                    (+ (officer-gui o)
+                                       (if (or (member :ambusher (officer-traits o))
+                                               (member :omen-reader (officer-traits o))) 12 0))))))
+             ;; Target the rival's most disloyal governed city!
+             (tgt-c (car (sort (copy-list rcities) #'<
+                               :key (lambda (ct)
+                                      (let ((g (and (city-governor-id ct) (find-officer camp (city-governor-id ct)))))
+                                        (if g (officer-loyalty g) 85))))))
+             (gov (and tgt-c (city-governor-id tgt-c) (find-officer camp (city-governor-id tgt-c))))
+             (gov-loy (if gov (officer-loyalty gov) 75))
+             (trait-b (if (or (member :ambusher (officer-traits spy))
+                              (member :omen-reader (officer-traits spy))) 10 0))
+             (chance (max 20 (min 88 (+ 38 (floor (officer-gui spy) 2) trait-b (- (floor gov-loy 4)))))))
+        (decf (house-coin ph) 90)
+        (if (d:rng-chance (camp-rng camp) chance)
+            (progn
+              (reveal-around camp pid (city-q tgt-c) (city-r tgt-c) 4)
+              (when gov (setf (officer-loyalty gov) (max 12 (- (officer-loyalty gov) 18))))
+              (if (and gov (< (officer-loyalty gov) 32) (> (length rcities) 1))
+                  (let ((dmsg (format nil "CITY DEFECTED! Spymaster ~a subverted Gov. ~a — ~a raised your Banner!"
+                                      (officer-name spy) (officer-name gov) (city-name tgt-c))))
+                    (setf (city-house-id tgt-c) pid
+                          (city-wonder-turns tgt-c) 0
+                          (officer-house-id gov) pid
+                          (officer-loyalty gov) 72)
+                    (w:do-hex-ring-within (hx (camp-map camp) (city-q tgt-c) (city-r tgt-c) 2)
+                      (when (eql (w:hex-owner hx) rival-id)
+                        (setf (w:hex-owner hx) pid (w:hex-city-id hx) (city-id tgt-c))))
+                    (claim-commandery camp tgt-c)
+                    (refresh-supply-tethers camp)
+                    (push dmsg (camp-dispatch camp))
+                    (record-chronicle camp :city dmsg)
+                    (values :defected dmsg))
+                  (let ((smsg (format nil "SPY INTRIGUE! ~a sowed rumors in ~a (Gov. Loy -> ~d%) & scouted walls!"
+                                      (officer-name spy) (city-name tgt-c)
+                                      (if gov (officer-loyalty gov) (max 12 (- gov-loy 18))))))
+                    (push smsg (camp-dispatch camp))
+                    (record-chronicle camp :decree smsg)
+                    (values :subverted smsg))))
+            (let ((fmsg (format nil "Spymaster ~a slipped out of ~a quietly; rumors failed to take root."
+                                (officer-name spy) (city-name tgt-c))))
+              (push fmsg (camp-dispatch camp))
+              (values :failed fmsg)))))))
 
 (defun recruit-regional-officer (camp city-id)
   (let* ((c (find-city camp city-id))

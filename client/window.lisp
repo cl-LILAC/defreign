@@ -1376,9 +1376,9 @@
          ;; Live 3D Sculpted Rival Warlord Bust & Cultural Dossier Card!
          (let ((sel-h (and (plusp cnt) (nth sel items))))
            (when sel-h
-             (let* ((cw-card 336) (ch-card 396)
+             (let* ((cw-card 336) (ch-card 424)
                     (cx-card (+ bx bw (- cw-card) -18))
-                    (cy-card (+ by 72))
+                    (cy-card (+ by 62))
                     (cdef (d:find-culture (s:house-culture-id sel-h)))
                     (tr (s:house-treaty-with camp pid (s:house-id sel-h)))
                     (r-off (first (s:house-officers camp (s:house-id sel-h))))
@@ -1463,7 +1463,8 @@
                      (dbtn (+ cx-card 14)  (+ cy-card 322) 150 "[R] Tribute +100" #x242618ee +gold+ :rt)
                      (dbtn (+ cx-card 172) (+ cy-card 322) 150 "[L] Vassalize"    #x1b2624ee +jade+ :lt)
                      (dbtn (+ cx-card 14)  (+ cy-card 356) 150 "[X] War / Peace"  #x2c1614ee +bad+  :x)
-                     (dbtn (+ cx-card 172) (+ cy-card 356) 150 "[A] Cycle Treaty" #x1c2220ee +ink+  :a))))))))
+                     (dbtn (+ cx-card 172) (+ cy-card 356) 150 "[A] Cycle Treaty" #x1c2220ee +ink+  :a)
+                     (dbtn (+ cx-card 14)  (+ cy-card 388) 308 "[T] Spy Rumor & Subvert (-90C)" #x261a2aee +gold+ :tax))))))))
         (4 ;; COMMANDERY CITIES, 4 VICTORY PATHS & CONTINENTAL POWER RANKINGS CARD
          (let* ((all-c (max 1 (length (s:camp-cities camp))))
                 (my-c (length items))
@@ -3531,6 +3532,14 @@
                    (progn (au:play-sfx :oath)
                           (setf (status-line v) (format nil "Forged Imperial Alliance with ~a (-120C)!" (s:house-name cur))))
                    (setf (status-line v) "Alliance requires 120 Coin + Trade Pact (or Bamboo-Slip Envoys tech).")))))
+           (:tax
+            (when (and (= tab 3) cur)
+              (multiple-value-bind (st msg) (s:dispatch-spy-rumor camp (s:house-id cur))
+                (if st
+                    (progn
+                      (au:play-sfx (case st (:defected :oath) (:subverted :scroll) (t :click)))
+                      (setf (dirty-3d v) t (bust-foe-for v) nil (status-line v) msg))
+                    (setf (status-line v) "Spy Intrigue requires 90 Coin and a Rival House with cities.")))))
            (:gov
             (cond
               ((= tab 1)
