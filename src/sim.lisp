@@ -25,7 +25,7 @@
    :player-can-forecast-omen-p :rivers-frozen-p
    :camp-map :camp-houses :camp-cities :camp-armies :camp-officers
    :camp-pending-clashes :camp-dispatch :camp-victory :camp-victory-reason :camp-history
-   :camp-chronicle :camp-snapshots :camp-dilemma :camp-census-cd :record-chronicle :record-map-snapshot
+   :camp-chronicle :camp-snapshots :camp-dilemma :camp-census-cd :camp-banquet-cd :record-chronicle :record-map-snapshot
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
@@ -35,7 +35,7 @@
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :choose-tactical-formation
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
-   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :imperial-census-edict :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
+   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :imperial-census-edict :host-imperial-banquet :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
    :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :toggle-army-forced-march :requisition-field-rations :banner-refit-count :refit-banner-arms :banner-pave-hex :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :royal-marriage-pact :call-ally-to-war :integrate-vassal :demand-tribute :negotiate-reparations-peace :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
@@ -158,6 +158,7 @@
   (snapshots nil :type list)        ; chronological list of (year season ((q r house-id) ...))
   (dilemma nil)                     ; active Imperial Court Decree plist or nil
   (census-cd 0 :type fixnum)        ; Imperial Grand Census & Military Draft cooldown (12 seasons)
+  (banquet-cd 0 :type fixnum)       ; Imperial Grand Court Banquet cooldown (8 seasons)
   (next-id 1 :type fixnum))
 
 (defun record-chronicle (camp kind text)
@@ -2107,6 +2108,33 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
          (record-chronicle camp :decree msg)
          (values t msg))))))
 
+(defun host-imperial-banquet (camp &optional house-id)
+  "RotK X Imperial Grand Court Banquet: spend 90 Coin (70C w/ Bureaucracy) for +10 Loyalty across ALL Court Officers & +20 Lore (8T CD)."
+  (let* ((hid (or house-id (house-id (player-house camp))))
+         (h (find-house camp hid))
+         (offs (house-officers camp hid))
+         (cost (if (and h (house-has-tech-p h :imperial-bureaucracy)) 70 90)))
+    (cond
+      ((or (null h) (null offs))
+       (values nil "No active Court Officers available to attend the Imperial Banquet."))
+      ((and (house-player-p h) (plusp (camp-banquet-cd camp)))
+       (values nil (format nil "Imperial Court Banquet recovers in ~d season~:p." (camp-banquet-cd camp))))
+      ((< (house-coin h) cost)
+       (values nil (format nil "Imperial Court Banquet requires ~d Coin." cost)))
+      (t
+       (decf (house-coin h) cost)
+       (incf (house-lore h) 20)
+       (dolist (o offs)
+         (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 10))))
+       (when (house-player-p h)
+         (setf (camp-banquet-cd camp) 8))
+       (let ((msg (format nil "IMPERIAL COURT BANQUET! Hosted jade-wine feast (-~dC -> +10 Loy across ~d officer~:p & +20 Lore)!"
+                          cost (length offs))))
+         (when (house-player-p h)
+           (push msg (camp-dispatch camp)))
+         (record-chronicle camp :decree msg)
+         (values t msg))))))
+
 (defun imperial-market-rates (camp &optional house-id)
   "Return (values buy-coin-cost buy-grain-gain sell-grain-cost sell-coin-gain) for the RotK X seasonal Rice Exchange:
    Autumn harvest yields cheap Grain (+105G/-60C); Winter frost yields premium Coin (+80C/-90G)."
@@ -3847,6 +3875,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
     (apply-battle-outcome camp cl))
   (when (plusp (camp-census-cd camp))
     (decf (camp-census-cd camp)))
+  (when (plusp (camp-banquet-cd camp))
+    (decf (camp-banquet-cd camp)))
   (setf (camp-dispatch camp) nil)
   (let ((wm (camp-map camp))
         (season (camp-season camp))
@@ -4434,6 +4464,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                  :dispatch (camp-dispatch camp)
                  :dilemma (camp-dilemma camp)
                  :census-cd (camp-census-cd camp)
+                 :banquet-cd (camp-banquet-cd camp)
                  :victory (camp-victory camp) :victory-reason (camp-victory-reason camp)
                  :hex-deltas hex-deltas
                  :houses (mapcar (lambda (h)
@@ -4509,6 +4540,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                  :dispatch (getf pl :dispatch)
                  :dilemma (getf pl :dilemma)
                  :census-cd (or (getf pl :census-cd) 0)
+                 :banquet-cd (or (getf pl :banquet-cd) 0)
                  :victory (getf pl :victory) :victory-reason (getf pl :victory-reason)
                  :houses (mapcar (lambda (h)
                                    (make-house :id (getf h :id) :name (getf h :name) :culture-id (getf h :culture)
