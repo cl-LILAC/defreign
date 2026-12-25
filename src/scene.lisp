@@ -108,20 +108,26 @@
                  (min 255 (+ sb (if (eq season :winter) 66 10))))))
 
 (defun draw-mountain-3d (surf wx wy z0 season hq hr)
-  "Craggy ink-wash faceted mountain peak + shoulder ridges (no brick texture!)."
+  "Craggy ink-wash faceted mountain peak + shoulder ridges, alpine snow crests & foot pines (0 B/frame)."
   (let* ((mr (if (eq season :winter) 168 118))
          (mg (if (eq season :winter) 178 122))
          (mb (if (eq season :winter) 184 114))
-         (snow-p (member season '(:winter :autumn)))
+         (deep-snow-p (member season '(:winter :autumn)))
          (ox (if (evenp (+ hq hr)) 22f0 -22f0)))
     ;; Main central peak
     (r:draw-cone surf *tex-rock* wx wy z0 86f0 132f0 mr mg mb)
-    ;; Snow / mist cap on upper peak
-    (when snow-p
-      (r:draw-cone surf *tex-ice* wx wy (+ z0 86f0) 32f0 48f0 226 232 230))
-    ;; Flanking jagged shoulder crags
+    ;; Porcelain snow-crest summit (deeper in Autumn/Winter, crisp alpine cap in Spring/Summer!)
+    (if deep-snow-p
+        (r:draw-cone surf *tex-ice* wx wy (+ z0 82f0) 35f0 52f0 232 238 236)
+        (r:draw-cone surf *tex-ice* wx wy (+ z0 98f0) 24f0 36f0 226 234 232))
+    ;; Flanking jagged shoulder crags (with winter snow dusting on shoulder in Winter!)
     (r:draw-cone surf *tex-rock* (+ wx ox) (+ wy 24f0) z0 52f0 84f0 (- mr 14) (- mg 12) (- mb 10))
-    (r:draw-cone surf *tex-rock* (- wx (* 0.8f0 ox)) (- wy 26f0) z0 46f0 70f0 (- mr 20) (- mg 18) (- mb 14))))
+    (when (eq season :winter)
+      (r:draw-cone surf *tex-ice* (+ wx ox) (+ wy 24f0) (+ z0 54f0) 21f0 31f0 226 234 236))
+    (r:draw-cone surf *tex-rock* (- wx (* 0.8f0 ox)) (- wy 26f0) z0 46f0 70f0 (- mr 20) (- mg 18) (- mb 14))
+    ;; Classic shan-shui miniature crag-foot pine clinging to mountain base
+    (when (zerop (mod (+ (* hq 5) (* hr 3)) 2))
+      (draw-tree-3d surf (- wx (* 1.35f0 ox)) (+ wy 32f0) z0 0.68f0 season))))
 
 (defun draw-city-3d (surf wx wy z0 c camp anim-phase)
   "Multi-tier walled antiquity commandery city with 4 distinct regional 3D architectural styles."
@@ -918,11 +924,37 @@
                                   (r:draw-cone surf *tex-roof* (+ wx 24f0) (+ wy 17f0) (+ z1 18f0) 8f0 6f0 74 78 82)
                                   (r:sprite surf *tex-mist* (+ wx 24f0) (+ wy 17f0) (+ z1 25f0) 14f0 250 194 92 :mode :add :alpha 135))))))
 
-                      ;; Multi-tier pine groves
+                      ;; Multi-tier pine groves (+ blooming Spring peach-blossom trees & forest wayside shrines!)
                       (when (and (eq (w:hex-terrain hx) :forest) (null (s:city-at camp hq hr)))
                         (draw-tree-3d surf (- wx 30f0) (- wy 14f0) z1 0.95f0 season)
                         (draw-tree-3d surf (+ wx 26f0) (+ wy 14f0) z1 1.15f0 season)
-                        (draw-tree-3d surf (- wx 4f0)  (+ wy 24f0) z1 0.85f0 season))
+                        (if (and (eq season :spring) (zerop (mod (+ hq (* hr 3)) 3)))
+                            ;; Blooming RotK Peach-Blossom tree nestled in the Spring jade pine grove!
+                            (progn
+                              (r:draw-box surf *tex-wood* (- wx 4f0) (+ wy 24f0) z1 5f0 5f0 16f0 104 76 54)
+                              (r:draw-cone surf *tex-foliage* (- wx 4f0) (+ wy 24f0) (+ z1 12f0) 20f0 28f0 228 154 166)
+                              (r:draw-cone surf *tex-foliage* (- wx 4f0) (+ wy 24f0) (+ z1 28f0) 15f0 22f0 246 188 196))
+                            (draw-tree-3d surf (- wx 4f0) (+ wy 24f0) z1 0.85f0 season))
+                        ;; Weathered vermilion wayside forest shrine on quiet woodland trails
+                        (when (and (null (w:hex-improvement hx)) (null (w:hex-deposit hx))
+                                   (zerop (mod (+ (* hq 13) (* hr 7)) 11)))
+                          (r:draw-box surf *tex-cloth* (+ wx 4f0) (- wy 22f0) z1 4f0 4f0 20f0 176 54 42)
+                          (r:draw-box surf *tex-cloth* (+ wx 22f0) (- wy 22f0) z1 4f0 4f0 20f0 176 54 42)
+                          (r:draw-box surf *tex-cloth* (+ wx 13f0) (- wy 22f0) (+ z1 17f0) 26f0 5f0 4f0 188 60 44)
+                          (r:sprite surf *tex-mist* (+ wx 13f0) (- wy 22f0) (+ z1 14f0) 16f0 250 198 92 :mode :add :alpha 145)))
+
+                      ;; River stepping-stone ford slabs where overland roads meet unbridged rivers
+                      (when (and (eq (w:hex-terrain hx) :river) (not (w:hex-bridge-p hx))
+                                 (not (s:rivers-frozen-p camp))
+                                 (block adj-road
+                                   (w:do-hex-neighbors (nq nr wm hq hr)
+                                     (when (w:hex-road-p (w:hex-at wm nq nr))
+                                       (return-from adj-road t)))
+                                   nil))
+                        (r:with-z-bias (surf 46f0)
+                          (r:draw-box surf *tex-stone* (- wx 22f0) (- wy 6f0) (+ z1 1f0) 16f0 12f0 4f0 178 176 164)
+                          (r:draw-box surf *tex-stone* wx (+ wy 4f0) (+ z1 1f0) 18f0 13f0 4f0 184 182 170)
+                          (r:draw-box surf *tex-stone* (+ wx 22f0) (- wy 4f0) (+ z1 1f0) 15f0 12f0 4f0 174 172 160)))
 
                       ;; Local Summer fireflies dancing low over sparkling rivers and shaded forest groves!
                       (when (and (eq season :summer)
