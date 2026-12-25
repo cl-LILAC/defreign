@@ -1685,7 +1685,7 @@
                     (if (officer-has-trait-p dg :iron-wall) 1.25f0 1.0f0))))
     (b:make-battle*
      :seed (d:next-u32 (camp-rng camp))
-     :arena arena :season (camp-season camp) :omen (camp-omen camp)
+     :arena arena :terrain (w:hex-terrain hx) :season (camp-season camp) :omen (camp-omen camp)
      :att-name (army-name att-a) :def-name (if def-a (army-name def-a) (city-name def-c))
      :att-gen-name (if ag (officer-name ag) (army-name att-a))
      :def-gen-name (if dg (officer-name dg) (if def-c (format nil "~a Captain" (city-name def-c)) "Garrison Captain"))

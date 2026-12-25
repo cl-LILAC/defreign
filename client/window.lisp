@@ -1883,7 +1883,11 @@
                                       (t (when (eq (b:battle-season bat) :winter) "Winter Wind (-12% Range/+6% Inf)")))
                                     (when (< (b:battle-att-morale bat) 90f0) "Low Supply Morale")
                                     (when (eq (b:battle-arena bat) :ford) "Bridge Chokepoint")
-                                    (when (eq (b:battle-arena bat) :water) "Deck Boarding Melee"))))
+                                    (when (eq (b:battle-arena bat) :water) "Deck Boarding Melee")
+                                    (when (and (eq (b:battle-arena bat) :field) (eq (b:battle-terrain bat) :forest))
+                                      "Forest Cover (+15% Def HP)")
+                                    (when (and (eq (b:battle-arena bat) :field) (eq (b:battle-terrain bat) :hill))
+                                      "High Ground (+12% Def ATK)"))))
                     (intel-txt
                       (if mod-parts
                           (format nil "Field Modifiers: ~{~a~^ · ~}" mod-parts)

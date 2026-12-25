@@ -1521,30 +1521,53 @@
              (when (plusp (b:battle-breach-flash bat))
                (r:sprite surf *tex-mist* 38f0 0f0 38f0 140f0 248 184 96 :mode :add :alpha 210)))))
       (t
-       (r:with-z-bias (surf 1400f0)
-         (draw-tiled-quad surf *tex-grass* -480 -300 480 300 0 8 6 gr gg gb :road-band t))
-       ;; Opposing Commander War-Camp Pavilions, Tall War-Standards, Signal Braziers & Flank Palisade Stakes!
-       (let ((ac (b:battle-att-color bat)) (dc (b:battle-def-color bat))
-             (fw (* 3.5f0 (sin (* anim-phase 6.5f0)))))
-         ;; Attacker War-Camp Pavilion & Fluttering Standard
-         (r:draw-box  surf *tex-cloth* -245 -132 0 56 54 28 (first ac) (second ac) (third ac))
-         (r:draw-cone surf *tex-cloth* -245 -132 28 46 28 228 216 188)
-         (r:draw-box  surf *tex-wood*  -205 -126 0 4 4 74 118 88 58)
-         (r:draw-box  surf *tex-cloth* -190 (+ -126f0 fw) 48 28 4 20 (first ac) (second ac) (third ac))
-         (r:sprite    surf *tex-mist*  -205f0 -106f0 26f0 (+ 28f0 (* 4f0 (abs (sin (* anim-phase 7f0))))) 250 184 78 :mode :add :alpha 165)
-         ;; Defender War-Camp Pavilion & Fluttering Standard
-         (r:draw-box  surf *tex-cloth*  245 -132 0 56 54 28 (first dc) (second dc) (third dc))
-         (r:draw-cone surf *tex-cloth*  245 -132 28 46 28 220 212 188)
-         (r:draw-box  surf *tex-wood*   205 -126 0 4 4 74 118 88 58)
-         (r:draw-box  surf *tex-cloth*  190 (+ -126f0 (- fw)) 48 28 4 20 (first dc) (second dc) (third dc))
-         (r:sprite    surf *tex-mist*   205f0 -106f0 26f0 (+ 28f0 (* 4f0 (abs (cos (* anim-phase 7f0))))) 250 184 78 :mode :add :alpha 165)
-         ;; Flank Timber Chevaux-de-Frise Stakes & Ancient Boundary Cairns!
-         (r:draw-box  surf *tex-wood*  -115  128 0 66 10 14 124 88 56)
-         (r:draw-box  surf *tex-wood*   115  128 0 66 10 14 124 88 56)
-         (r:draw-box  surf *tex-stone*   0  -142 0 18 18 36 164 166 156)
-         (r:draw-cone surf *tex-roof*    0  -142 36 18 14 68 74 72)
-         (r:draw-cone surf *tex-rock*  -120 -185 0 38 36 122 124 114)
-         (r:draw-cone surf *tex-rock*   160  185 0 42 32 118 122 112))))
+       (let* ((terr (b:battle-terrain bat))
+              (fr (if (eq terr :forest) (max 60 (- gr 22)) gr))
+              (fg (if (eq terr :forest) (min 220 (+ gg 14)) gg))
+              (fb (if (eq terr :forest) (max 60 (- gb 14)) gb)))
+         (r:with-z-bias (surf 1400f0)
+           (draw-tiled-quad surf (if (eq terr :hill) *tex-rock* *tex-grass*) -480 -300 480 300 0 8 6 fr fg fb :road-band t))
+         ;; Opposing Commander War-Camp Pavilions, Tall War-Standards, Signal Braziers & Terrain Features!
+         (let ((ac (b:battle-att-color bat)) (dc (b:battle-def-color bat))
+               (fw (* 3.5f0 (sin (* anim-phase 6.5f0)))))
+           ;; Attacker War-Camp Pavilion & Fluttering Standard
+           (r:draw-box  surf *tex-cloth* -245 -132 0 56 54 28 (first ac) (second ac) (third ac))
+           (r:draw-cone surf *tex-cloth* -245 -132 28 46 28 228 216 188)
+           (r:draw-box  surf *tex-wood*  -205 -126 0 4 4 74 118 88 58)
+           (r:draw-box  surf *tex-cloth* -190 (+ -126f0 fw) 48 28 4 20 (first ac) (second ac) (third ac))
+           (r:sprite    surf *tex-mist*  -205f0 -106f0 26f0 (+ 28f0 (* 4f0 (abs (sin (* anim-phase 7f0))))) 250 184 78 :mode :add :alpha 165)
+           ;; Defender War-Camp Pavilion & Fluttering Standard
+           (r:draw-box  surf *tex-cloth*  245 -132 0 56 54 28 (first dc) (second dc) (third dc))
+           (r:draw-cone surf *tex-cloth*  245 -132 28 46 28 220 212 188)
+           (r:draw-box  surf *tex-wood*   205 -126 0 4 4 74 118 88 58)
+           (r:draw-box  surf *tex-cloth*  190 (+ -126f0 (- fw)) 48 28 4 20 (first dc) (second dc) (third dc))
+           (r:sprite    surf *tex-mist*   205f0 -106f0 26f0 (+ 28f0 (* 4f0 (abs (cos (* anim-phase 7f0))))) 250 184 78 :mode :add :alpha 165)
+           ;; Flank Timber Chevaux-de-Frise Stakes & Ancient Boundary Cairns!
+           (r:draw-box  surf *tex-wood*  -115  128 0 66 10 14 124 88 56)
+           (r:draw-box  surf *tex-wood*   115  128 0 66 10 14 124 88 56)
+           (r:draw-box  surf *tex-stone*   0  -142 0 18 18 36 164 166 156)
+           (r:draw-cone surf *tex-roof*    0  -142 36 18 14 68 74 72)
+           (case terr
+             (:forest
+              ;; Shaded Woodland Ambush Arena: Flanking 3D Pine Groves along North & South Perimeter!
+              (draw-tree-3d surf -220 -195 0 1.25f0 season)
+              (draw-tree-3d surf -115 -185 0 1.15f0 season)
+              (draw-tree-3d surf   85 -190 0 1.20f0 season)
+              (draw-tree-3d surf  210 -195 0 1.25f0 season)
+              (draw-tree-3d surf -240  175 0 1.15f0 season)
+              (draw-tree-3d surf  -75  182 0 1.05f0 season)
+              (draw-tree-3d surf  155  178 0 1.20f0 season)
+              (draw-tree-3d surf  265  165 0 1.10f0 season))
+             (:hill
+              ;; High-Ground Hilltop Arena: Craggy Basalt Outcrops & Terraced Stone Escarpment!
+              (r:draw-cone surf *tex-rock* -165 -185 0 58 54 128 130 122)
+              (r:draw-cone surf *tex-rock*  145 -185 0 72 68 134 136 126)
+              (r:draw-cone surf *tex-rock*  275 -165 0 64 62 126 128 120)
+              (r:draw-cone surf *tex-rock*  255  165 0 58 52 122 124 116)
+              (r:draw-box  surf *tex-stone* 190 0 0 165 210 8 144 142 132))
+             (t
+              (r:draw-cone surf *tex-rock*  -120 -185 0 38 36 122 124 114)
+              (r:draw-cone surf *tex-rock*   160  185 0 42 32 118 122 112)))))))
 
     ;; Sculpted 3D Squad Blocks with Era 1-4 Visual Evolution, Gilded Captains & Unit-Arm Battle Standards!
     (let ((done-p (b:battle-done-p bat))
