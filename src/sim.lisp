@@ -1735,79 +1735,92 @@ on a multi-city rival. Returns (values status message) where status is :defected
         (dolist (c cities) (reveal-around camp (house-id ph) (city-q c) (city-r c) 4))))
 
     ;; 4. Banner Army Campaign Orders (Relieve Besieged Home/Allied Cities, Excavate Monoliths, Storm War Targets!)
-    (dolist (a banners)
-      (setf (army-formation a) (d:culture-formation cdef))
-      (when (and (null (army-ritual a)) (house-has-tech-p h :wind-calling))
-        (setf (army-ritual a) (if (eq cid :marsh-starseers) :battle-fog :wind-fire)))
-      (let* ((besieged-home (find-if (lambda (c) (plusp (city-besieged-turns c))) cities))
-             (besieged-ally (find-if (lambda (c)
-                                       (and (plusp (city-besieged-turns c))
-                                            (not (eql (city-house-id c) hid))
-                                            (member (house-treaty-with camp hid (city-house-id c)) '(:alliance :vassal))))
-                                     (camp-cities camp)))
-             (wonder-threat (find-if (lambda (ec)
-                                       (and (city-wonder-p ec)
-                                            (not (eql (city-house-id ec) hid))
-                                            (not (member (house-treaty-with camp hid (city-house-id ec))
-                                                         '(:vassal :alliance)))))
-                                     (camp-cities camp)))
-             (war-enemy-cities
-              (remove-if-not (lambda (ec)
-                               (and (not (eql (city-house-id ec) hid))
-                                    (eq (house-treaty-with camp hid (city-house-id ec)) :war)))
-                             (camp-cities camp)))
-             (target-ec (or wonder-threat
-                            (car (sort (copy-list war-enemy-cities) #'<
-                                       :key (lambda (ec) (w:hex-distance (army-q a) (army-r a) (city-q ec) (city-r ec)))))))
-             (monolith (block mono-scan
-                         (w:do-hex-ring-within (hx wm (army-q a) (army-r a) 9)
-                           (when (and (eq (w:hex-deposit hx) :monolith)
-                                      (eq (w:hex-ruin-state hx) :unexcavated))
-                             (return-from mono-scan hx)))
-                         nil))
-             (bandit-hx (block bandit-scan
-                          (w:do-hex-ring-within (hx wm (army-q a) (army-r a) 6)
-                            (when (eq (w:hex-improvement hx) :bandit-camp)
-                              (return-from bandit-scan hx)))
-                          nil)))
+    (when banners
+      (let* ((besieged-home (dolist (c cities nil) (when (plusp (city-besieged-turns c)) (return c))))
+             (besieged-ally (dolist (c (camp-cities camp) nil)
+                              (when (and (plusp (city-besieged-turns c))
+                                         (not (eql (city-house-id c) hid))
+                                         (member (house-treaty-with camp hid (city-house-id c)) '(:alliance :vassal)))
+                                (return c))))
+             (wonder-threat (dolist (ec (camp-cities camp) nil)
+                              (when (and (city-wonder-p ec)
+                                         (not (eql (city-house-id ec) hid))
+                                         (not (member (house-treaty-with camp hid (city-house-id ec))
+                                                      '(:vassal :alliance))))
+                                (return ec))))
+             (war-enemy-cities nil))
         (when (and wonder-threat (not (eq (house-treaty-with camp hid (city-house-id wonder-threat)) :war)))
           (set-treaty camp hid (city-house-id wonder-threat) :war)
           (push (format nil "ANTI-WONDER COALITION! ~a marches to contest ~a's Mandate Grand Wonder!"
                         (house-name h) (city-name wonder-threat))
                 (camp-dispatch camp)))
-        (cond
-          (besieged-home
-           (setf (army-target-q a) (city-q besieged-home) (army-target-r a) (city-r besieged-home)))
-          ((and besieged-ally (>= (army-morale a) 60))
-           (setf (army-target-q a) (city-q besieged-ally) (army-target-r a) (city-r besieged-ally)))
-          ((and bandit-hx (>= (army-morale a) 55) (>= (length (army-squads a)) 2))
-           (setf (army-target-q a) (w:hex-q bandit-hx) (army-target-r a) (w:hex-r bandit-hx)))
-          ((and target-ec
-                (>= (army-morale a) (if (>= (city-wall-level target-ec) 2) 68 62))
-                (>= (army-supply a) 50)
-                (if (>= (city-wall-level target-ec) 2)
-                    (or (>= (length (army-squads a)) 4)
-                        (some (lambda (uid) (let ((u (d:find-unit uid))) (and u (eq (d:unit-arm u) :siege))))
-                              (army-squads a)))
-                    (>= (length (army-squads a)) 3)))
-           (setf (army-target-q a) (city-q target-ec) (army-target-r a) (city-r target-ec)))
-          ((and cities (< (army-morale a) 62))
-           ;; Rally shaken banner back to nearest friendly city to recover morale & supply!
-           (let ((home (car (sort (copy-list cities) #'<
-                                  :key (lambda (c) (w:hex-distance (army-q a) (army-r a) (city-q c) (city-r c)))))))
-             (if (and (= (army-q a) (city-q home)) (= (army-r a) (city-r home)))
-                 (unless (army-embarked-p a)
-                   (setf (army-target-q a) nil (army-target-r a) nil (army-entrenched-p a) t))
-                 (setf (army-target-q a) (city-q home) (army-target-r a) (city-r home)))))
-          ((and (null (army-target-q a)) monolith)
-           (setf (army-target-q a) (w:hex-q monolith) (army-target-r a) (w:hex-r monolith)))
-          ((and (null (army-target-q a)) (not (army-embarked-p a)) (city-at camp (army-q a) (army-r a))
-                (or war-enemy-cities (< (army-morale a) 88)))
-           ;; Dig in to guard commandery city with +20% Defensive HP & boosted morale recovery!
-           (setf (army-entrenched-p a) t))
-          ((null (army-target-q a))
-           (let ((step (d:rng-pick rng (w:hex-neighbors wm (army-q a) (army-r a)))))
-             (when step (setf (army-target-q a) (car step) (army-target-r a) (cdr step))))))))))
+        (dolist (ec (camp-cities camp))
+          (when (and (not (eql (city-house-id ec) hid))
+                     (eq (house-treaty-with camp hid (city-house-id ec)) :war))
+            (push ec war-enemy-cities)))
+        (setf war-enemy-cities (nreverse war-enemy-cities))
+        (dolist (a banners)
+          (setf (army-formation a) (d:culture-formation cdef))
+          (when (and (null (army-ritual a)) (house-has-tech-p h :wind-calling))
+            (setf (army-ritual a) (if (eq cid :marsh-starseers) :battle-fog :wind-fire)))
+          (let ((aq (army-q a)) (ar (army-r a)))
+            (cond
+              (besieged-home
+               (setf (army-target-q a) (city-q besieged-home) (army-target-r a) (city-r besieged-home)))
+              ((and besieged-ally (>= (army-morale a) 60))
+               (setf (army-target-q a) (city-q besieged-ally) (army-target-r a) (city-r besieged-ally)))
+              (t
+               (let* ((bandit-hx (when (and (>= (army-morale a) 55) (>= (length (army-squads a)) 2))
+                                   (block bandit-scan
+                                     (w:do-hex-ring-within (hx wm aq ar 6)
+                                       (when (eq (w:hex-improvement hx) :bandit-camp)
+                                         (return-from bandit-scan hx)))
+                                     nil)))
+                      (target-ec (when (null bandit-hx)
+                                   (or wonder-threat
+                                       (let ((best nil) (best-d 999999))
+                                         (dolist (ec war-enemy-cities best)
+                                           (let ((d (w:hex-distance aq ar (city-q ec) (city-r ec))))
+                                             (when (< d best-d) (setf best-d d best ec)))))))))
+                 (cond
+                   (bandit-hx
+                    (setf (army-target-q a) (w:hex-q bandit-hx) (army-target-r a) (w:hex-r bandit-hx)))
+                   ((and target-ec
+                         (>= (army-morale a) (if (>= (city-wall-level target-ec) 2) 68 62))
+                         (>= (army-supply a) 50)
+                         (if (>= (city-wall-level target-ec) 2)
+                             (or (>= (length (army-squads a)) 4)
+                                 (some (lambda (uid) (let ((u (d:find-unit uid))) (and u (eq (d:unit-arm u) :siege))))
+                                       (army-squads a)))
+                             (>= (length (army-squads a)) 3)))
+                    (setf (army-target-q a) (city-q target-ec) (army-target-r a) (city-r target-ec)))
+                   ((and cities (< (army-morale a) 62))
+                    ;; Rally shaken banner back to nearest friendly city to recover morale & supply!
+                    (let ((home nil) (best-d 999999))
+                      (dolist (c cities)
+                        (let ((d (w:hex-distance aq ar (city-q c) (city-r c))))
+                          (when (< d best-d) (setf best-d d home c))))
+                      (if (and (= aq (city-q home)) (= ar (city-r home)))
+                          (unless (army-embarked-p a)
+                            (setf (army-target-q a) nil (army-target-r a) nil (army-entrenched-p a) t))
+                          (setf (army-target-q a) (city-q home) (army-target-r a) (city-r home)))))
+                   ((null (army-target-q a))
+                    (let ((monolith (block mono-scan
+                                      (w:do-hex-ring-within (hx wm aq ar 9)
+                                        (when (and (eq (w:hex-deposit hx) :monolith)
+                                                   (eq (w:hex-ruin-state hx) :unexcavated))
+                                          (return-from mono-scan hx)))
+                                      nil)))
+                      (cond
+                        (monolith
+                         (setf (army-target-q a) (w:hex-q monolith) (army-target-r a) (w:hex-r monolith)))
+                        ((and (not (army-embarked-p a)) (city-at camp aq ar)
+                              (or war-enemy-cities (< (army-morale a) 88)))
+                         ;; Dig in to guard commandery city with +20% Defensive HP & boosted morale recovery!
+                         (setf (army-entrenched-p a) t))
+                        (t
+                         (let ((step (d:rng-pick rng (w:hex-neighbors wm aq ar))))
+                           (when step (setf (army-target-q a) (car step) (army-target-r a) (cdr step))))))))))))))))))
 
 ;;; ==================== WEGO TURN RESOLUTION ====================
 (defun excavate-monolith (camp a hx)
@@ -2181,7 +2194,7 @@ on a multi-city rival. Returns (values status message) where status is :defected
           :looted-relic (let ((rd (and loot-rid (d:find-relic loot-rid)))) (and rd (d:relic-name rd)))
           :highlights (subseq (b:battle-log bat) 0 (min 3 (length (b:battle-log bat)))))))
 
-(defun apply-battle-outcome (camp clash)
+(defun apply-battle-outcome (camp clash &key (refresh-supply-p t))
   "Apply finished battle result to armies, cities, officer captives, and relics."
   (let* ((bat (clash-battle clash))
          (att (find-army camp (clash-att-army-id clash)))
@@ -2326,7 +2339,7 @@ on a multi-city rival. Returns (values status message) where status is :defected
             (push (format nil "~a was repulsed at (~d,~d) and fell back." (army-name att) (clash-q clash) (clash-r clash))
                   (camp-dispatch camp)))))
     (setf (camp-pending-clashes camp) (remove clash (camp-pending-clashes camp)))
-    (refresh-supply-tethers camp)
+    (when refresh-supply-p (refresh-supply-tethers camp))
     bat))
 
 (defun levy-emergency-squad (camp city-id &key (cost 140))
@@ -2361,7 +2374,7 @@ on a multi-city rival. Returns (values status message) where status is :defected
               (refresh-supply-tethers camp)
               na))))))
 
-(defun complete-city-build (camp c item)
+(defun complete-city-build (camp c item &key (refresh-supply-p t))
   (let* ((bid (car item)) (coords (cdr item))
          (h (find-house camp (city-house-id c)))
          (wm (camp-map camp))
@@ -2373,7 +2386,7 @@ on a multi-city rival. Returns (values status message) where status is :defected
            (setf (w:hex-improvement target) bid)
            (when (eq bid :river-port) (setf (city-port-p c) t))
            (when (eq bid :watchtower) (reveal-around camp (house-id h) (w:hex-q target) (w:hex-r target) 5))
-           (when (eq bid :frontier-fort) (refresh-supply-tethers camp)))))
+           (when (and refresh-supply-p (eq bid :frontier-fort)) (refresh-supply-tethers camp)))))
       (:stone-road
        (let ((target (or hx (pick-tile-for-build camp c bid))))
          (when target
@@ -2385,7 +2398,7 @@ on a multi-city rival. Returns (values status message) where status is :defected
                    (dolist (nb (w:hex-neighbors wm (w:hex-q target) (w:hex-r target)))
                      (let ((nhx (w:hex-at wm (car nb) (cdr nb))))
                        (when (eq (w:hex-terrain nhx) :river) (setf (w:hex-bridge-p nhx) t)))))))
-           (refresh-supply-tethers camp))))
+           (when refresh-supply-p (refresh-supply-tethers camp)))))
       (:granary (setf (city-granary-p c) t))
       (:academy (setf (city-academy-p c) t))
       (:citadel-walls (setf (city-wall-level c) (min 3 (1+ (city-wall-level c)))))
@@ -2427,12 +2440,12 @@ on a multi-city rival. Returns (values status message) where status is :defected
                                                   (< (length (army-squads a)) 6)
                                                   (<= (w:hex-distance (city-q c) (city-r c) (army-q a) (army-r a)) 2)))
                                  (camp-armies camp)))
-              (banner-cnt (count-if (lambda (a) (eq (army-kind a) :banner)) (house-armies camp (house-id h)))))
+              (banner-cnt (count-house-banners camp (house-id h))))
          (when udef
            (cond
              (existing
               (setf (army-squads existing) (append (army-squads existing) (list (d:unit-id udef)))))
-             ((< banner-cnt (min 6 (+ 1 (length (house-cities camp (house-id h))))))
+             ((< banner-cnt (min 6 (+ 1 (count-house-cities camp (house-id h)))))
               (let ((g (spawn-officer camp (house-id h) :role :general)))
                 (push (make-army :id (fresh-id camp) :name (format nil "~a Banner" (city-name c))
                                  :house-id (house-id h) :kind :banner
@@ -2607,7 +2620,9 @@ on a multi-city rival. Returns (values status message) where status is :defected
   (setf (camp-dispatch camp) nil)
   (let ((wm (camp-map camp))
         (season (camp-season camp))
-        (omen-def (d:find-omen (camp-omen camp))))
+        (omen-def (d:find-omen (camp-omen camp)))
+        (battle-refreshed-p nil)
+        (build-supply-dirty-p nil))
     ;; 1. Run AI & delegated player Governors
     (dolist (h (camp-houses camp))
       (if (house-player-p h)
@@ -2655,7 +2670,9 @@ on a multi-city rival. Returns (values status message) where status is :defected
                              (and other (house-player-p (find-house camp (army-house-id other))))
                              (and ecity (house-player-p (find-house camp (city-house-id ecity)))))
                          (push cl (camp-pending-clashes camp))
-                         (apply-battle-outcome camp cl)))
+                         (progn
+                           (apply-battle-outcome camp cl :refresh-supply-p nil)
+                           (setf battle-refreshed-p t))))
                    (return))
                   ;; Peaceful/Allied foreign army or city blocks passage without fighting
                   (foe-hid
@@ -2675,6 +2692,9 @@ on a multi-city rival. Returns (values status message) where status is :defected
                      (setf (army-target-q a) nil (army-target-r a) nil)
                      (return))))))))))
 
+    ;; Refresh supply tethers ONCE after all Step 2 AI-vs-AI clashes (exact match before Step 2b raid check!)
+    (when battle-refreshed-p (refresh-supply-tethers camp))
+
     ;; 2b. Active Enemy Supply-Caravan Raiding: Banner standing on a warring foe's Grain Tether plunders +35 Grain!
     (dolist (a (camp-armies camp))
       (when (eq (army-kind a) :banner)
@@ -2685,7 +2705,9 @@ on a multi-city rival. Returns (values status message) where status is :defected
               (when (and (not (eql (army-house-id ea) (house-id h)))
                          (eq (army-kind ea) :banner)
                          (eq (house-treaty-with camp (house-id h) (army-house-id ea)) :war)
-                         (find-if (lambda (p) (and (= (car p) aq) (= (cdr p) ar))) (army-supply-path ea)))
+                         (dolist (p (army-supply-path ea) nil)
+                           (when (and (= (the fixnum (car p)) aq) (= (the fixnum (cdr p)) ar))
+                             (return t))))
                 (let* ((steppe-p (eq (house-culture-id h) :steppe-horselords))
                        (g-loot (if steppe-p 50 35))
                        (c-loot (if steppe-p 20 0)))
@@ -2719,7 +2741,7 @@ on a multi-city rival. Returns (values status message) where status is :defected
                               (city-name c) (army-name besieger) (city-besieged-turns c))
                       (camp-dispatch camp))))
             (setf (city-besieged-turns c) 0))))
-    (refresh-supply-tethers camp)
+    (unless battle-refreshed-p (refresh-supply-tethers camp))
     (dolist (a (camp-armies camp))
       (let ((h (find-house camp (army-house-id a))))
         (if (zerop (army-supply a))
@@ -2735,7 +2757,7 @@ on a multi-city rival. Returns (values status message) where status is :defected
     (dolist (h (camp-houses camp))
       (let* ((hid (house-id h))
              (g 6) (s 6) (co 8) (lo 6)
-             (banners (count-if (lambda (a) (eq (army-kind a) :banner)) (house-armies camp hid))))
+             (banners (count-house-banners camp hid)))
         (dolist (c (house-cities camp hid))
           (when (city-wonder-p c)
             (incf (city-wonder-turns c))
@@ -2802,7 +2824,9 @@ on a multi-city rival. Returns (values status message) where status is :defected
                 (when (and bdef (>= (city-prod-bank c) (d:build-cost bdef)))
                   (decf (city-prod-bank c) (d:build-cost bdef))
                   (pop (city-queue c))
-                  (complete-city-build camp c head))))))
+                  (when (member (car head) '(:frontier-fort :stone-road))
+                    (setf build-supply-dirty-p t))
+                  (complete-city-build camp c head :refresh-supply-p nil))))))
         ;; Trade Pact & Alliance Diplomatic Dividends!
         (dolist (tr (house-treaties h))
           (case (cdr tr)
@@ -2851,6 +2875,7 @@ on a multi-city rival. Returns (values status message) where status is :defected
                                                 (every (lambda (pr) (house-has-tech-p h pr)) (d:tech-prereqs nt))))
                                          d:*canon-techs*))))
                   (setf (house-active-tech h) (and next (d:tech-id next))))))))))
+    (when build-supply-dirty-p (refresh-supply-tethers camp))
 
     ;; 5. Mortal Officer Aging, Loyalty/Ambition Revolt Rumors & Protégés
     (let ((new-year-p (eq season :winter)))

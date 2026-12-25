@@ -666,15 +666,18 @@
              (type (simple-array t (*)) hexes))
     (cond
       ((= (aref vgen target-idx) gen)
-       (let ((dist (aref dists target-idx))
-             (path nil)
-             (p target-idx))
-         (declare (type fixnum dist p))
-         (loop while (>= p 0) do
-           (multiple-value-bind (pr pq) (floor p w)
-             (push (cons pq pr) path))
-           (setf p (aref parents p)))
-         (values (if (<= dist (- max-range 2)) 100 60) path)))
+       (let ((dist (aref dists target-idx)))
+         (declare (type fixnum dist))
+         (if (zerop dist)
+             (values 100 (list (cons aq ar)))
+             (let ((path nil)
+                   (p target-idx))
+               (declare (type fixnum p))
+               (loop while (>= p 0) do
+                 (multiple-value-bind (pr pq) (floor p w)
+                   (push (cons pq pr) path))
+                 (setf p (aref parents p)))
+               (values (if (<= dist (- max-range 2)) 100 60) path)))))
       ((= (aref bgen target-idx) gen)
        (values 0 nil))
       (t
