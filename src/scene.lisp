@@ -1568,6 +1568,7 @@
          (captive-p (not (null (s:officer-captive-by off))))
          (vet-p   (or (>= (s:officer-val off) 84) (>= (s:officer-cmd off) 86)))
          (hero-p  (or (>= (s:officer-wins off) 2) (plusp (s:officer-duels off))))
+         (oath-p  (and (not captive-p) (not (null (s:officer-oath-ids off)))))
          (low-loy (< (s:officer-loyalty off) 55))
          (hr (cond (elder-p 216) (aging-p 174) (t 40)))
          (hg (cond (elder-p 218) (aging-p 176) (t 38)))
@@ -1596,11 +1597,12 @@
                    ((eq cul :mountain-smiths)   (if vet-p 98 168))
                    ((eq cul :marsh-starseers)   210)
                    (vet-p 88)  (is-astro 182) (is-gov 84)  (t 138))))
-    ;; Role, Culture, Captive, Relic & loyalty expressive studio aura behind shoulders!
+    ;; Role, Culture, Captive, Sworn Oath, Relic & loyalty expressive studio aura behind shoulders!
     (cond
       (captive-p             (r:sprite surf *tex-mist* 0f0 -42f0 74f0 175f0 72 86 112 :mode :mix :alpha 120))
       (low-loy               (r:sprite surf *tex-mist* 0f0 -42f0 74f0 175f0 198 72 52 :mode :mix :alpha 135))
       ((s:officer-relic off) (r:sprite surf *tex-mist* 0f0 -42f0 78f0 185f0 246 206 94 :mode :mix :alpha 145))
+      (oath-p                (r:sprite surf *tex-mist* 0f0 -42f0 78f0 180f0 232 194 96 :mode :mix :alpha 135))
       ((or is-astro (eq cul :marsh-starseers))
                              (r:sprite surf *tex-mist* 0f0 -42f0 74f0 175f0 78 164 148 :mode :mix :alpha 135))
       ((eq cul :steppe-horselords)
@@ -1608,6 +1610,9 @@
       ((eq cul :mountain-smiths)
                              (r:sprite surf *tex-mist* 0f0 -42f0 74f0 170f0 112 126 146 :mode :mix :alpha 115))
       (t                     (r:sprite surf *tex-mist* 0f0 -42f0 74f0 165f0 94 114 96 :mode :mix :alpha 105)))
+    (when oath-p
+      ;; Subtle ceremonial golden-jade Sworn Brotherhood aura behind shoulders
+      (r:sprite surf *tex-mist* 0f0 -40f0 102f0 140f0 248 214 108 :mode :add :alpha 82))
 
     ;; 1. Sculpted Torso, Culture-Distinct Armor/Robes & Sloped Pauldrons
     (draw-tapered-prism surf *tex-cloth* 0f0 -4f0 8f0 46f0 94f0 46f0 72f0 38f0 rr rg rb)
@@ -1627,6 +1632,16 @@
        (r:draw-box surf *tex-cloth* 0f0 23f0 36f0 6f0 4f0 6f0 242 208 102)))
     (when (and is-astro (not (eq cul :marsh-starseers)))
       (r:draw-box surf *tex-ice* 0f0 22f0 38f0 9f0 4f0 9f0 108 232 212))
+    ;; Sworn Brotherhood Ceremonial Gilded-Crimson Sash & Jade Seal Medallion!
+    (when oath-p
+      (r:draw-line-3d surf *tex-cloth* -32f0 22.5f0 44f0 28f0 22.5f0 14f0 8f0 232 188 86)
+      (r:draw-line-3d surf *tex-cloth* -30f0 23.2f0 43f0 26f0 23.2f0 15f0 4f0 188 58 46)
+      (r:draw-box surf *tex-ice*   -18f0 24.0f0 34f0 9f0 4f0 9f0 108 234 206)
+      (r:draw-box surf *tex-cloth* -18f0 24.5f0 34f0 5f0 4f0 5f0 248 214 104))
+    ;; Equipped Imperial Relic Gilded Throat Clasp & Subtle Amber Shimmer!
+    (when (and (s:officer-relic off) (not captive-p))
+      (r:draw-box surf *tex-cloth* 0f0 24.0f0 46f0 11f0 4f0 8f0 248 210 98)
+      (r:sprite surf *tex-mist* 0f0 25.0f0 46f0 26f0 254 218 112 :mode :add :alpha 135))
     ;; Flared shoulder pauldrons (broad spiked iron for Mountain Smiths, fur-trimmed for Steppe!)
     (let ((pw (if (eq cul :mountain-smiths) 34f0 28f0))
           (ptex (if (or is-astro (eq cul :marsh-starseers) (eq cul :steppe-horselords)) *tex-cloth* *tex-rock*)))
