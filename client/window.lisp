@@ -26,6 +26,7 @@
 (defparameter *tile-builds* #(:terraced-farm :river-port :iron-mine :stone-road :watchtower :frontier-fort))
 (defparameter *city-builds* #(:granary :academy :citadel-walls :settler-expedition
                               :levy-infantry :levy-ranged :levy-cavalry :levy-siege :levy-ritualist :grand-wonder))
+(defparameter *curated-seeds* #(20261224 777001 424242 888888 133799))
 (defconstant +vp-w+ 800)
 (defconstant +vp-h+ 450)
 (defconstant +bust-w+ 144)
@@ -65,6 +66,9 @@
    (place-build-idx :initform 0 :accessor place-build-idx)
    (build-city-id :initform nil :accessor build-city-id)
    (build-idx   :initform 0 :accessor build-idx)
+   (setup-culture-idx :initform 0 :accessor setup-culture-idx)
+   (setup-seed        :initform 20261224 :accessor setup-seed)
+   (setup-preview-map :initform nil :accessor setup-preview-map)
    (wego-anim   :initform 0f0 :accessor wego-anim)
    (anim-phase  :initform 0f0 :accessor anim-phase)
    (status-line :initform "Turn 1 Spring: WASD/L-Stick glides camera freely; A/Space founds Capital; L Radial; R Lenses." :accessor status-line)
@@ -274,7 +278,14 @@
        (list (cons "Cycle Supply Lens"    (lambda () (setf (lens-idx v) 1)))
              (cons "Cycle Loyalty Lens"   (lambda () (setf (lens-idx v) 2)))
              (cons "Open Tech & Court (Y)" (lambda () (setf (view-mode v) :ledger)))
-             (cons "Inspect Lisp Rule (X)" (lambda () (setf (view-mode v) :inspect))))))))
+             (cons "Inspect Lisp Rule (X)" (lambda () (setf (view-mode v) :inspect)))
+             (cons "New Campaign Setup"   (lambda () (open-new-campaign-setup v)))
+             (cons "Field Manual (H)"     (lambda () (setf (view-mode v) :help))))))))
+
+(defun open-new-campaign-setup (v)
+  (setf (setup-preview-map v) (w:make-world-map* (setup-seed v))
+        (view-mode v) :new-campaign
+        (status-line v) "Imperial Dynasty Setup: choose Culture & Continent Seed, [A/Space] Begin Reign!"))
 
 (defun trigger-wego-turn (v)
   (s:end-turn-wego (camp v))
@@ -817,6 +828,65 @@
   (let ((camp (camp v)))
     (case (view-mode v)
       (:radial (paint-radial-wheel v c x y w h))
+      (:new-campaign
+       (let* ((bw (min (- w 40) 924)) (bh (min (- h 104) 440))
+              (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2)))
+              (cultures d:*cultures*)
+              (nc (length cultures))
+              (csel (mod (setup-culture-idx v) nc))
+              (pm (or (setup-preview-map v)
+                      (setf (setup-preview-map v) (w:make-world-map* (setup-seed v)))))
+              (ry (+ by 54)))
+         (lacquer-box c bx by bw bh #x0e1413f6)
+         (canvas-fill-rect c (+ bx 4) (+ by 4) (- bw 8) 3 +gold+)
+         (put c (+ bx 20) (+ by 15) +gold+ "IMPERIAL DYNASTY SETUP · PROCEDURAL ANTIQUITY CAMPAIGN")
+         (canvas-fill-rect c (+ bx 18) (+ by 40) (- bw 36) 1 +inner+)
+         ;; Left Column: 4 Playable Antiquity Cultures
+         (put c (+ bx 20) ry +jade+ "SELECT STARTING CULTURE  [W/S]:") (incf ry 26)
+         (let ((rects nil))
+           (loop for cd in cultures for i from 0
+                 for active = (= i csel)
+                 for col = (d:culture-color cd)
+                 for swatch = (logior (ash (first col) 24) (ash (second col) 16) (ash (third col) 8) #xff) do
+             (lacquer-box c (+ bx 20) ry 436 62 (if active #x1f2d29ff #x141b19ff))
+             (canvas-fill-rect c (+ bx 20) ry 8 62 swatch)
+             (when active (canvas-fill-rect c (+ bx 28) (+ ry 2) 426 2 +gold+))
+             (put c (+ bx 38) (+ ry 8) (if active +gold+ +ink+)
+                  (format nil "~a~a  (~a)" (if active "> " "  ") (d:culture-name cd)
+                          (d:formation-name (d:find-formation (d:culture-formation cd)))))
+             (put c (+ bx 38) (+ ry 34) +muted+
+                  (case (d:culture-id cd)
+                    (:river-bureaucrats "Jade Seal · Crane Wing · River Barges & Bureaucracy")
+                    (:steppe-horselords "Golden Steppe · Iron Wedge · Starts w/ Chariots")
+                    (:mountain-smiths   "Iron Crag · Tortoise Shell · Starts w/ Siege Ram")
+                    (t                  "Pale Marsh · River Ambush · Starts w/ Astrologers")))
+             (push (list (+ bx 20) ry (+ bx 456) (+ ry 62) :new-campaign i) rects)
+             (incf ry 70))
+           (setf (modal-rects v) rects))
+         ;; Right Column: Live 48x32 Procedural Continent Map Preview!
+         (let* ((rx (+ bx 476)) (ry0 (+ by 54))
+                (mw (w:wmap-w pm)) (mh (w:wmap-h pm))
+                (pxw 7) (pxh 7)
+                (mx (+ rx (floor (- (- bw 494) (* mw pxw)) 2)))
+                (my (+ ry0 34)))
+           (put c rx ry0 +gold+ (format nil "CONTINENT SEED: ~d  [Left/Right · R]" (setup-seed v)))
+           (canvas-fill-rect c (- mx 2) (- my 2) (+ (* mw pxw) 4) (+ (* mh pxh) 4) +border+)
+           (dotimes (hr mh)
+             (dotimes (hq mw)
+               (let* ((hx (w:hex-at pm hq hr)) (ter (w:hex-terrain hx))
+                      (col (cond
+                             ((eq (w:hex-deposit hx) :monolith) #x62e2c8ff)
+                             ((eq ter :sea) #x1b4750ff)
+                             ((eq ter :river) #x388c84ff)
+                             ((eq ter :mountain) #x7a807aff)
+                             ((eq ter :forest) #x2e583eff)
+                             ((eq ter :hill) #x6d6a4cff)
+                             (t #x5c6e4aff))))
+                 (canvas-fill-rect c (+ mx (* hq pxw)) (+ my (* hr pxh)) pxw pxh col))))
+           (put c mx (+ my (* mh pxh) 14) +jade+ "48x32 Continent · 5 Rivals · Lone Settler")
+           (put c mx (+ my (* mh pxh) 36) +muted+ "Cyan dots: Ancient Monoliths (Lost Archives)"))
+         (put c (+ bx 20) (+ by bh -30) +gold+
+              "[W/S] Culture · [Left/Right] Seed · [R] Random · [A/Space] Begin Reign · [B] Cancel")))
       (:city-build
        (let* ((ct (and (build-city-id v) (s:find-city camp (build-city-id v))))
               (bw (min (- w 52) 840)) (bh (min (- h 108) 432))
@@ -1241,7 +1311,7 @@
                     for idx from 0
                     do (put c (+ tx 16) (+ ty 8 (* idx 20))
                             (if (or (search "DUEL" ln) (search "shatters" ln)) +gold+ +jade+) ln)))))
-        (unless (member (view-mode v) '(:clash-prompt :battle-result :dilemma :dispatch :inspect :help :victory :ledger :city-build))
+        (unless (member (view-mode v) '(:clash-prompt :battle-result :dilemma :dispatch :inspect :help :victory :ledger :city-build :new-campaign))
           (let ((dw (min 340 (floor (* w 34) 100))))
             (paint-side-drawer v c (- (+ x w) dw 10) (+ y 52) dw (- h 106)))))
 
@@ -1380,7 +1450,27 @@
       (:victory
        (case act
          ((:a :b) (setf (view-mode v) :overland (dirty-3d v) t))
-         (:rt (reset-campaign (logand #xffffffff (get-universal-time))))))
+         (:rt (open-new-campaign-setup v))))
+      (:new-campaign
+       (let ((nc (length d:*cultures*)))
+         (case act
+           (:b (setf (view-mode v) :overland))
+           (:up (au:play-sfx :click) (setf (setup-culture-idx v) (mod (+ (setup-culture-idx v) (1- nc)) nc)))
+           (:down (au:play-sfx :click) (setf (setup-culture-idx v) (mod (1+ (setup-culture-idx v)) nc)))
+           ((:left :lb :right :rb)
+            (let* ((pos (or (position (setup-seed v) *curated-seeds*) 0))
+                   (nxt (mod (+ pos (if (member act '(:left :lb)) (1- (length *curated-seeds*)) 1)) (length *curated-seeds*))))
+              (setf (setup-seed v) (aref *curated-seeds* nxt)
+                    (setup-preview-map v) (w:make-world-map* (setup-seed v)))
+              (au:play-sfx :click)))
+           (:rt
+            (setf (setup-seed v) (logand #x7fffffff (+ 100000 (mod (get-internal-real-time) 8999999)))
+                  (setup-preview-map v) (w:make-world-map* (setup-seed v)))
+            (au:play-sfx :click))
+           ((:a :start)
+            (let ((cid (d:culture-id (nth (mod (setup-culture-idx v) nc) d:*cultures*))))
+              (au:play-sfx :victory)
+              (reset-campaign (setup-seed v) cid))))))
       (:dilemma
        (case act
          (:a
@@ -1595,6 +1685,7 @@
          (:x (au:play-sfx :click) (setf (view-mode v) :inspect (inspect-idx v) 0))
          (:y (au:play-sfx :click) (setf (view-mode v) :ledger (ledger-tab v) 0))
          (:help (au:play-sfx :click) (setf (view-mode v) :help))
+         (:new-game (au:play-sfx :click) (open-new-campaign-setup v))
          (:start (trigger-wego-turn v))
          (:mute (au:toggle-audio)
                 (setf (status-line v) (format nil "Procedural PipeWire SFX: ~:[MUTED~;ON~]" au:*audio-enabled*)))
@@ -1648,6 +1739,7 @@
       (91 :orbit-l) (93 :orbit-r) (45 :tilt-d) (61 :tilt-u)
       (122 :zoom-in) (99 :zoom-out)
       (104 :help) (63 :help)
+      (110 :new-game)
       (103 :gov)
       (109 :mute) (118 :snap) (#xffc2 :save) (#xffc6 :load))))
 
@@ -1680,8 +1772,8 @@
        (setf (drag-orbit-p v) (eql state 1)
              (drag-last-x v) sx (drag-last-y v) sy)
        t)
-      ;; Left click on Radial Wedges, City Build Queue rows, or Imperial Court Decree cards!
-      ((and (eql state 1) (member button '(272 1)) (member (view-mode v) '(:radial :city-build :dilemma)))
+      ;; Left click on Radial Wedges, City Build Queue rows, Court Decree cards, or New Campaign cultures!
+      ((and (eql state 1) (member button '(272 1)) (member (view-mode v) '(:radial :city-build :dilemma :new-campaign)))
        (let ((hit (find-if (lambda (r)
                              (and (eq (fifth r) (view-mode v))
                                   (<= (first r) sx (third r))
@@ -1690,9 +1782,10 @@
          (if hit
              (progn
                (case (fifth hit)
-                 (:radial     (setf (radial-idx v) (sixth hit)) (handle-action v :a))
-                 (:city-build (setf (build-idx v) (sixth hit))  (handle-action v :a))
-                 (:dilemma    (handle-action v (if (eq (sixth hit) :a) :a :b))))
+                 (:radial       (setf (radial-idx v) (sixth hit)) (handle-action v :a))
+                 (:city-build   (setf (build-idx v) (sixth hit))  (handle-action v :a))
+                 (:dilemma      (handle-action v (if (eq (sixth hit) :a) :a :b)))
+                 (:new-campaign (setf (setup-culture-idx v) (sixth hit)) (au:play-sfx :click) (ui-invalidate v)))
                t)
              (call-next-method))))
       ;; Left click on Ledger Tab Bar switches tab directly!
@@ -1984,12 +2077,14 @@
       (ui-invalidate v)
       (live-state))))
 
-(defun reset-campaign (&optional (seed 20261224))
+(defun reset-campaign (&optional (seed 20261224) (player-culture :river-bureaucrats))
   (let ((v (active-reign-view)))
     (when v
-      (setf (camp v) (s:make-campaign* :seed seed)
-            (view-mode v) :overland (active-clash v) nil
-            (bust-for v) nil (dirty-3d v) t)
+      (setf (camp v) (s:make-campaign* :seed seed :player-culture player-culture)
+            (view-mode v) :overland (active-clash v) nil (battle-report v) nil
+            (bust-for v) nil (bust-foe-for v) nil (dirty-3d v) t
+            (status-line v) (format nil "New ~a Campaign (Seed ~d): Found Capital with [A/Space]!"
+                                    (d:culture-name (d:find-culture player-culture)) seed))
       (snap-to-player-start v)
       (ui-invalidate v)
       (live-state))))

@@ -269,6 +269,26 @@
               (check "Accepting rival overture updates treaty to Peace/Vassal and clears dilemma"
                      (and (null (s:camp-dilemma camp))
                           (member (s:house-treaty-with camp ph-id (s:house-id riv)) '(:peace :vassal)))))
-            (setf (s:camp-cities camp) orig-cities)))))))
+            (setf (s:camp-cities camp) orig-cities))))))
+
+  ;; 21. P12 Playable Antiquity Cultures & Complete v2 S-Expr Save/Load (Hex Improvements, Roads, Fog, Dilemmas)
+  (let* ((scamp (s:make-campaign* :seed 777001 :player-culture :steppe-horselords))
+         (sph (s:player-house scamp))
+         (sban (find :banner (s:house-armies scamp (s:house-id sph)) :key #'s:army-kind)))
+    (check "make-campaign* supports choosing Steppe Horse-Lords starting culture & Iron Wedge"
+           (and (eq (s:house-culture-id sph) :steppe-horselords)
+                sban (eq (s:army-formation sban) :iron-wedge)
+                (member :bronze-chariot (s:army-squads sban)))))
+  (let* ((hx (w:hex-at wm 10 10))
+         (sv "build/test-save-v2.lisp"))
+    (setf (w:hex-improvement hx) :frontier-fort (w:hex-road-p hx) t (w:hex-bridge-p hx) t)
+    (s:roll-court-dilemma camp)
+    (s:save-campaign camp sv)
+    (let* ((loaded (s:load-campaign sv))
+           (lhx (w:hex-at (s:camp-map loaded) 10 10)))
+      (check "v2 S-expr save/load preserves hex improvements, roads, bridges & active dilemma"
+             (and (eq (w:hex-improvement lhx) :frontier-fort)
+                  (w:hex-road-p lhx) (w:hex-bridge-p lhx)
+                  (not (null (s:camp-dilemma loaded))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
