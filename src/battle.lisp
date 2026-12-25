@@ -253,8 +253,10 @@
         (incf idx)))
     b))
 
-(defun step-battle (b)
-  "Advance the auto-battler by 1 deterministic tick."
+(defun step-battle (b &key (spawn-vfx-p t))
+  "Advance the auto-battler by 1 deterministic tick.
+When SPAWN-VFX-P is NIL (used by headless RESOLVE-BATTLE-INSTANT), cosmetic
+projectile structs are skipped with 100% bit-identical RNG/HP/morale/outcome."
   (when (battle-done-p b) (return-from step-battle b))
   (incf (battle-tick b))
   (when (plusp (battle-att-ritual-timer b)) (decf (battle-att-ritual-timer b)))
@@ -355,7 +357,7 @@
                    (setf (bsquad-cd u) 14)
                    (let* ((powder-p (eq (bsquad-unit-id u) :bombard))
                           (dmg (* (bsquad-atk u) (if (eq (bsquad-arm u) :siege) 2.4f0 0.85f0))))
-                     (when (member (bsquad-unit-id u) '(:bombard :trebuchet))
+                     (when (and spawn-vfx-p (member (bsquad-unit-id u) '(:bombard :trebuchet)))
                        (let* ((gx (- 42f0 (bsquad-x u))) (gy (- 0f0 (bsquad-y u)))
                               (gd (max 1f0 (sqrt (+ (* gx gx) (* gy gy)))))
                               (lf (max 8 (min 36 (round gd 9.5f0)))))
@@ -396,8 +398,9 @@
                         (dmg (max 3.5f0 (- raw mit))))
                    (decf (bsquad-hp tgt) dmg)
                    (setf (bsquad-hit-flash tgt) 5)
-                   (when (or (member (bsquad-arm u) '(:ranged :siege :ritualist))
-                             (eq (bsquad-unit-id u) :dragoon))
+                   (when (and spawn-vfx-p
+                              (or (member (bsquad-arm u) '(:ranged :siege :ritualist))
+                                  (eq (bsquad-unit-id u) :dragoon)))
                      (let ((lf (max 8 (min 40 (round dist 8.5f0))))
                            (powder-p (not (null (member (bsquad-unit-id u) '(:fire-lancer :bombard :dragoon))))))
                        (push (make-bproj :side (bsquad-side u) :x (bsquad-x u) :y (bsquad-y u)
@@ -407,20 +410,21 @@
                                          :powder-p powder-p)
                              (battle-projectiles b))))))))))))
 
-    ;; Step projectiles in-place (zero list consing per tick!)
-    (let ((prev nil) (cur (battle-projectiles b)))
-      (loop while cur do
-        (let ((p (car cur))
-              (nxt (cdr cur)))
-          (incf (bproj-x p) (bproj-vx p))
-          (incf (bproj-y p) (bproj-vy p))
-          (decf (bproj-life p))
-          (if (plusp (bproj-life p))
-              (setf prev cur)
-              (if prev
-                  (setf (cdr prev) nxt)
-                  (setf (battle-projectiles b) nxt)))
-          (setf cur nxt))))
+    ;; Step projectiles in-place (zero list consing per tick; skipped in headless instant mode)
+    (when (and spawn-vfx-p (battle-projectiles b))
+      (let ((prev nil) (cur (battle-projectiles b)))
+        (loop while cur do
+          (let ((p (car cur))
+                (nxt (cdr cur)))
+            (incf (bproj-x p) (bproj-vx p))
+            (incf (bproj-y p) (bproj-vy p))
+            (decf (bproj-life p))
+            (if (plusp (bproj-life p))
+                (setf prev cur)
+                (if prev
+                    (setf (cdr prev) nxt)
+                    (setf (battle-projectiles b) nxt)))
+            (setf cur nxt)))))
 
     ;; Update morale from surviving squad HP
     (let ((a-cur 0f0) (d-cur 0f0))
@@ -447,8 +451,8 @@
   b)
 
 (defun resolve-battle-instant (b)
-  "Run the exact same STEP-BATTLE loop headlessly for bit-identical Skip."
-  (loop until (battle-done-p b) do (step-battle b))
+  "Run the exact same STEP-BATTLE loop headlessly for bit-identical Skip (zero cosmetic VFX allocs)."
+  (loop until (battle-done-p b) do (step-battle b :spawn-vfx-p nil))
   b)
 
 (defun battle-surviving-squads (b side)
