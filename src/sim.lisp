@@ -29,7 +29,7 @@
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
-   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :army-ambush-ready-p :city-port-blockaded-p :city-trade-winds-bonus :city-road-connected-p :city-road-network-bonus :city-festival-p :city-counter-spy-strength :city-counter-spy-p :house-has-deposit-p
+   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :army-ambush-ready-p :city-port-blockaded-p :city-trade-winds-bonus :city-road-connected-p :city-road-network-bonus :city-prosperity-tier :city-festival-p :city-counter-spy-strength :city-counter-spy-p :house-has-deposit-p
    :count-bandit-camps :maybe-spawn-bandit-camp :suppress-bandit-camp :resolve-bandit-raids
    :house-treaty-with :house-diplomacy-summary :house-warlord-personality :run-continental-diplomacy
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :rival-mandate-threat :choose-tactical-formation
@@ -390,6 +390,19 @@
       (let ((h (find-house camp (city-house-id c))))
         (values (if (and h (house-has-tech-p h :imperial-bureaucracy)) 5 3) 2 1))
       (values 0 0 0)))
+
+(defun city-prosperity-tier (c)
+  "Zero-alloc Civ II / RotK X City Prosperity Tier: returns (values tier label tag coin prod lore).
+Tier 1 Outpost (Pop 1-3), Tier 2 Commandery Town (Pop 4-6: +2C +1P),
+Tier 3 Grand Prefecture (Pop 7-8: +4C +3P +1L), Tier 4 Imperial Metropolis (Pop 9+: +7C +5P +2L)."
+  (declare (optimize (speed 3) (safety 1)))
+  (let ((pop (if c (the fixnum (city-pop c)) 0)))
+    (declare (type fixnum pop))
+    (cond
+      ((>= pop 9) (values 4 "Imperial Metropolis" "MTR" 7 5 2))
+      ((>= pop 7) (values 3 "Grand Prefecture"    "PRF" 4 3 1))
+      ((>= pop 4) (values 2 "Commandery Town"     "TWN" 2 1 0))
+      (t          (values 1 "Frontier Outpost"    "OUT" 0 0 0)))))
 
 (defun city-trade-winds-bonus (camp c &optional (boost-override :unknown))
   "Zero-alloc Seasonal Maritime Trade Winds bonus: returns (values coin lore) for an unblockaded,
@@ -999,6 +1012,10 @@ Signal/Mirror Optics tech (+10), and Court Academy censors (+8)."
                 (incf co twc) (incf lo twl)))
           (multiple-value-bind (rnc rng rnl) (city-road-network-bonus camp c)
             (incf co rnc) (incf g rng) (incf lo rnl))
+          (when (zerop (city-besieged-turns c))
+            (multiple-value-bind (pt pl ptag pco ppr plo) (city-prosperity-tier c)
+              (declare (ignore pt pl ptag ppr))
+              (incf co pco) (incf lo plo)))
           (when (city-governor-id c)
             (let ((gov (find-officer camp (city-governor-id c))))
               (when (house-has-tech-p h :grand-chancellery) (incf co 4) (incf g 4))
@@ -4183,6 +4200,10 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
               (multiple-value-bind (rnc rng rnl) (city-road-network-bonus camp c)
                 (declare (type fixnum rnc rng rnl))
                 (incf co rnc) (incf g rng) (incf lo rnl))
+              (when (zerop (city-besieged-turns c))
+                (multiple-value-bind (pt pl ptag pco ppr plo) (city-prosperity-tier c)
+                  (declare (ignore pt pl ptag) (type fixnum pco ppr plo))
+                  (incf co pco) (incf cprod ppr) (incf lo plo)))
               (when (city-governor-id c)
                 (let ((gov (find-officer camp (city-governor-id c))))
                   (when has-gc (incf co 4) (incf g 4))
@@ -4214,7 +4235,17 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                          (= (mod (+ (camp-turn camp) cid)
                                  (if (city-festival-p camp c) 4 (if has-ip 5 7)))
                             0))
-                (incf (city-pop c)))
+                (let ((np (incf (city-pop c))))
+                  (declare (type fixnum np))
+                  (cond
+                    ((= np 7)
+                     (let ((msg (format nil "GRAND PREFECTURE! ~a expands to Pop 7 (+4C/+3P/+1L/T)!" (city-name c))))
+                       (when (house-player-p h) (push msg (camp-dispatch camp)))
+                       (record-chronicle camp :city msg)))
+                    ((= np 9)
+                     (let ((msg (format nil "IMPERIAL METROPOLIS! ~a rises to Pop 9 (+7C/+5P/+2L/T)!" (city-name c))))
+                       (when (house-player-p h) (push msg (camp-dispatch camp)))
+                       (record-chronicle camp :city msg))))))
               ;; Progress city build queue
               (when (city-queue c)
                 (incf (city-prod-bank c) cprod)
