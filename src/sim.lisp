@@ -1460,7 +1460,17 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
      :title "Rival Warlord's Challenge Letter"
      :body "An opposing general sends a crimson-inked challenge across the border, goading your foremost champion into a blood-feud."
      :opt-a "Accept Blood-Feud (Swear Nemesis · Top VAL +4, +30L, +8 Mor)"
-     :opt-b "Study His Tactical Habits (+45 Lore & +4 Top Officer GUI)")))
+     :opt-b "Study His Tactical Habits (+45 Lore & +4 Top Officer GUI)")
+    (:id :allied-grain-convoy
+     :title "Allied Relief Grain Convoy"
+     :body "Border quartermasters propose chartering an imperial wagon-train to reinforce frontline depots and rally your field Banners."
+     :opt-a "Charter Relief Convoy (-55C · +110G, 100% Sup, +12 Mor, +3 STW)"
+     :opt-b "Tax Merchant Caravans (+75 Coin & +20 Lore)")
+    (:id :imperial-harvest-jubilee
+     :title "Imperial Harvest Jubilee Festival"
+     :body "Provincial magistrates petition to proclaim a golden lantern harvest jubilee across your Capital and rural commanderies."
+     :opt-a "Proclaim Grand Jubilee (-60C · Cap +1Pop/+25P, +6 All Loy, +35L)"
+     :opt-b "Stockpile Imperial Granaries (+90 Grain & +25 Capital Prod)")))
 
 (defun roll-court-dilemma (camp)
   (let ((d (d:rng-pick (camp-rng camp) *court-dilemmas*)))
@@ -2031,6 +2041,40 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
                  (incf (house-lore ph) 45)
                  (when top-g (setf (officer-gui top-g) (min 99 (+ (officer-gui top-g) 4))))
                  (setf msg "Studied the enemy general's tactical treatise (+45 Lore & +4 Top GUI).")))))
+        (:allied-grain-convoy
+         (if (and (eq choice :a) (>= (house-coin ph) 55))
+             (let ((top-s (car (sort (copy-list (house-officers camp pid)) #'> :key #'officer-stw))))
+               (decf (house-coin ph) 55)
+               (incf (house-grain ph) 110)
+               (when top-s (setf (officer-stw top-s) (min 99 (+ (officer-stw top-s) 3))))
+               (dolist (a (house-armies camp pid))
+                 (when (eq (army-kind a) :banner)
+                   (setf (army-supply a) 100
+                         (army-morale a) (min 100 (+ (army-morale a) 12)))))
+               (setf msg "RELIEF CONVOY ARRIVED! (-55C -> +110 Grain, 100% Banner Supply, +12 Morale & +3 Top STW)!"))
+             (progn
+               (incf (house-coin ph) 75)
+               (incf (house-lore ph) 20)
+               (setf msg "Taxed border merchant caravans (+75 Coin & +20 Lore)."))))
+        (:imperial-harvest-jubilee
+         (let ((cap (first (house-cities camp pid)))
+               (offs (house-officers camp pid)))
+           (if (and (eq choice :a) (>= (house-coin ph) 60) cap)
+               (progn
+                 (decf (house-coin ph) 60)
+                 (incf (house-lore ph) 35)
+                 (if (< (city-pop cap) 9)
+                     (incf (city-pop cap))
+                     (incf (city-prod-bank cap) 30))
+                 (incf (city-prod-bank cap) 25)
+                 (dolist (o offs)
+                   (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 6))))
+                 (setf msg (format nil "HARVEST JUBILEE! ~a celebrated (-60C -> +1 Pop/+25P, +6 All Court Loyalty & +35 Lore)!"
+                                   (city-name cap))))
+               (progn
+                 (incf (house-grain ph) 90)
+                 (when cap (incf (city-prod-bank cap) 25))
+                 (setf msg "Stockpiled the Imperial Granaries (+90 Grain & +25 Capital Production).")))))
         (:rival-ransom-offer
          (let* ((rid (getf dil :rival-id))
                 (rh (and rid (find-house camp rid)))

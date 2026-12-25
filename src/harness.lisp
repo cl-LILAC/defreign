@@ -364,10 +364,11 @@
         (when (or (>= low-cnt 2) low-gov-p surplus-p)
           (when (s:host-imperial-banquet camp pid)
             (incf banquets-hosted)))))
-    ;; Seasonal Imperial Rice & Coin Exchange valve: sell surplus Grain at Winter peak, buy cheap Grain in Autumn!
+    ;; Seasonal Imperial Rice & Coin Exchange valve: sell surplus Grain at Winter peak (or during Coin crunch), buy cheap Grain in Autumn!
     (let ((seas (s:camp-season camp)))
       (cond
-        ((and (eq seas :winter) (>= (s:house-grain ph) 260) (< (s:house-coin ph) 240))
+        ((or (and (eq seas :winter) (>= (s:house-grain ph) 260) (< (s:house-coin ph) 240))
+             (and (>= (s:house-grain ph) 500) (< (s:house-coin ph) 120)))
          (when (s:trade-imperial-market camp :sell-grain pid) (incf market-traded)))
         ((and (eq seas :autumn) (< (s:house-grain ph) 140) (>= (s:house-coin ph) 220))
          (when (s:trade-imperial-market camp :buy-grain pid) (incf market-traded)))))

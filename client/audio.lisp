@@ -59,7 +59,7 @@
         (write-le16 buf (+ 44 (* i 2)) s)))))
 
 (defparameter *all-cues*
-  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil :highway :decree :market :veteran :marriage :spy :ambush :title :network :banquet :metropolis :mastery :sap :rally :beacon :nemesis))
+  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil :highway :decree :market :veteran :marriage :spy :ambush :title :network :banquet :metropolis :mastery :sap :rally :beacon :nemesis :convoy :jubilee))
 
 (defun synthesize-cue-wav (cue)
   "Synthesize a procedural antiquity SFX cue to 16-bit mono PCM WAV bytes."
@@ -107,7 +107,9 @@
                 (:sap       0.68f0)
                 (:rally     0.72f0)
                 (:beacon    0.66f0)
-                (:nemesis   0.70f0)))
+                (:nemesis   0.70f0)
+                (:convoy    0.60f0)
+                (:jubilee   0.76f0)))
          (n (round (* dur *sample-rate*)))
          (samples (make-array n :element-type 'single-float :initial-element 0f0))
          (twopi (* 2.0d0 pi))
@@ -523,7 +525,26 @@
                          (lt (if (< ti 0.30d0) ti (- ti 0.30d0)))
                          (horn (* (min 1.0d0 (* lt 100.0d0)) (exp (* -5.0d0 lt))
                                   (+ (sin (* twopi nf lt)) (* 0.40d0 (sin (* twopi (* 2.0d0 nf) lt)))))))
-                    (* 0.28d0 (+ blade gong (* 0.65d0 horn))))))))
+                    (* 0.28d0 (+ blade gong (* 0.65d0 horn)))))
+                 (:convoy
+                  ;; Allied Relief Convoy: rhythmic timber wagon clack + warm brass quartermaster bugle (C4->G4->C5)!
+                  (let* ((wt (mod ti 0.14d0))
+                         (wagon (* 0.34d0 (exp (* -30.0d0 wt)) (sin (* twopi 260.0d0 wt))))
+                         (nf (cond ((< ti 0.18d0) 261.6d0) ((< ti 0.38d0) 392.0d0) (t 523.3d0)))
+                         (lt (cond ((< ti 0.18d0) ti) ((< ti 0.38d0) (- ti 0.18d0)) (t (- ti 0.38d0))))
+                         (env (* (min 1.0d0 (* lt 110.0d0)) (exp (* -5.5d0 lt))))
+                         (bugle (* env (+ (sin (* twopi nf lt)) (* 0.44d0 (sin (* twopi (* 2.0d0 nf) lt)))))))
+                    (* 0.28d0 (+ wagon (* 0.85d0 bugle)))))
+                 (:jubilee
+                  ;; Imperial Harvest Jubilee: warm golden temple gong + joyous pentatonic chime arpeggio (D5->E5->F#5->A5->D6)!
+                  (let* ((gong (* 0.46d0 (exp (* -2.4d0 ti))
+                                  (+ (sin (* twopi 146.8d0 ti)) (* 0.45d0 (sin (* twopi 293.7d0 ti))))))
+                         (nf (cond ((< ti 0.14d0) 587.3d0) ((< ti 0.28d0) 659.3d0)
+                                   ((< ti 0.42d0) 740.0d0) ((< ti 0.56d0) 880.0d0) (t 1174.7d0)))
+                         (lt (mod ti 0.14d0))
+                         (env (* (min 1.0d0 (* lt 130.0d0)) (exp (* -7.0d0 lt))))
+                         (chime (* env (+ (sin (* twopi nf lt)) (* 0.35d0 (sin (* twopi (* 2.0d0 nf) lt)))))))
+                    (* 0.28d0 (+ gong (* 0.72d0 chime))))))))
         (setf (aref samples i) (float val 1f0))))
     (encode-pcm16-wav samples)))
 
