@@ -279,7 +279,12 @@
               ((and (< (s:city-wall-level c) 2) (>= (s:camp-turn camp) 14))
                (s:queue-city-build camp (s:city-id c) :citadel-walls))
               ((< (length (s:house-armies camp pid)) (min 6 (+ 2 (length cities))))
-               (s:queue-city-build camp (s:city-id c) (if (evenp (s:camp-turn camp)) :levy-infantry :levy-ranged)))
+               (s:queue-city-build camp (s:city-id c)
+                                   (cond
+                                     ((and (= strategy 2) (zerop (mod (s:camp-turn camp) 3))) :levy-siege)
+                                     ((and (= strategy 2) (= (mod (s:camp-turn camp) 3) 1)) :levy-cavalry)
+                                     ((evenp (s:camp-turn camp)) :levy-infantry)
+                                     (t :levy-ranged))))
               (t (s:queue-city-build camp (s:city-id c) :terraced-farm)))))))
 
     ;; 2b. Research strategy: Ascendancy strategy prioritizes Omen lane + Lost Archives!
@@ -319,26 +324,36 @@
               ((and (eq tr :trade) (>= (s:house-coin ph) 240))
                (s:propose-alliance camp (s:house-id rh))))))))
 
-    ;; 4. Direct Banner Armies: intercept threats near player cities first, then Monoliths or rival cities
-    (let* ((threat-city
-            (or (find-if (lambda (c) (plusp (s:city-besieged-turns c))) cities)
+    ;; 4. Direct Banner Armies: intercept besieged home cities first, then Rival Wonders, nearby threats, Monoliths or rival cities
+    (let* ((besieged-city (find-if (lambda (c) (plusp (s:city-besieged-turns c))) cities))
+           (threat-city
+            (or besieged-city
                 (find-if (lambda (c)
                            (some (lambda (ea)
                                    (and (not (eql (s:army-house-id ea) pid))
                                         (eq (s:army-kind ea) :banner)
-                                        (<= (w:hex-distance (s:city-q c) (s:city-r c) (s:army-q ea) (s:army-r ea)) 4)))
+                                        (<= (w:hex-distance (s:city-q c) (s:city-r c) (s:army-q ea) (s:army-r ea)) 3)))
                                  (s:camp-armies camp)))
-                         cities))))
+                         cities)))
+           (wonder-threat
+            (find-if (lambda (ec)
+                       (and (s:city-wonder-p ec)
+                            (not (eql (s:city-house-id ec) pid))
+                            (not (member (s:house-treaty-with camp pid (s:city-house-id ec)) '(:vassal :alliance)))))
+                     (s:camp-cities camp))))
       (dolist (a (s:house-armies camp pid))
-        (when (and (eq (s:army-kind a) :banner) (or threat-city (null (s:army-target-q a))))
+        (when (and (eq (s:army-kind a) :banner) (or besieged-city wonder-threat threat-city (null (s:army-target-q a))))
           (let* ((monolith (find-if (lambda (hx) (and (eq (w:hex-deposit hx) :monolith)
                                                       (eq (w:hex-ruin-state hx) :unexcavated)))
                                     (w:hex-ring-within wm (s:army-q a) (s:army-r a) 14)))
                  (rcity (car (sort (copy-list (remove-if (lambda (c) (eql (s:city-house-id c) pid)) (s:camp-cities camp)))
                                    #'< :key (lambda (c) (w:hex-distance (s:army-q a) (s:army-r a) (s:city-q c) (s:city-r c)))))))
             (cond
-              (threat-city (s:order-army-march camp (s:army-id a) (s:city-q threat-city) (s:city-r threat-city)))
-              (monolith    (s:order-army-march camp (s:army-id a) (w:hex-q monolith) (w:hex-r monolith)))
+              (besieged-city (s:order-army-march camp (s:army-id a) (s:city-q besieged-city) (s:city-r besieged-city)))
+              ((and wonder-threat (>= (length (s:army-squads a)) 3))
+               (s:order-army-march camp (s:army-id a) (s:city-q wonder-threat) (s:city-r wonder-threat)))
+              (threat-city   (s:order-army-march camp (s:army-id a) (s:city-q threat-city) (s:city-r threat-city)))
+              (monolith      (s:order-army-march camp (s:army-id a) (w:hex-q monolith) (w:hex-r monolith)))
               ((and rcity (>= (length (s:army-squads a)) 3))
                (s:order-army-march camp (s:army-id a) (s:city-q rcity) (s:city-r rcity))))))))))
 

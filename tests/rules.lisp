@@ -1150,6 +1150,43 @@
               (setf all-match nil))))
         (check "Season/Omen battle rules (Winter range, Eclipse ATK, Aurora range) apply cleanly & remain 100% Watch==Skip bit-identical"
                (and (< rng-wint rng-clear) (> rng-aur rng-clear) (> atk-ecl atk-clear) all-match)))
+
+      ;; 68. P108 Wonder Capture Reset & Hostile Rival Mandate Endgame Fall
+      (let* ((wcamp (s:make-campaign* :seed 108108 :player-culture :river-bureaucrats))
+             (pid (s:house-id (s:player-house wcamp)))
+             (st (find :settler (s:house-armies wcamp pid) :key #'s:army-kind))
+             (cap (s:found-city wcamp (s:army-id st)))
+             (ban (find :banner (s:house-armies wcamp pid) :key #'s:army-kind))
+             (rc (find-if-not (lambda (c) (eql (s:city-house-id c) pid)) (s:camp-cities wcamp))))
+        (declare (ignore cap))
+        ;; 1. Great Power hostile Rival (>=3 cities) holding Grand Wonder for 24 seasons triggers Rival Mandate Fall!
+        (let ((rhid (s:city-house-id rc)))
+          (dotimes (k 2)
+            (let ((oc (find-if (lambda (c) (and (not (eql (s:city-house-id c) pid))
+                                                (not (eql (s:city-house-id c) rhid))))
+                               (s:camp-cities wcamp))))
+              (when oc (setf (s:city-house-id oc) rhid)))))
+        (setf (s:city-wonder-p rc) t (s:city-wonder-turns rc) 24)
+        (s::check-victories wcamp)
+        (let ((rival-fall-ok (and (eq (s:camp-victory wcamp) :defeat)
+                                  (search "Rival Mandate Fall" (or (s:camp-victory-reason wcamp) "")))))
+          ;; 2. Capturing a Wonder city resets city-wonder-turns to 0 (no instant-win exploit)!
+          (setf (s:camp-victory wcamp) nil (s:camp-victory-reason wcamp) nil
+                (s:city-wonder-turns rc) 14)
+          (let* ((bat-cap (b:make-battle* :seed 88 :arena :siege
+                                          :att-squads '(:bastion-pike :bastion-pike :bombard :bombard)
+                                          :def-squads '(:bronze-spear)))
+                 (cl (s::make-pending-clash :att-army-id (s:army-id ban) :def-army-id nil :city-id (s:city-id rc)
+                                            :q (s:city-q rc) :r (s:city-r rc) :battle bat-cap)))
+            (push cl (s:camp-pending-clashes wcamp))
+            (s:apply-battle-outcome wcamp cl)
+            (s::check-victories wcamp)
+            (check "Wonder city capture resets countdown to 0 & uncontested Rival Wonder (24T) triggers Rival Mandate Fall"
+                   (and rival-fall-ok
+                        (eql (s:city-house-id rc) pid)
+                        (zerop (s:city-wonder-turns rc))
+                        (null (s:camp-victory wcamp))
+                        (some (lambda (e) (search "WONDER SEIZED!" (fourth e))) (s:camp-chronicle wcamp)))))))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
