@@ -1600,9 +1600,17 @@
                                 (format nil "-> ~a (E~d)" (d:tech-name nt) (d:tech-era nt)))
                            (incf ty 19))))))
                  (canvas-fill-rect c (+ cx-card 14) (+ cy-card 320) (- cw-card 28) 1 +inner+)
-                 (lbtn (+ cx-card 14)  (+ cy-card 330) 146 26 "[A] Research"   #x1a2d28ee (if avail +gold+ +muted+) :a)
-                 (lbtn (+ cx-card 168) (+ cy-card 330) 148 26 "[X] Filter Lane" #x1b2624ee +jade+ :x)
-                 (lbtn (+ cx-card 14)  (+ cy-card 362) 302 26 "[G] Jump to Next Ready Tech" #x262014ee +gold+ :gov))))))
+                 (let* ((ccd (s:camp-conclave-cd camp))
+                        (ccost (nth-value 0 (s:imperial-conclave-cost camp pid)))
+                        (cok (and (zerop ccd) (s:house-active-tech ph) (>= (s:house-coin ph) ccost))))
+                   (lbtn (+ cx-card 14)  (+ cy-card 330) 146 26 "[A] Research"   #x1a2d28ee (if avail +gold+ +muted+) :a)
+                   (lbtn (+ cx-card 168) (+ cy-card 330) 148 26 "[X] Filter Lane" #x1b2624ee +jade+ :x)
+                   (lbtn (+ cx-card 14)  (+ cy-card 362) 146 26 "[G] Next Ready" #x262014ee +gold+ :gov)
+                   (lbtn (+ cx-card 168) (+ cy-card 362) 148 26
+                         (if (plusp ccd) (format nil "[Z] Concl (~dT)" ccd) (format nil "[Z] Conclave -~d" ccost))
+                         (if cok #x21302cee #x1a1f1eee)
+                         (if cok +jade+ +muted+)
+                         :zoom-in)))))))
         (1 ;; LOST ARCHIVES & RELIC VAULT (Elevated Carved Mini-Seals, Serif Titles, Masterwork Vault & Scholar Card!)
          (let* ((wm (s:camp-map camp))
                 (monoliths (loop for hx across (w:wmap-hexes wm)
@@ -1764,9 +1772,17 @@
                                 "CROWN OF SILENT STAR: UNLOCKED!"
                                 (format nil "Need ~d more Archive for Crown" (max 0 (- 2 disc-n)))))))
                  (canvas-fill-rect c (+ cx-card 14) (+ cy-card 344) (- cw-card 28) 1 +inner+)
-                 (lbtn (+ cx-card 14)  (+ cy-card 354) 146 26 "[A] Research"     #x1a2d28ee (if (and disc (not done)) +gold+ +muted+) :a)
-                 (lbtn (+ cx-card 168) (+ cy-card 354) 148 26 "[X] Court Relics" #x1b2624ee +jade+ :x)
-                 (lbtn (+ cx-card 14)  (+ cy-card 386) 302 26 "[G] Locate Nearest Ancient Monolith" #x2d2416ee +gold+ :gov))))))
+                 (let* ((ccd (s:camp-conclave-cd camp))
+                        (ccost (nth-value 0 (s:imperial-conclave-cost camp pid)))
+                        (cok (and (zerop ccd) (s:house-active-tech ph) (>= (s:house-coin ph) ccost))))
+                   (lbtn (+ cx-card 14)  (+ cy-card 354) 146 26 "[A] Research"     #x1a2d28ee (if (and disc (not done)) +gold+ +muted+) :a)
+                   (lbtn (+ cx-card 168) (+ cy-card 354) 148 26 "[X] Court Relics" #x1b2624ee +jade+ :x)
+                   (lbtn (+ cx-card 14)  (+ cy-card 386) 146 26 "[G] Locate Ruin"  #x2d2416ee +gold+ :gov)
+                   (lbtn (+ cx-card 168) (+ cy-card 386) 148 26
+                         (if (plusp ccd) (format nil "[Z] Concl (~dT)" ccd) (format nil "[Z] Conclave -~d" ccost))
+                         (if cok #x21302cee #x1a1f1eee)
+                         (if cok +jade+ +muted+)
+                         :zoom-in)))))))
         (2 ;; MORTAL COURT & CAPTIVES
          (put c (+ bx 18) ry +jade+ "Court · [A] Stipend · [C] Gen · [G] Gov · [L] Lt · [T] Oath · [R] Mentor · [X] Relic · [F] Sort")
          (incf ry 22)
@@ -4886,8 +4902,12 @@
                         (build-idx v) 0
                         (view-mode v) :city-build
                         (status-line v) (format nil "Opened City Build Queue for ~a." (s:city-name cur))))))))
-           (:zoom-in ;; [Z] Hold Imperial Keju Palace Exam (Tab 2) OR Mobilize Imperial Foundry (Tab 4)!
+           (:zoom-in ;; [Z] Imperial Scholar Conclave (Tabs 0/1), Keju Palace Exam (Tab 2) OR Foundry Mobilization (Tab 4)!
             (cond
+              ((or (= tab 0) (= tab 1))
+               (multiple-value-bind (ok msg) (s:convene-imperial-conclave camp pid)
+                 (au:play-sfx (if ok :omen :click))
+                 (setf (status-line v) msg)))
               ((= tab 2)
                (multiple-value-bind (laur msg) (s:hold-imperial-exam camp pid)
                  (au:play-sfx (if laur :exam :click))
