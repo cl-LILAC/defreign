@@ -7,7 +7,7 @@
   (:export
    :+map-w+ :+map-h+
    :hex :hex-q :hex-r :hex-terrain :hex-elev :hex-deposit :hex-improvement
-   :hex-owner :hex-city-id :hex-ruin-state :hex-road-p :hex-bridge-p :hex-explored
+   :hex-owner :hex-city-id :hex-ruin-state :hex-road-p :hex-bridge-p :hex-explored :hex-battle-memorial
    :world-map :make-world-map* :wmap-w :wmap-h :wmap-hexes :wmap-seed
    :hex-at :in-bounds-p :hex-neighbors :hex-distance :hex-ring-within
    :hex-yields :hex-passable-p :hex-move-cost
@@ -29,7 +29,8 @@
   (ruin-state nil)                   ; nil :unexcavated :excavated
   (road-p nil :type boolean)
   (bridge-p nil :type boolean)
-  (explored 0 :type fixnum))         ; bitmask of houses that have seen this hex
+  (explored 0 :type fixnum)          ; bitmask of houses that have seen this hex
+  (battle-memorial nil))             ; commemorative string for historic Duel/Battle site or nil
 
 (defstruct (world-map (:conc-name wmap-))
   (w +map-w+ :type fixnum)
