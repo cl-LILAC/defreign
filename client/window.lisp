@@ -109,6 +109,7 @@
    (ledger-tab-rects :initform nil :accessor ledger-tab-rects)
    (ledger-row-rects :initform nil :accessor ledger-row-rects)
    (modal-rects      :initform nil :accessor modal-rects)
+   (footer-rects     :initform nil :accessor footer-rects)
    (dirty-3d    :initform t :accessor dirty-3d)
    (last-render-ms :initform 0.0f0 :accessor last-render-ms))
   (:default-initargs :weight 1 :min-w 800 :min-h 500 :focusable-p t :id :defreign))
@@ -1194,18 +1195,24 @@
                             (:win  "COUNTER ADVANTAGE (+18% ATK!)")
                             (:lose "COUNTERED BY FOE (-18%!)")
                             (:even "EVEN TACTICAL MATCHUP"))))
-             ;; Formation Description, Squad Lineups & Live 2D Tactical Formation Blueprint Map!
-             (put c (+ bx 22) (+ by 218) +jade+ (d:formation-summary att-f))
-             (put c (+ bx 22) (+ by 244) +gold+ "YOUR SQUADS:")
-             (put c (+ bx bw -252) (+ by 244) +rival+ "ENEMY SQUADS:")
+             ;; Formation Description, Arena Tactical Tip & Live 2D Tactical Formation Blueprint Map!
+             (put c (+ bx 22) (+ by 214) +jade+ (d:formation-summary att-f))
+             (put c (+ bx 22) (+ by 232) +muted+
+                  (case (b:battle-arena bat)
+                    (:siege "Siege Intel: Bombards & Trebuchets breach gates from standoff; high-Guile Generals take captives.")
+                    (:ford  "Ford Intel: River-Barge & Crane Wing anchor bridge chokepoints; Wind-Fire breaks packed ranks.")
+                    (:water "Boarding Intel: Twin War-Junks force close-deck melee; Fire-Lancers & Guard infantry dominate.")
+                    (t      "Field Intel: Match Formation counter (+18% ATK) — Valor drives mid-battle 1v1 Officer Duels!")))
+             (put c (+ bx 22) (+ by 254) +gold+ "YOUR SQUADS:")
+             (put c (+ bx bw -252) (+ by 254) +rival+ "ENEMY SQUADS:")
              (let ((asq (remove-if-not (lambda (u) (eq (b:bsquad-side u) :att)) (b:battle-squads bat)))
                    (dsq (remove-if-not (lambda (u) (eq (b:bsquad-side u) :def)) (b:battle-squads bat))))
-               (loop for u in (subseq asq 0 (min 5 (length asq))) for ry from (+ by 266) by 20 do
+               (loop for u in (subseq asq 0 (min 5 (length asq))) for ry from (+ by 274) by 19 do
                  (put c (+ bx 26) ry +ink+ (format nil "- ~a" (d:unit-name (d:find-unit (b:bsquad-unit-id u))))))
-               (loop for u in (subseq dsq 0 (min 5 (length dsq))) for ry from (+ by 266) by 20 do
+               (loop for u in (subseq dsq 0 (min 5 (length dsq))) for ry from (+ by 274) by 19 do
                  (put c (+ bx bw -248) ry +muted+ (format nil "- ~a" (d:unit-name (d:find-unit (b:bsquad-unit-id u))))))
                ;; Center Tactical Formation Blueprint Box (updates LIVE as you cycle [Q/E]!)
-               (let* ((fx (- mid 128)) (fy (+ by 246)) (fw 256) (fh 116)
+               (let* ((fx (- mid 128)) (fy (+ by 254)) (fw 256) (fh 112)
                       (fcx (+ fx (floor fw 2))) (fcy (+ fy (floor fh 2))))
                  (canvas-fill-rect c fx fy fw fh #x0a100fff)
                  (canvas-fill-rect c fx fy fw 1 +border+)
@@ -1633,7 +1640,17 @@
                    (status-line v)))
            (st-fit (if (> (length st) max-st) (format nil "~a..." (subseq st 0 (max 4 (- max-st 3)))) st)))
       (put c (+ x 18) (- (+ y h) 34) +gold+ st-fit)
-      (put c (- (+ x w) hw) (- (+ y h) 34) +muted+ hints))
+      (put c (- (+ x w) hw) (- (+ y h) 34) +muted+ hints)
+      ;; Cache clickable hitboxes for Overland footer shortcuts ([Q] [L] [R] [X] [Y] [Enter])!
+      (if (and (not in-bat) (not in-place))
+          (let ((fx (- (+ x w) hw)) (fy (- (+ y h) 42)) (frects nil))
+            (dolist (pair '(("[Q] Queue  " . :rb) ("[L] Radial  " . :lt) ("[R] Lens  " . :rt)
+                            ("[X] Lisp  " . :x) ("[Y] Ledger  " . :y) ("[Enter] WeGo" . :start)))
+              (let ((bw-btn (* (length (car pair)) cw)))
+                (push (list fx fy (+ fx bw-btn) (+ fy 32) (cdr pair)) frects)
+                (incf fx bw-btn)))
+            (setf (footer-rects v) frects))
+          (setf (footer-rects v) nil)))
 
     (paint-overlays v c x y w h)))
 
@@ -2201,6 +2218,22 @@
                   (progn (setf (ledger-idx v) idx) (au:play-sfx :click) (ui-invalidate v))))
             t)
            (t (call-next-method)))))
+      ;; Left click on top-right Resource Bar opens Empire Victory & Standing Ledger!
+      ((and (eql state 1) (member button '(272 1)) (eq (view-mode v) :overland)
+            (<= (+ (vp-x v) (floor (vp-w v) 2)) sx (+ (vp-x v) (vp-w v) -8))
+            (<= (+ (vp-y v) 8) sy (+ (vp-y v) 44)))
+       (setf (view-mode v) :ledger (ledger-tab v) 4 (ledger-idx v) 0)
+       (au:play-sfx :click)
+       (ui-invalidate v)
+       t)
+      ;; Left click on bottom-right Overland Footer shortcuts ([Q] [L] [R] [X] [Y] [Enter])!
+      ((and (eql state 1) (member button '(272 1)) (eq (view-mode v) :overland)
+            (find-if (lambda (r) (and (<= (first r) sx (third r)) (<= (second r) sy (fourth r))))
+                     (footer-rects v)))
+       (let ((hit (find-if (lambda (r) (and (<= (first r) sx (third r)) (<= (second r) sy (fourth r))))
+                           (footer-rects v))))
+         (handle-action v (fifth hit))
+         t))
       ;; Left click on top-left Active Research Pill opens Canon Tech Ledger!
       ((and (eql state 1) (member button '(272 1)) (eq (view-mode v) :overland)
             (<= (+ (vp-x v) 12) sx (+ (vp-x v) 300))
