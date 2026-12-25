@@ -25,7 +25,7 @@
    :player-can-forecast-omen-p :rivers-frozen-p
    :camp-map :camp-houses :camp-cities :camp-armies :camp-officers
    :camp-pending-clashes :camp-dispatch :camp-victory :camp-victory-reason :camp-history
-   :camp-chronicle :camp-snapshots :camp-dilemma :record-chronicle :record-map-snapshot
+   :camp-chronicle :camp-snapshots :camp-dilemma :camp-census-cd :record-chronicle :record-map-snapshot
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
@@ -35,7 +35,7 @@
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :choose-tactical-formation
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
-   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
+   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :imperial-census-edict :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
    :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :toggle-army-forced-march :requisition-field-rations :banner-refit-count :refit-banner-arms :banner-pave-hex :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :call-ally-to-war :integrate-vassal :demand-tribute :negotiate-reparations-peace :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
@@ -155,6 +155,7 @@
   (chronicle nil :type list)        ; newest-first list of (year season kind text)
   (snapshots nil :type list)        ; chronological list of (year season ((q r house-id) ...))
   (dilemma nil)                     ; active Imperial Court Decree plist or nil
+  (census-cd 0 :type fixnum)        ; Imperial Grand Census & Military Draft cooldown (12 seasons)
   (next-id 1 :type fixnum))
 
 (defun record-chronicle (camp kind text)
@@ -1649,6 +1650,37 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
                             (format nil "Silk envoy secured ~a with ~a (-80 Coin)."
                                     (string-capitalize (symbol-name nxt)) (house-name rh)))
           nxt)))))
+
+(defun imperial-census-edict (camp &optional house-id)
+  "Proclaim an Imperial Grand Census & Military Draft Edict (-40 Grain, -30 Coin, 12-season cooldown):
+   accelerates construction across every Commandery City (+25 Prod Bank each) and rallies all Banners (+15 Morale)."
+  (let* ((h (if house-id (find-house camp house-id) (player-house camp)))
+         (hid (and h (house-id h)))
+         (cities (and h (house-cities camp hid)))
+         (banners (and h (remove-if-not (lambda (a) (eq (army-kind a) :banner))
+                                        (house-armies camp hid)))))
+    (cond
+      ((or (null h) (null cities))
+       (values nil "Grand Census Edict requires at least one founded Commandery City."))
+      ((and (house-player-p h) (plusp (camp-census-cd camp)))
+       (values nil (format nil "Grand Census Edict recovers in ~d season~:p." (camp-census-cd camp))))
+      ((or (< (house-grain h) 40) (< (house-coin h) 30))
+       (values nil "Grand Census Edict requires 40 Grain and 30 Coin."))
+      (t
+       (decf (house-grain h) 40)
+       (decf (house-coin h) 30)
+       (dolist (c cities)
+         (incf (city-prod-bank c) 25))
+       (dolist (a banners)
+         (setf (army-morale a) (min 100 (+ (army-morale a) 15))))
+       (when (house-player-p h)
+         (setf (camp-census-cd camp) 12))
+       (let ((msg (format nil "GRAND CENSUS EDICT! ~d ~a boosted (+25 Prod) & ~d Banner~:p rallied (+15 Morale) [-40G -30C]!"
+                          (length cities) (if (= (length cities) 1) "city" "cities") (length banners))))
+         (when (house-player-p h)
+           (push msg (camp-dispatch camp)))
+         (record-chronicle camp :decree msg)
+         (values t msg))))))
 
 (defun demand-vassalage (camp rival-id)
   "Demand Vassalage submission from a weakened Rival (<= 1 city when player holds >= 3 cities)."
@@ -3225,6 +3257,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
   ;; Resolve any leftover pending clashes before advancing
   (dolist (cl (copy-list (camp-pending-clashes camp)))
     (apply-battle-outcome camp cl))
+  (when (plusp (camp-census-cd camp))
+    (decf (camp-census-cd camp)))
   (setf (camp-dispatch camp) nil)
   (let ((wm (camp-map camp))
         (season (camp-season camp))
@@ -3798,6 +3832,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                  :chronicle (camp-chronicle camp) :snapshots (camp-snapshots camp)
                  :dispatch (camp-dispatch camp)
                  :dilemma (camp-dilemma camp)
+                 :census-cd (camp-census-cd camp)
                  :victory (camp-victory camp) :victory-reason (camp-victory-reason camp)
                  :hex-deltas hex-deltas
                  :houses (mapcar (lambda (h)
@@ -3870,6 +3905,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                  :chronicle (getf pl :chronicle) :snapshots (getf pl :snapshots)
                  :dispatch (getf pl :dispatch)
                  :dilemma (getf pl :dilemma)
+                 :census-cd (or (getf pl :census-cd) 0)
                  :victory (getf pl :victory) :victory-reason (getf pl :victory-reason)
                  :houses (mapcar (lambda (h)
                                    (make-house :id (getf h :id) :name (getf h :name) :culture-id (getf h :culture)
