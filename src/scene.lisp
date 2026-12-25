@@ -555,13 +555,29 @@
     (case arena
       (:water
        (r:with-z-bias (surf 1400f0)
-         (draw-tiled-quad surf *tex-water* -480 -300 480 300 0 8 6 72 152 144))
+         (draw-tiled-quad surf *tex-water* -480 -300 480 300 0 8 6 68 148 142))
+       ;; Twin antiquity War-Junks lashed together for deck boarding combat!
        (r:with-z-bias (surf 600f0)
-         (r:draw-box surf *tex-wood* -140 0 2 220 260 14 132 100 68)
-         (r:draw-box surf *tex-wood*  140 0 2 220 260 14 124 94 64)
-         ;; Boarding ramps connecting barges
-         (r:draw-box surf *tex-wood* 0 -55 12 72 34 6 146 114 78)
-         (r:draw-box surf *tex-wood* 0  55 12 72 34 6 146 114 78)))
+         (r:draw-box surf *tex-wood* -145 0 2 228 264 16 132 98 66)
+         (r:draw-box surf *tex-wood*  145 0 2 228 264 16 124 92 62)
+         ;; Raised gunwales
+         (r:draw-box surf *tex-wood* -145 -128 18 228 8 10 108 78 52)
+         (r:draw-box surf *tex-wood* -145  128 18 228 8 10 108 78 52)
+         (r:draw-box surf *tex-wood*  145 -128 18 228 8 10 102 74 50)
+         (r:draw-box surf *tex-wood*  145  128 18 228 8 10 102 74 50)
+         ;; Twin wooden boarding ramps with iron cleats
+         (r:draw-box surf *tex-wood* 0 -58 14 78 38 6 154 122 84)
+         (r:draw-box surf *tex-wood* 0  58 14 78 38 6 154 122 84))
+       ;; Stern Pagoda Deckhouses + Tall Rigged Masts & Billowing Square Sails
+       (r:draw-box surf *tex-wood* -230 -88 18 52 72 34 148 118 84)
+       (r:draw-box surf *tex-wood*  230 -88 18 52 72 34 142 114 82)
+       (r:with-z-bias (surf -28f0)
+         (r:draw-cone surf *tex-roof* -230 -88 52 44 24 62 68 74)
+         (r:draw-cone surf *tex-roof*  230 -88 52 44 24 62 68 74))
+       (r:draw-box surf *tex-wood*  -165 -112 18 6 6 112 102 76 50)
+       (r:draw-box surf *tex-cloth* -165 -112 48 64 6 66 232 220 192)
+       (r:draw-box surf *tex-wood*   165 -112 18 6 6 112 102 76 50)
+       (r:draw-box surf *tex-cloth*  165 -112 48 64 6 66 226 214 186))
       (:ford
        (r:with-z-bias (surf 1400f0)
          (draw-tiled-quad surf *tex-grass* -480 -300 -64 300 0 4 6 156 152 104 :road-band t)
@@ -605,7 +621,15 @@
                (r:sprite surf *tex-mist* 38f0 0f0 38f0 140f0 248 184 96 :mode :add :alpha 210)))))
       (t
        (r:with-z-bias (surf 1400f0)
-         (draw-tiled-quad surf *tex-grass* -480 -300 480 300 0 8 6 158 152 104 :road-band t))))
+         (draw-tiled-quad surf *tex-grass* -480 -300 480 300 0 8 6 158 152 104 :road-band t))
+       ;; Opposing war-camp command pavilions & rocky steppe ridges
+       (let ((ac (b:battle-att-color bat)) (dc (b:battle-def-color bat)))
+         (r:draw-box surf *tex-cloth* -350 -140 0 58 58 28 (first ac) (second ac) (third ac))
+         (r:draw-cone surf *tex-cloth* -350 -140 28 46 28 228 216 188)
+         (r:draw-box surf *tex-cloth*  350 -140 0 58 58 28 (first dc) (second dc) (third dc))
+         (r:draw-cone surf *tex-cloth*  350 -140 28 46 28 220 212 188)
+         (r:draw-cone surf *tex-rock* -120 -185 0 38 36 122 124 114)
+         (r:draw-cone surf *tex-rock*  160  185 0 42 32 118 122 112))))
 
     ;; Sculpted 3D Squad Blocks (with crisp white-gold hit-flash on impact!)
     (dolist (u (b:battle-squads bat))
