@@ -99,12 +99,40 @@
         (write-surface-ppm surf p5)
         (push (list :battle-siege (namestring p5) ms5) results)))
 
-    ;; 6. Procedural 3D Officer Bust (General Lin Zhao)
-    (let* ((gen (find "Lin Zhao" (s:camp-officers camp) :key #'s:officer-name :test #'string=))
-           (p6 (merge-pathnames "06_bust_general.ppm" dir))
-           (ms6 (timed-ms (sc:render-officer-bust-3d bsurf (or gen (first (s:camp-officers camp))) :yaw 0.30f0))))
-      (write-surface-ppm bsurf p6)
-      (push (list :bust-general (namestring p6) ms6) results))
+    ;; 6. Era 4 Black-Powder Siege & Dual Rituals Showcase
+    (let ((bat3 (b:make-battle* :seed 999 :arena :siege :wall-level 3 :season :autumn
+                                :att-formation :crane-wing :def-formation :tortoise
+                                :att-squads '(:bastion-pike :bombard :fire-lancer :dragoon :arch-diviner)
+                                :def-squads '(:bastion-pike :repeating-crossbow :war-drummer :astrologer)
+                                :att-ritual :wind-fire :def-ritual :soothe-panic)))
+      (dotimes (i 52) (b:step-battle bat3))
+      (let* ((p5b (merge-pathnames "05b_era4_bombard_siege.ppm" dir))
+             (ms5b (timed-ms (sc:render-battle-3d surf bat3 1.4f0 :cam-orbit -0.18f0 :cam-zoom 1.32f0))))
+        (write-surface-ppm surf p5b)
+        (push (list :era4-siege (namestring p5b) ms5b) results)))
+
+    ;; 7. Procedural 3D Officer Busts (Decorated Hero + Winged-Futou Astrologer + Dungeon Captive)
+    (let* ((gen (or (find "Lin Zhao" (s:camp-officers camp) :key #'s:officer-name :test #'string=)
+                    (first (s:camp-officers camp))))
+           (p6 (merge-pathnames "06_bust_general.ppm" dir)))
+      (setf (s:officer-wins gen) 3 (s:officer-duels gen) 1 (s:officer-relic gen) :cinnabar-halberd)
+      (let ((ms6 (timed-ms (sc:render-officer-bust-3d bsurf gen :yaw 0.30f0))))
+        (write-surface-ppm bsurf p6)
+        (push (list :bust-general (namestring p6) ms6) results))
+      (let* ((ast (s::make-officer :id 991 :name "Astrologer Gu" :house-id pid :age 54
+                                   :cmd 48 :val 34 :gui 92 :stw 78 :loyalty 88 :ambition 32
+                                   :traits '(:omen-reader :wind-caller) :bust-seed 404))
+             (p7 (merge-pathnames "07_bust_astrologer.ppm" dir))
+             (ms7 (timed-ms (sc:render-officer-bust-3d bsurf ast :yaw -0.22f0))))
+        (write-surface-ppm bsurf p7)
+        (push (list :bust-astrologer (namestring p7) ms7) results))
+      (let* ((cap-o (s::make-officer :id 992 :name "Captive General Lu" :house-id 2 :age 39
+                                     :cmd 82 :val 86 :gui 50 :stw 44 :loyalty 35 :ambition 82
+                                     :captive-by pid :wins 2 :bust-seed 808))
+             (p8 (merge-pathnames "08_bust_captive.ppm" dir))
+             (ms8 (timed-ms (sc:render-officer-bust-3d bsurf cap-o :yaw 0.18f0))))
+        (write-surface-ppm bsurf p8)
+        (push (list :bust-captive (namestring p8) ms8) results)))
 
     (nreverse results)))
 

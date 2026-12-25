@@ -1765,7 +1765,18 @@
                    (fit (if (> (length txt) 31) (format nil "~a.." (subseq txt 0 29)) txt)))
               (lacquer-box c (+ x 12) (+ y 98) 288 30 (if urg #x261412ec #x0e1413ec))
               (canvas-fill-rect c (+ x 12) (+ y 98) 5 30 (if urg +bad+ +gold+))
-              (put c (+ x 24) (+ y 105) (if urg +bad+ +gold+) fit))))))
+              (put c (+ x 24) (+ y 105) (if urg +bad+ +gold+) fit))))
+        ;; Astrolabe Celestial Omen Forecast Pill (when Bronze Astrolabe or Omen-Reader Scholar is active!)
+        (when (s:player-can-forecast-omen-p camp)
+          (let* ((fdef (d:find-omen (s:camp-next-omen camp)))
+                 (fsea (string-upcase (d:season-label (d:next-season (s:camp-season camp)))))
+                 (warn-p (and fdef (minusp (d:omen-loyalty-mod fdef))))
+                 (oy (+ y (if (s:actionable-items camp) 134 98))))
+            (when fdef
+              (lacquer-box c (+ x 12) oy 288 28 (if warn-p #x221614ec #x0e1615ec))
+              (canvas-fill-rect c (+ x 12) oy 5 28 (if warn-p +bad+ +jade+))
+              (put c (+ x 24) (+ oy 6) (if warn-p +bad+ +jade+)
+                   (format nil "NEXT ~a: ~a" (subseq fsea 0 3) (d:omen-name fdef))))))))
 
     ;; Live Side-Drawer or Battle Morale Strip + 1v1 Officer Duel Banner + Event Ticker
     (if (and (eq (view-mode v) :battle) (active-clash v))

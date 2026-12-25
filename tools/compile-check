@@ -1,0 +1,58 @@
+#!/usr/bin/env -S sbcl --script
+;;;; Headless Generix Worker Compile-Check for ALL 12 DEFREIGN source files
+;;;; (including src/gpu.lisp, client/audio.lisp, client/pad.lisp & client/window.lisp).
+;;;; Works even when no interactive Generix desktop session is logged in!
+(require :sb-posix)
+
+(defvar *root* (directory-namestring (truename *load-truename*)))
+(setf *root* (namestring (truename (merge-pathnames "../" *root*))))
+
+(defvar *files* '("src/data" "src/doctrines" "src/world" "src/battle" "src/sim"
+                  "src/raster" "src/scene" "src/harness" "src/gpu"
+                  "client/audio" "client/pad" "client/window"))
+
+(defun find-generix-desktop ()
+  (let ((cands (sort (directory "/var/lib/lilac/generations/desktop/gen-*/generix-desktop")
+                     #'string> :key #'namestring)))
+    (or (and cands (namestring (first cands)))
+        (and (probe-file "/opt/generix/generix-desktop") "/opt/generix/generix-desktop")
+        (error "Could not locate generix-desktop binary."))))
+
+(defun source-text (form)
+  (with-standard-io-syntax
+    (let ((*print-readably* nil)) (prin1-to-string form))))
+
+(let* ((program (find-generix-desktop))
+       (out (format nil "~abuild/compile-check/" *root*))
+       (form `(progn
+                (dolist (file ',*files*)
+                  (let ((log (make-string-output-stream))
+                        (fasl (format nil "~a~a.fasl" ,out (substitute #\- #\/ file))))
+                    (ensure-directories-exist fasl)
+                    (let ((*standard-output* log) (*error-output* log))
+                      (multiple-value-bind (made warned failed)
+                          (compile-file (format nil "~a~a.lisp" ,*root* file) :output-file fasl)
+                        (declare (ignore warned))
+                        (when (or failed (null made))
+                          (let ((txt (get-output-stream-string log)))
+                            (with-open-file (ef (format nil "~abuild/compile.log" ,*root*)
+                                                :direction :output :if-exists :supersede)
+                              (write-string txt ef))
+                            (error "~a.lisp did not compile. See build/compile.log" file)))
+                        (load fasl)))))
+                :defreign-compile-ok))
+       (text (source-text (list :eval 1 (source-text form) "CL-USER" nil)))
+       (worker (sb-ext:run-program program '("--worker") :wait nil :input :stream :output :stream
+                                   :error nil :external-format :utf-8))
+       (in (sb-ext:process-input worker))
+       (wout (sb-ext:process-output worker)))
+  (format t "Headless Generix Worker Compile-Check (~a)...~%" program)
+  (format in "~6,'0X~a" (length text) text)
+  (close in)
+  (let ((reply (with-output-to-string (s)
+                 (loop for line = (read-line wout nil) while line do (write-line line s)))))
+    (sb-ext:process-wait worker)
+    (unless (search ":DEFREIGN-COMPILE-OK" reply)
+      (format *error-output* "~&COMPILE CHECK FAILED:~%~a~%" reply)
+      (sb-ext:exit :code 1 :abort t))
+    (format t "ALL 12 DEFREIGN FILES COMPILED CLEANLY AGAINST GENERIX WORKER!~%")))
