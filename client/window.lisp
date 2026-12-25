@@ -63,6 +63,7 @@
    (replay-playing-p :initform nil :accessor replay-playing-p)
    (replay-ticks :initform 0 :accessor replay-ticks)
    (chronicle-filter :initform 0 :accessor chronicle-filter) ; 0=All 1=Wars/Duels 2=Cities/Wonders 3=Decrees/Archives
+   (canon-lane-filter :initform 0 :accessor canon-lane-filter) ; 0=All 1=Martial 2=Civic 3=Statecraft 4=Omen
    (inspect-idx :initform 0 :accessor inspect-idx)
    (queue-idx   :initform 0 :accessor queue-idx)
    (active-clash :initform nil :accessor active-clash)
@@ -608,11 +609,16 @@
           (push (list px py (+ px pw) (+ py ph) :radial i) rects)))
       (setf (modal-rects v) rects))))
 
-(defun ledger-entries (camp tab)
+(defun ledger-entries (camp tab &optional (canon-lane 0))
   "Return the interactive list of entries for Ledger TAB (0..5)."
   (let* ((ph (s:player-house camp)) (pid (s:house-id ph)))
     (case tab
-      (0 d:*canon-techs*)
+      (0 (case (mod canon-lane 5)
+           (1 (d:canon-techs-by-lane :martial))
+           (2 (d:canon-techs-by-lane :civic))
+           (3 (d:canon-techs-by-lane :statecraft))
+           (4 (d:canon-techs-by-lane :omen))
+           (t d:*canon-techs*)))
       (1 d:*archive-techs*)
       (2 (append (s:house-officers camp pid) (s:house-captives camp pid)))
       (3 (remove-if (lambda (h) (eql (s:house-id h) pid)) (s:camp-houses camp)))
@@ -625,7 +631,7 @@
   (let* ((camp (camp v)) (ph (s:player-house camp)) (pid (s:house-id ph))
          (bw (- w 44)) (bh (- h 108)) (bx (+ x 22)) (by (+ y 54))
          (tab (ledger-tab v))
-         (items (ledger-entries camp tab))
+         (items (ledger-entries camp tab (canon-lane-filter v)))
          (cnt (length items))
          (sel (if (plusp cnt) (max 0 (min (1- cnt) (ledger-idx v))) 0))
          (tabs '("CANON (56)" "ARCHIVES" "COURT" "DIPLOMACY" "VICTORY" "CHRONICLE & REPLAY")))
@@ -643,29 +649,81 @@
     (setf (ledger-row-rects v) nil)
     (let ((ry (+ by 48)) (rrects nil))
       (case tab
-        (0 ;; IMPERIAL CANON (56 Techs)
-         (put c (+ bx 18) ry +jade+
-              (format nil "Active: ~a (~d / ~d Lore) · [W/S] Select · [A/Space] Set Active Research"
-                      (if (s:house-active-tech ph) (d:tech-name (d:find-tech (s:house-active-tech ph))) "None")
-                      (s:house-tech-progress ph)
-                      (if (s:house-active-tech ph) (d:tech-cost (d:find-tech (s:house-active-tech ph))) 0)))
-         (incf ry 28)
-         (let* ((vis 14)
-                (start (max 0 (min (max 0 (- cnt vis)) (- sel (floor vis 2))))))
-           (loop for i from start below (min cnt (+ start vis))
-                 for td = (nth i items)
-                 for known = (member (d:tech-id td) (s:house-techs ph))
-                 for active = (eq (d:tech-id td) (s:house-active-tech ph))
-                 for is-sel = (= i sel)
-                 while (< ry (+ by bh -40)) do
-             (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 3) (- bw 28) 22 #x243430ff))
-             (push (list (+ bx 14) (- ry 3) (+ bx bw -14) (+ ry 19) i) rrects)
-             (put c (+ bx 20) ry (cond (is-sel +gold+) (active +gold+) (known +ok+) (t +ink+))
-                  (format nil "~aE~d [~10a] ~23a ~3dL  ~a"
-                          (if is-sel "> " "  ") (d:tech-era td) (string-upcase (symbol-name (d:tech-lane td)))
-                          (d:tech-name td) (d:tech-cost td)
-                          (cond (active "[ACTIVE]") (known "[DONE]") (t (d:tech-summary td)))))
-             (incf ry 23))))
+        (0 ;; IMPERIAL CANON (56 Techs · Filterable by Lane + Live Tech Scholar Card!)
+         (let* ((lf (mod (canon-lane-filter v) 5))
+                (lname (nth lf '("ALL (56)" "MARTIAL (14)" "CIVIC (14)" "STATECRAFT (14)" "OMEN & LORE (14)")))
+                (done-n (count-if (lambda (td) (member (d:tech-id td) (s:house-techs ph))) items)))
+           (put c (+ bx 18) ry +jade+
+                (format nil "Lane: ~a (~d/~d Mastered) · [X] Filter Lane · [A] Set Active Research"
+                        lname done-n cnt))
+           (incf ry 28)
+           (let* ((vis 14)
+                  (start (max 0 (min (max 0 (- cnt vis)) (- sel (floor vis 2))))))
+             (loop for i from start below (min cnt (+ start vis))
+                   for td = (nth i items)
+                   for known = (member (d:tech-id td) (s:house-techs ph))
+                   for active = (eq (d:tech-id td) (s:house-active-tech ph))
+                   for avail = (and (not known) (every (lambda (pr) (member pr (s:house-techs ph))) (d:tech-prereqs td)))
+                   for is-sel = (= i sel)
+                   while (< ry (+ by bh -40)) do
+               (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 3) (- bw 374) 22 #x243430ff))
+               (push (list (+ bx 14) (- ry 3) (+ bx bw -360) (+ ry 19) i) rrects)
+               (put c (+ bx 20) ry (cond (is-sel +gold+) (active +gold+) (known +ok+) (avail +ink+) (t +muted+))
+                    (format nil "~aE~d [~10a] ~24a ~3dL ~a"
+                            (if is-sel "> " "  ") (d:tech-era td) (string-upcase (symbol-name (d:tech-lane td)))
+                            (d:tech-name td) (d:tech-cost td)
+                            (cond (active "[ACTIVE]") (known "[DONE]") (avail "[READY]") (t "[LOCK]"))))
+               (incf ry 23)))
+           ;; Right-side Live Imperial Canon Tech Scholar Card!
+           (let ((sel-t (and (plusp cnt) (nth sel items))))
+             (when sel-t
+               (let* ((cw-card 330) (ch-card 314)
+                      (cx-card (+ bx bw (- cw-card) -18))
+                      (cy-card (+ by 76))
+                      (known (member (d:tech-id sel-t) (s:house-techs ph)))
+                      (active (eq (d:tech-id sel-t) (s:house-active-tech ph)))
+                      (prereqs (d:tech-prereqs sel-t))
+                      (avail (and (not known) (every (lambda (pr) (member pr (s:house-techs ph))) prereqs)))
+                      (pct (if active (min 100 (floor (* 100 (s:house-tech-progress ph)) (max 1 (d:tech-cost sel-t))))
+                               (if known 100 0))))
+                 (lacquer-box c cx-card cy-card cw-card ch-card #x131b19ff)
+                 (canvas-fill-rect c (+ cx-card 4) (+ cy-card 4) (- cw-card 8) 2 +gold+)
+                 (put c (+ cx-card 16) (+ cy-card 18) +gold+ (d:tech-name sel-t))
+                 (put c (+ cx-card 16) (+ cy-card 42) +jade+
+                      (format nil "Era ~d · ~a · ~d Lore"
+                              (d:tech-era sel-t) (string-capitalize (symbol-name (d:tech-lane sel-t))) (d:tech-cost sel-t)))
+                 (put c (+ cx-card 16) (+ cy-card 66)
+                      (cond (known +ok+) (active +gold+) (avail +jade+) (t +bad+))
+                      (cond (known "STATUS: MASTERED")
+                            (active (format nil "RESEARCHING: ~d / ~d Lore" (s:house-tech-progress ph) (d:tech-cost sel-t)))
+                            (avail "STATUS: READY ([A] Research)")
+                            (t "STATUS: PREREQUISITES NEEDED")))
+                 (paint-bar c (+ cx-card 16) (+ cy-card 88) (- cw-card 32) 10 pct (if known +ok+ +gold+))
+                 (let ((ty (+ cy-card 112)))
+                   (put c (+ cx-card 16) ty +muted+ "REQUIRES:") (incf ty 20)
+                   (if prereqs
+                       (dolist (pr prereqs)
+                         (let ((ptd (d:find-tech pr))
+                               (has-pr (member pr (s:house-techs ph))))
+                           (put c (+ cx-card 20) ty (if has-pr +ok+ +bad+)
+                                (format nil "~a ~a" (if has-pr "[OK]" "[--]") (if ptd (d:tech-name ptd) pr)))
+                           (incf ty 19)))
+                       (progn (put c (+ cx-card 20) ty +ok+ "None (Foundational Era I)") (incf ty 19)))
+                   (incf ty 8)
+                   (put c (+ cx-card 16) ty +gold+ "EFFECT & UNLOCKS:") (incf ty 20)
+                   (dolist (ln (wrap-text (d:tech-summary sel-t) 36))
+                     (when (< ty (+ cy-card ch-card -24))
+                       (put c (+ cx-card 18) ty +ink+ ln)
+                       (incf ty 19)))
+                   (let ((next-techs (remove-if-not (lambda (dt) (member (d:tech-id sel-t) (d:tech-prereqs dt))) d:*canon-techs*)))
+                     (when (and next-techs (< ty (+ cy-card ch-card -38)))
+                       (incf ty 8)
+                       (put c (+ cx-card 16) ty +jade+ "LEADS TO:") (incf ty 20)
+                       (dolist (nt next-techs)
+                         (when (< ty (+ cy-card ch-card -16))
+                           (put c (+ cx-card 20) ty +ink+
+                                (format nil "-> ~a (E~d)" (d:tech-name nt) (d:tech-era nt)))
+                           (incf ty 19)))))))))))
         (1 ;; LOST ARCHIVES & RELIC VAULT
          (put c (+ bx 18) ry +jade+ "Procedural Lost Archives (Excavate Monoliths · [A] Research Revealed Archive):")
          (incf ry 28)
@@ -1898,7 +1956,7 @@
       (:ledger
        (let* ((ph (s:player-house camp)) (pid (s:house-id ph))
               (tab (ledger-tab v))
-              (items (ledger-entries camp tab))
+              (items (ledger-entries camp tab (canon-lane-filter v)))
               (cnt (length items))
               (sel (if (plusp cnt) (max 0 (min (1- cnt) (ledger-idx v))) 0))
               (cur (and (plusp cnt) (nth sel items))))
@@ -1952,6 +2010,11 @@
                        (status-line v) (format nil "Gliding camera to ~a." (s:city-name cur))))))))
            (:x
             (cond
+              ((= tab 0)
+               ;; [X] on Imperial Canon cycles Lane Filter (All / Martial / Civic / Statecraft / Omen)!
+               (setf (canon-lane-filter v) (mod (1+ (canon-lane-filter v)) 5)
+                     (ledger-idx v) 0)
+               (au:play-sfx :scroll))
               ((= tab 1)
                ;; [X] on Archives jumps straight to Mortal Court to equip recovered Relics!
                (setf (ledger-tab v) 2 (ledger-idx v) 0)
