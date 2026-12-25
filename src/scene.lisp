@@ -1341,8 +1341,8 @@
                  (+ cx hx1) (+ cy hy1) z1 (- cx hx1) (+ cy hy1) z1
                  (min 255 (+ r 20)) (min 255 (+ g 18)) (min 255 (+ b 14)))))
 
-(defun render-officer-bust-3d (surf off &key (yaw 0.28f0))
-  "Render a sculpted ~160-tri early-PS2 low-poly 3D Officer Bust (Vagrant Story / MGS1 anatomy)."
+(defun render-officer-bust-3d (surf off &key (yaw 0.28f0) (culture-id :river-bureaucrats))
+  "Render a sculpted ~180-tri early-PS2 low-poly 3D Officer Bust with 4-Culture wardrobe & rank diversity."
   (let ((captive-p (not (null (s:officer-captive-by off)))))
     (if captive-p
         (progn (r:clear-surface surf 14 18 24) (r:set-fog surf 14 18 24 380f0 560f0))
@@ -1363,29 +1363,67 @@
          (hb (cond (elder-p 212) (aging-p 170) (t 36)))
          (is-astro (or (> (s:officer-gui off) (s:officer-cmd off)) (member :wind-caller (s:officer-traits off))))
          (is-gov   (not (null (s:officer-city-id off))))
-         (rr (cond (is-astro 72)  (is-gov 78)  (t 168)))
-         (rg (cond (is-astro 132) (is-gov 70)  (t 54)))
-         (rb (cond (is-astro 118) (is-gov 62)  (t 44)))
-         (tr (cond (vet-p 228) (is-astro 142) (is-gov 216) (t 132)))
-         (tg (cond (vet-p 188) (is-astro 196) (is-gov 178) (t 134)))
-         (tb (cond (vet-p 88)  (is-astro 182) (is-gov 84)  (t 138))))
-    ;; Role, Captive, Relic & loyalty expressive studio aura behind shoulders!
+         (cul (or culture-id :river-bureaucrats))
+         (rr (cond (is-astro (if (eq cul :marsh-starseers) 46 72))
+                   (is-gov   (case cul (:steppe-horselords 138) (:mountain-smiths 76) (:marsh-starseers 54) (t 78)))
+                   (t        (case cul (:steppe-horselords 184) (:mountain-smiths 76) (:marsh-starseers 52) (t 172)))))
+         (rg (cond (is-astro (if (eq cul :marsh-starseers) 136 132))
+                   (is-gov   (case cul (:steppe-horselords 92)  (:mountain-smiths 82) (:marsh-starseers 118) (t 70)))
+                   (t        (case cul (:steppe-horselords 108) (:mountain-smiths 84) (:marsh-starseers 132) (t 56)))))
+         (rb (cond (is-astro (if (eq cul :marsh-starseers) 122 118))
+                   (is-gov   (case cul (:steppe-horselords 48)  (:mountain-smiths 94) (:marsh-starseers 106) (t 62)))
+                   (t        (case cul (:steppe-horselords 44)  (:mountain-smiths 96) (:marsh-starseers 116) (t 44)))))
+         (tr (cond ((eq cul :steppe-horselords) 216)
+                   ((eq cul :mountain-smiths)   (if vet-p 214 148))
+                   ((eq cul :marsh-starseers)   174)
+                   (vet-p 228) (is-astro 142) (is-gov 216) (t 132)))
+         (tg (cond ((eq cul :steppe-horselords) 202)
+                   ((eq cul :mountain-smiths)   (if vet-p 178 156))
+                   ((eq cul :marsh-starseers)   226)
+                   (vet-p 188) (is-astro 196) (is-gov 178) (t 134)))
+         (tb (cond ((eq cul :steppe-horselords) 174)
+                   ((eq cul :mountain-smiths)   (if vet-p 98 168))
+                   ((eq cul :marsh-starseers)   210)
+                   (vet-p 88)  (is-astro 182) (is-gov 84)  (t 138))))
+    ;; Role, Culture, Captive, Relic & loyalty expressive studio aura behind shoulders!
     (cond
-      (captive-p          (r:sprite surf *tex-mist* 0f0 -42f0 74f0 175f0 72 86 112 :mode :mix :alpha 120))
-      (low-loy            (r:sprite surf *tex-mist* 0f0 -42f0 74f0 175f0 198 72 52 :mode :mix :alpha 135))
+      (captive-p             (r:sprite surf *tex-mist* 0f0 -42f0 74f0 175f0 72 86 112 :mode :mix :alpha 120))
+      (low-loy               (r:sprite surf *tex-mist* 0f0 -42f0 74f0 175f0 198 72 52 :mode :mix :alpha 135))
       ((s:officer-relic off) (r:sprite surf *tex-mist* 0f0 -42f0 78f0 185f0 246 206 94 :mode :mix :alpha 145))
-      (is-astro           (r:sprite surf *tex-mist* 0f0 -42f0 74f0 175f0 78 156 142 :mode :mix :alpha 130))
-      (t                  (r:sprite surf *tex-mist* 0f0 -42f0 74f0 165f0 94 114 96 :mode :mix :alpha 105)))
+      ((or is-astro (eq cul :marsh-starseers))
+                             (r:sprite surf *tex-mist* 0f0 -42f0 74f0 175f0 78 164 148 :mode :mix :alpha 135))
+      ((eq cul :steppe-horselords)
+                             (r:sprite surf *tex-mist* 0f0 -42f0 74f0 170f0 176 122 66 :mode :mix :alpha 115))
+      ((eq cul :mountain-smiths)
+                             (r:sprite surf *tex-mist* 0f0 -42f0 74f0 170f0 112 126 146 :mode :mix :alpha 115))
+      (t                     (r:sprite surf *tex-mist* 0f0 -42f0 74f0 165f0 94 114 96 :mode :mix :alpha 105)))
 
-    ;; 1. Sculpted Torso, Lamellar Chestplate & Sloped Pauldrons
+    ;; 1. Sculpted Torso, Culture-Distinct Armor/Robes & Sloped Pauldrons
     (draw-tapered-prism surf *tex-cloth* 0f0 -4f0 8f0 46f0 94f0 46f0 72f0 38f0 rr rg rb)
-    ;; Crossed lapel / gold-trim collar V (+ turquoise astrolabe clasp for Scholars!)
+    ;; Crossed lapel / collar V + culture chest detail
     (draw-tapered-prism surf *tex-cloth* 0f0 16f0 18f0 48f0 42f0 12f0 28f0 14f0 tr tg tb)
-    (when is-astro
+    (case cul
+      (:steppe-horselords
+       ;; Thick pale wolf-fur steppe collar ruff across shoulders!
+       (draw-tapered-prism surf *tex-cloth* 0f0 4f0 40f0 54f0 84f0 40f0 64f0 34f0 218 206 184))
+      (:mountain-smiths
+       ;; Forged dark-iron gorget neck guard + bronze rivet bar!
+       (draw-tapered-prism surf *tex-rock* 0f0 12f0 38f0 53f0 56f0 26f0 40f0 22f0 108 114 126)
+       (r:draw-box surf *tex-rock* 0f0 23f0 43f0 34f0 4f0 5f0 216 176 86))
+      (:marsh-starseers
+       ;; Luminous jade astrolabe chest pendant!
+       (r:draw-box surf *tex-ice* 0f0 22f0 36f0 12f0 4f0 12f0 106 238 214)
+       (r:draw-box surf *tex-cloth* 0f0 23f0 36f0 6f0 4f0 6f0 242 208 102)))
+    (when (and is-astro (not (eq cul :marsh-starseers)))
       (r:draw-box surf *tex-ice* 0f0 22f0 38f0 9f0 4f0 9f0 108 232 212))
-    ;; Flared shoulder pauldrons (layered iron or gold-trimmed robes)
-    (draw-tapered-prism surf (if is-astro *tex-cloth* *tex-rock*) -44f0 -2f0 22f0 48f0 28f0 44f0 18f0 32f0 tr tg tb)
-    (draw-tapered-prism surf (if is-astro *tex-cloth* *tex-rock*)  44f0 -2f0 22f0 48f0 28f0 44f0 18f0 32f0 tr tg tb)
+    ;; Flared shoulder pauldrons (broad spiked iron for Mountain Smiths, fur-trimmed for Steppe!)
+    (let ((pw (if (eq cul :mountain-smiths) 34f0 28f0))
+          (ptex (if (or is-astro (eq cul :marsh-starseers) (eq cul :steppe-horselords)) *tex-cloth* *tex-rock*)))
+      (draw-tapered-prism surf ptex -44f0 -2f0 22f0 48f0 pw 44f0 18f0 32f0 tr tg tb)
+      (draw-tapered-prism surf ptex  44f0 -2f0 22f0 48f0 pw 44f0 18f0 32f0 tr tg tb)
+      (when (eq cul :mountain-smiths)
+        (r:draw-cone surf *tex-rock* -48f0 -2f0 48f0 7f0 12f0 186 192 202)
+        (r:draw-cone surf *tex-rock*  48f0 -2f0 48f0 7f0 12f0 186 192 202)))
 
     ;; 2. Neck + Sculpted Tapered Jaw, Cheekbones & Cranium
     (draw-tapered-prism surf *tex-skin* 0f0 0f0 44f0 62f0 26f0 24f0 22f0 22f0 188 154 124)
@@ -1427,12 +1465,12 @@
       (r:draw-box surf *tex-cloth* -8f0 22f0 69f0 10f0 4f0 4f0 hr hg hb)
       (r:draw-box surf *tex-cloth*  8f0 22f0 69f0 10f0 4f0 4f0 hr hg hb))
 
-    ;; 5. Role-Distinct Headgear (Iron Helmet + Sweeping Plume | Winged Futou Scholar Cap | Gold Court Crown)
+    ;; 5. Culture & Role-Distinct Headgear!
     (cond
       (is-astro
        ;; Tall faceted dark lacquer scholar cap (winged futou!) + drifting incense wisp
        (draw-tapered-prism surf *tex-roof* 0f0 -1f0 102f0 138f0 46f0 44f0 38f0 36f0 54 60 62)
-       (r:draw-box surf *tex-cloth* 0f0 0f0 102f0 48f0 46f0 6f0 92 152 138)
+       (r:draw-box surf *tex-cloth* 0f0 0f0 102f0 48f0 46f0 6f0 (if (eq cul :marsh-starseers) 96 92) (if (eq cul :marsh-starseers) 216 152) (if (eq cul :marsh-starseers) 196 138))
        ;; Traditional horizontal gauze scholar cap wings (futou)
        (r:draw-box surf *tex-roof* -36f0 -2f0 114f0 30f0 4f0 6f0 48 54 58)
        (r:draw-box surf *tex-roof*  36f0 -2f0 114f0 30f0 4f0 6f0 48 54 58)
@@ -1442,18 +1480,41 @@
        (draw-tapered-prism surf *tex-cloth* 0f0 -3f0 102f0 118f0 48f0 46f0 32f0 32f0 hr hg hb)
        (draw-tapered-prism surf *tex-cloth* 0f0 -4f0 114f0 132f0 22f0 20f0 18f0 18f0 218 178 82)
        (r:draw-box surf *tex-cloth* 0f0 -4f0 122f0 44f0 4f0 4f0 232 194 94))
+      ((eq cul :steppe-horselords)
+       ;; Fur-brimmed Bronze Spangenhelm + Pointed Spire + Sweeping Amber-Gold Horsehair Plume!
+       (draw-tapered-prism surf *tex-cloth* 0f0 -1f0 95f0 108f0 56f0 54f0 52f0 50f0 214 200 176)
+       (r:draw-cone surf *tex-rock* 0f0 -1f0 108f0 28f0 30f0 178 144 82)
+       (r:draw-box surf *tex-cloth* -25f0 -2f0 74f0 8f0 26f0 24f0 156 104 54)
+       (r:draw-box surf *tex-cloth*  25f0 -2f0 74f0 8f0 26f0 24f0 156 104 54)
+       (draw-tapered-prism surf *tex-cloth* 0f0 -10f0 126f0 152f0 9f0 26f0 7f0 38f0 234 156 54))
+      ((eq cul :mountain-smiths)
+       ;; Heavy Forged Dark-Iron Helm + Twin Sweeping Crescent Iron Horns + Steel Cheek Guards!
+       (draw-tapered-prism surf *tex-rock* 0f0 -1f0 98f0 118f0 54f0 52f0 44f0 42f0 94 102 114)
+       (r:draw-cone surf *tex-rock* 0f0 -1f0 118f0 29f0 16f0 108 116 128)
+       (r:draw-box surf *tex-rock* 0f0 22f0 97f0 50f0 8f0 7f0 128 136 148)
+       (r:draw-box surf *tex-rock* -26f0 -2f0 72f0 9f0 28f0 28f0 86 94 106)
+       (r:draw-box surf *tex-rock*  26f0 -2f0 72f0 9f0 28f0 28f0 86 94 106)
+       ;; Twin gilded-steel mountain horns sweeping upward from brow!
+       (r:streak surf *tex-rock* -18f0 18f0 108f0 -38f0 14f0 144f0 9f0 3f0 218 186 102)
+       (r:streak surf *tex-rock*  18f0 18f0 108f0  38f0 14f0 144f0 9f0 3f0 218 186 102)
+       (when hero-p
+         (r:draw-cone surf *tex-cloth* 0f0 22f0 106f0 8f0 15f0 238 198 92)))
+      ((eq cul :marsh-starseers)
+       ;; Jade-Banded Obsidian Star-Seer War-Tiara + Celadon Silk Streamer + Mist Wisp!
+       (draw-tapered-prism surf *tex-roof* 0f0 -1f0 99f0 126f0 50f0 48f0 40f0 38f0 48 58 62)
+       (r:draw-box surf *tex-ice* 0f0 2f0 100f0 52f0 50f0 7f0 98 214 192)
+       (r:draw-cone surf *tex-ice* 0f0 20f0 108f0 8f0 16f0 132 242 222)
+       (draw-tapered-prism surf *tex-cloth* 0f0 -10f0 120f0 146f0 8f0 24f0 6f0 34f0 72 184 162)
+       (r:sprite surf *tex-mist* 32f0 8f0 102f0 42f0 142 232 214 :mode :mix :alpha 130))
       (t
-       ;; Sculpted iron lamellar helmet dome + side cheek guards (shikoro) + curved vermilion crest!
+       ;; River Bureaucrats: Sculpted iron lamellar helmet dome + cheek guards + curved vermilion crest!
        (draw-tapered-prism surf *tex-rock* 0f0 -1f0 98f0 116f0 52f0 50f0 42f0 40f0 136 140 144)
        (r:draw-cone surf *tex-rock* 0f0 -1f0 116f0 30f0 18f0 146 150 154)
-       ;; Brow visor + side cheek guards
        (r:draw-box surf *tex-rock* 0f0 22f0 97f0 48f0 8f0 6f0 156 158 162)
        (r:draw-box surf *tex-rock* -25f0 -2f0 74f0 8f0 28f0 26f0 122 126 130)
        (r:draw-box surf *tex-rock*  25f0 -2f0 74f0 8f0 28f0 26f0 122 126 130)
-       ;; Gilded battle-hero brow crest finial for decorated veterans!
        (when hero-p
          (r:draw-cone surf *tex-cloth* 0f0 22f0 104f0 9f0 16f0 238 198 92))
-       ;; Sweeping crimson lacquer helmet plume
        (draw-tapered-prism surf *tex-cloth* 0f0 -8f0 126f0 152f0 8f0 28f0 6f0 38f0 206 58 44)))
 
     ;; 6. Subtle Foreground Iron Dungeon Bars for Prisoners of War!
