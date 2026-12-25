@@ -1822,14 +1822,20 @@
                (loop for ct in items for i from 0
                      for is-sel = (= i sel)
                      for gov = (and (s:city-governor-id ct) (s:find-officer camp (s:city-governor-id ct)))
+                     for tw-p = (plusp (nth-value 0 (s:city-trade-winds-bonus camp ct)))
+                     for sp-p = (s:city-counter-spy-p camp ct)
+                     for fs-p = (s:city-festival-p camp ct)
                      while (< ry (+ by bh -118)) do
                  (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 3) (- bw 374) 22 #x243430ff))
                  (push (list (+ bx 14) (- ry 3) (+ bx bw -360) (+ ry 19) i) rrects)
                  (put c (+ bx 20) ry (if is-sel +gold+ +ink+)
-                      (format nil "~a~15a P~2d W~d · Gov:~11a (~a)"
+                      (format nil "~a~13a P~2d W~d · ~10a (~a)~a~a~a"
                               (if is-sel "> " "  ") (s:city-name ct) (s:city-pop ct) (s:city-wall-level ct)
-                              (if gov (s:officer-name gov) "None")
-                              (d:mandate-name (d:find-mandate (s:city-mandate ct)))))
+                              (if gov (s:officer-name gov) "No Gov")
+                              (d:mandate-name (d:find-mandate (s:city-mandate ct)))
+                              (cond (tw-p " [TW]") ((s:city-port-p ct) " [P]") (t ""))
+                              (if sp-p " [SPY]" "")
+                              (if fs-p " [FEST]" "")))
                  (incf ry 23)))
            ;; Bottom-left RotK X Seasonal Imperial Rice & Coin Exchange Ribbon!
            (multiple-value-bind (buy-c buy-g sell-g sell-c) (s:imperial-market-rates camp pid)
@@ -1852,15 +1858,21 @@
                      (format nil "[R] Sell Grain (-~dG -> +~dC)" sell-g sell-c)
                      (if can-sell #x2d2416ee #x181c1bee) (if can-sell +gold+ +muted+) :rt)))
            ;; Right-side Gilded Continental Power Rankings & Dynastic Score Breakdown Card!
-           (let* ((cw-card 330) (ch-card 406)
+           (let* ((cw-card 330) (ch-card 424)
                   (cx-card (+ bx bw (- cw-card) -18))
-                  (cy-card (+ by 70))
+                  (cy-card (+ by 62))
                   (ranked (sort (copy-list (s:camp-houses camp)) #'>
                                 :key (lambda (h) (s:house-score camp h))))
                   (my-pop (loop for ct in items sum (s:city-pop ct)))
                   (my-banners (count-if (lambda (a) (eq (s:army-kind a) :banner)) (s:house-armies camp pid)))
                   (my-mw (length (s:house-reforged-relics ph)))
-                  (my-r2 (count-if (lambda (o) (>= (s:officer-rank o) 2)) (s:house-officers camp pid)))
+                  (my-offs (s:house-officers camp pid))
+                  (my-r2 (count-if (lambda (o) (>= (s:officer-rank o) 2)) my-offs))
+                  (my-vets (count-if (lambda (o) (plusp (s:officer-veteran-tier o))) my-offs))
+                  (my-kin (length (s:house-kinship-ids ph)))
+                  (my-ports (count-if #'s:city-port-p items))
+                  (my-tw (count-if (lambda (ct) (plusp (nth-value 0 (s:city-trade-winds-bonus camp ct)))) items))
+                  (my-spy (count-if (lambda (ct) (s:city-counter-spy-p camp ct)) items))
                   (my-allies (count-if (lambda (h)
                                          (and (not (= (s:house-id h) pid))
                                               (member (s:house-treaty-with camp pid (s:house-id h)) '(:alliance :vassal))))
@@ -1872,7 +1884,7 @@
                   (ccd (s:camp-census-cd camp))
                   (census-ok-p (and (plusp my-c) (zerop ccd)
                                     (>= (s:house-grain ph) 40) (>= (s:house-coin ph) 30)))
-                  (ty (+ cy-card 44)))
+                  (ty (+ cy-card 42)))
              (lacquer-box c cx-card cy-card cw-card ch-card #x131b19ff)
              (canvas-fill-rect c (+ cx-card 6) (+ cy-card 6) (- cw-card 12) 28 +vellum+)
              (canvas-fill-rect c (+ cx-card 6) (+ cy-card 34) (- cw-card 12) 1 +border+)
@@ -1888,26 +1900,31 @@
                  (put c (+ cx-card 16) ty
                       (cond (is-p +gold+) ((eq tr :war) +bad+) ((member tr '(:alliance :vassal)) +ok+) (t +ink+))
                       (format nil "~d. ~22a ~2dC ~4d" rk short-name rc sc))
-                 (incf ty 20)))
-             (canvas-fill-rect c (+ cx-card 16) (+ cy-card 170) (- cw-card 32) 1 +inner+)
-             (put c (+ cx-card 16) (+ cy-card 179) +jade+ "IMPERIAL CENSUS & REIGN SUMMARY")
-             (put c (+ cx-card 18) (+ cy-card 200) +ink+
+                 (incf ty 19)))
+             (canvas-fill-rect c (+ cx-card 16) (+ cy-card 162) (- cw-card 32) 1 +inner+)
+             (put c (+ cx-card 16) (+ cy-card 169) +jade+ "IMPERIAL CENSUS & REIGN LEDGER")
+             (put c (+ cx-card 18) (+ cy-card 188) +ink+
                   (format nil "Cities: ~d (Pop ~d) · Banners: ~d" my-c my-pop my-banners))
-             (put c (+ cx-card 18) (+ cy-card 219) +ink+
+             (put c (+ cx-card 18) (+ cy-card 206) +ink+
+                  (format nil "Ports: ~d (~d TW) · Spy Shields: ~d" my-ports my-tw my-spy))
+             (put c (+ cx-card 18) (+ cy-card 224) +ink+
                   (format nil "Techs: ~d · Arch: ~d/9 · Relics: ~d/6~a"
                           (length (s:house-techs ph)) arch-done (length (s:house-relics ph))
                           (if (plusp my-mw) (format nil " (~dMW)" my-mw) "")))
-             (put c (+ cx-card 18) (+ cy-card 238) +ink+
-                  (format nil "Rank II: ~d · Allies: ~d · Wars: ~d" my-r2 my-allies my-wars))
+             (put c (+ cx-card 18) (+ cy-card 242) +ink+
+                  (format nil "RankII:~d · Vet:~d · Kin:~d · Ally:~d War:~d" my-r2 my-vets my-kin my-allies my-wars))
              (let ((deps (remove nil (list (when (s:house-has-deposit-p camp pid :iron) "Iron")
                                            (when (s:house-has-deposit-p camp pid :horses) "Horses")
                                            (when (s:house-has-deposit-p camp pid :salt-silk) "Silk")
                                            (when (s:house-has-deposit-p camp pid :ley-stone) "Ley")))))
-               (put c (+ cx-card 18) (+ cy-card 257) (if deps +jade+ +muted+)
+               (put c (+ cx-card 18) (+ cy-card 260) (if deps +jade+ +muted+)
                     (if deps
                         (format nil "Deposits: ~{~a~^ · ~}" deps)
                         "Deposits: None (Claim on :yields)")))
-             (put c (+ cx-card 18) (+ cy-card 277) +gold+
+             (multiple-value-bind (ig is ico ilo) (s:estimate-house-income camp pid)
+               (put c (+ cx-card 18) (+ cy-card 278) +ok+
+                    (format nil "Net/T: +~dG +~dS +~dC +~dL" ig is ico ilo)))
+             (put c (+ cx-card 18) (+ cy-card 296) +gold+
                   (format nil "SCORE: ~d · ~a"
                           (s:house-score camp ph)
                           (let ((n (length (s:house-techs ph))))
@@ -1915,17 +1932,17 @@
                                   ((>= n 22) "Era III Imperial")
                                   ((>= n 10) "Era II Iron")
                                   (t "Era I Bronze")))))
-             (canvas-fill-rect c (+ cx-card 14) (+ cy-card 299) (- cw-card 28) 1 +inner+)
-             (lbtn (+ cx-card 14) (+ cy-card 308) 302 28
+             (canvas-fill-rect c (+ cx-card 14) (+ cy-card 317) (- cw-card 28) 1 +inner+)
+             (lbtn (+ cx-card 14) (+ cy-card 325) 302 28
                    (if (plusp ccd)
                        (format nil "[G] Grand Census Cooldown (~dT)" ccd)
                        "[G] Grand Census Edict (-40G -30C)")
                    (if census-ok-p #x2d2416ee #x1a1f1eee)
                    (if census-ok-p +gold+ +muted+)
                    :gov)
-             (put c (+ cx-card 18) (+ cy-card 341) +muted+ "+25 Prod all Cities · +15 Banner Morale")
-             (lbtn (+ cx-card 14)  (+ cy-card 364) 146 28 "[A] Glide City" #x1a2d28ee (if items +gold+ +muted+) :a)
-             (lbtn (+ cx-card 168) (+ cy-card 364) 148 28 "[X] Build Queue" #x2d2416ee (if items +jade+ +muted+) :x))))
+             (put c (+ cx-card 18) (+ cy-card 358) +muted+ "+25 Prod all Cities · +15 Banner Morale")
+             (lbtn (+ cx-card 14)  (+ cy-card 382) 146 28 "[A] Glide City" #x1a2d28ee (if items +gold+ +muted+) :a)
+             (lbtn (+ cx-card 168) (+ cy-card 382) 148 28 "[X] Build Queue" #x2d2416ee (if items +jade+ +muted+) :x))))
         (5 ;; BOLD EMERGENT ADDITION #3: DYNASTY CHRONICLE (FILTERABLE!) & ERA MAP REPLAY SCRUBBER!
          (let* ((snaps (s:camp-snapshots camp))
                 (nsnaps (length snaps))
