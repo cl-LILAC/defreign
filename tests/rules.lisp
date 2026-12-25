@@ -1898,4 +1898,30 @@
                 (member :tactical-master meds)
                 (member :flawless-line meds)))))
 
+;; 140. P191 Imperial Highway Strategic Redeployment (+1 free step on connected paved roads/bridges)
+(let* ((camp (s:make-campaign* :seed 19101))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (wm (s:camp-map camp))
+       (ban (find :banner (s:house-armies camp pid) :key #'s:army-kind)))
+  (setf (s:camp-season camp) :summer
+        (s:camp-armies camp) (list ban)
+        (s:army-q ban) 10 (s:army-r ban) 10
+        (s:army-forced-march-p ban) nil)
+  ;; Clear a 4-hex plain highway (10,10) -> (11,10) -> (12,10) -> (13,10)
+  (loop for q from 10 to 13 do
+    (let ((hx (w:hex-at wm q 10)))
+      (setf (w:hex-terrain hx) :plain (w:hex-deposit hx) nil (w:hex-improvement hx) nil
+            (w:hex-road-p hx) t)))
+  (s:order-army-march camp (s:army-id ban) 13 10)
+  (s:end-turn-wego camp)
+  (let ((q-road (s:army-q ban)))
+    ;; Now test unpaved plains (2 steps in Summer)
+    (setf (s:camp-season camp) :summer (s:army-q ban) 10 (s:army-r ban) 10)
+    (loop for q from 10 to 13 do (setf (w:hex-road-p (w:hex-at wm q 10)) nil))
+    (s:order-army-march camp (s:army-id ban) 13 10)
+    (s:end-turn-wego camp)
+    (check "Imperial Highway Strategic Redeployment grants +1 free step along connected Stone Roads (3 vs 2 hexes)"
+           (and (= q-road 13) (= (s:army-q ban) 12)))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
