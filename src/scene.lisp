@@ -1024,7 +1024,32 @@
                              (r:draw-box surf *tex-wood* wx (+ wy 16f0) (+ z1 24f0) 26f0 6f0 5f0 128 96 64)
                              (r:draw-box surf *tex-rock* (+ wx 22f0) (- wy 8f0) z1 16f0 16f0 34f0 88 92 98)
                              (r:sprite surf *tex-mist* (+ wx 22f0) (- wy 8f0) (+ z1 38f0) 28f0 252 146 52 :mode :add :alpha 185)
-                             (r:draw-cone surf *tex-rock* (- wx 16f0) (- wy 12f0) z1 18f0 24f0 94 102 114)))))
+                             (r:draw-cone surf *tex-rock* (- wx 16f0) (- wy 12f0) z1 18f0 24f0 94 102 114))
+                            (:bandit-camp
+                             ;; Jagged charred timber stockade, tattered crimson-charcoal outlaw tent, skull war-banner & smoky campfire!
+                             (let ((wave (* 4f0 (sin (+ (* anim-phase 5.5f0) (* 0.03f0 wx)))))
+                                   (smoke (mod (+ (* anim-phase 22f0) (* 0.25f0 (+ wx wy))) 36f0)))
+                               ;; 4 jagged timber palisade walls with sharpened corner stakes
+                               (r:draw-box surf *tex-wood* wx (- wy 28f0) z1 54f0 6f0 16f0 92 66 46)
+                               (r:draw-box surf *tex-wood* (- wx 28f0) wy z1 6f0 48f0 15f0 88 62 44)
+                               (r:draw-box surf *tex-wood* (+ wx 28f0) (- wy 4f0) z1 6f0 44f0 16f0 94 68 48)
+                               (r:draw-box surf *tex-wood* (- wx 12f0) (+ wy 28f0) z1 30f0 6f0 14f0 86 60 42)
+                               (r:draw-cone surf *tex-wood* (- wx 28f0) (- wy 28f0) (+ z1 14f0) 5f0 10f0 74 52 38)
+                               (r:draw-cone surf *tex-wood* (+ wx 28f0) (- wy 28f0) (+ z1 14f0) 5f0 10f0 74 52 38)
+                               (r:draw-cone surf *tex-wood* (- wx 28f0) (+ wy 28f0) (+ z1 14f0) 5f0 10f0 74 52 38)
+                               (r:draw-cone surf *tex-wood* (+ wx 28f0) (+ wy 24f0) (+ z1 14f0) 5f0 10f0 74 52 38)
+                               ;; Outlaw hideout tent & loot crates
+                               (r:draw-box surf *tex-cloth* (- wx 10f0) (- wy 8f0) z1 24f0 20f0 13f0 98 34 30)
+                               (r:draw-cone surf *tex-cloth* (- wx 10f0) (- wy 8f0) (+ z1 13f0) 18f0 14f0 124 38 32)
+                               (r:draw-box surf *tex-wood* (+ wx 14f0) (+ wy 10f0) z1 12f0 10f0 9f0 126 94 58)
+                               ;; Notched outlaw skull war-banner pole
+                               (r:draw-box surf *tex-wood* (+ wx 16f0) (- wy 12f0) z1 4f0 4f0 50f0 82 58 40)
+                               (r:draw-box surf *tex-cloth* (+ wx 26f0) (+ (- wy 12f0) wave) (+ z1 34f0) 20f0 4f0 14f0 186 38 34)
+                               (r:draw-box surf *tex-cloth* (+ wx 26f0) (+ (- wy 10f0) wave) (+ z1 38f0) 7f0 5f0 7f0 232 222 194)
+                               ;; Crackling campfire & rising smoke plume
+                               (r:draw-box surf *tex-wood* (+ wx 6f0) (+ wy 6f0) z1 9f0 9f0 5f0 72 48 34)
+                               (r:sprite surf *tex-mist* (+ wx 6f0) (+ wy 6f0) (+ z1 14f0) 28f0 254 134 42 :mode :add :alpha 195)
+                               (r:sprite surf *tex-mist* (+ wx 6f0 (* 0.35f0 smoke)) (+ wy 6f0) (+ z1 22f0 smoke) 22f0 98 92 88 :mode :mix :alpha 135))))))
 
                       ;; Strategic deposits & Ancient Monoliths (rich sculpted landmarks!)
                       (case (w:hex-deposit hx)
@@ -1110,6 +1135,17 @@
                                                   7f0 96 232 192)))))
                           (r:draw-box surf *tex-cloth* wx wy (+ z1 18f0) 6f0 6f0 56f0 104 236 198)
                           (r:sprite surf *tex-mist* wx wy (+ z1 76f0 pulse) 46f0 112 242 208 :mode :add :alpha 175)))
+
+                      ;; :fog Tactical Lens — Pulsing Crimson Outlaw Threat Ring on Frontier Bandit Camps!
+                      (when (and (eq lens :fog) explored (eq (w:hex-improvement hx) :bandit-camp))
+                        (r:with-z-bias (surf 38f0)
+                          (let ((rad (* +hex-rad+ 0.86f0)) (rz (+ z1 4f0)))
+                            (dotimes (ei 6)
+                              (let ((ej (if (= ei 5) 0 (1+ ei))))
+                                (r:draw-line-3d surf *tex-cloth*
+                                                (+ wx (* rad (aref r:*hex-cos* ei))) (+ wy (* rad (aref r:*hex-sin* ei))) rz
+                                                (+ wx (* rad (aref r:*hex-cos* ej))) (+ wy (* rad (aref r:*hex-sin* ej))) rz
+                                                7f0 232 76 62))))))
 
                       ;; Historic 3D Duel & Battle-Site Memorial Stele + Crossed Bronze Spears (zero-alloc!)
                       (when (and (w:hex-battle-memorial hx) (null (s:city-at camp hq hr)))

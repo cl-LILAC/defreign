@@ -30,6 +30,7 @@
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
    :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :city-port-blockaded-p :city-festival-p :house-has-deposit-p
+   :count-bandit-camps :maybe-spawn-bandit-camp :suppress-bandit-camp :resolve-bandit-raids
    :house-treaty-with :house-diplomacy-summary :run-continental-diplomacy
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :choose-tactical-formation
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
@@ -1672,7 +1673,12 @@ on a multi-city rival. Returns (values status message) where status is :defected
                            (when (and (eq (w:hex-deposit hx) :monolith)
                                       (eq (w:hex-ruin-state hx) :unexcavated))
                              (return-from mono-scan hx)))
-                         nil)))
+                         nil))
+             (bandit-hx (block bandit-scan
+                          (w:do-hex-ring-within (hx wm (army-q a) (army-r a) 6)
+                            (when (eq (w:hex-improvement hx) :bandit-camp)
+                              (return-from bandit-scan hx)))
+                          nil)))
         (when (and wonder-threat (not (eq (house-treaty-with camp hid (city-house-id wonder-threat)) :war)))
           (set-treaty camp hid (city-house-id wonder-threat) :war)
           (push (format nil "ANTI-WONDER COALITION! ~a marches to contest ~a's Mandate Grand Wonder!"
@@ -1683,6 +1689,8 @@ on a multi-city rival. Returns (values status message) where status is :defected
            (setf (army-target-q a) (city-q besieged-home) (army-target-r a) (city-r besieged-home)))
           ((and besieged-ally (>= (army-morale a) 60))
            (setf (army-target-q a) (city-q besieged-ally) (army-target-r a) (city-r besieged-ally)))
+          ((and bandit-hx (>= (army-morale a) 55) (>= (length (army-squads a)) 2))
+           (setf (army-target-q a) (w:hex-q bandit-hx) (army-target-r a) (w:hex-r bandit-hx)))
           ((and target-ec
                 (>= (army-morale a) (if (>= (city-wall-level target-ec) 2) 68 62))
                 (>= (army-supply a) 50)
@@ -1736,6 +1744,93 @@ on a multi-city rival. Returns (values status message) where status is :defected
                          (if found-relic (d:relic-name found-relic) "Bronze Seal"))))
         (push msg (camp-dispatch camp))
         (record-chronicle camp :archive msg)))))
+
+(defun count-bandit-camps (camp)
+  "Count active Frontier Bandit Encampments on the continent map (zero-alloc)."
+  (let ((n 0) (hexes (w:wmap-hexes (camp-map camp))))
+    (declare (type fixnum n) (type (simple-array t (*)) hexes))
+    (dotimes (i (length hexes) n)
+      (when (eq (w:hex-improvement (aref hexes i)) :bandit-camp)
+        (incf n)))))
+
+(defun maybe-spawn-bandit-camp (camp &key force)
+  "Deterministically spawn a Frontier Bandit Encampment on unclaimed border wilderness (max 4 active)."
+  (when (and (camp-cities camp)
+             (or force (and (>= (camp-turn camp) 5) (zerop (mod (camp-turn camp) 6))))
+             (< (count-bandit-camps camp) 4))
+    (let* ((wm (camp-map camp))
+           (rng (camp-rng camp))
+           (hexes (w:wmap-hexes wm))
+           (len (length hexes))
+           (start (d:rng-range rng 0 (max 0 (1- len)))))
+      (dotimes (k len nil)
+        (let* ((idx (mod (+ start (* k 17)) len))
+               (hx (aref hexes idx))
+               (ter (w:hex-terrain hx)))
+          (when (and (member ter '(:forest :hill :plain))
+                     (null (w:hex-owner hx))
+                     (null (w:hex-improvement hx))
+                     (null (w:hex-deposit hx))
+                     (null (city-at camp (w:hex-q hx) (w:hex-r hx)))
+                     (null (army-at camp (w:hex-q hx) (w:hex-r hx))))
+            (let ((near-city nil) (near-dist 99))
+              (dolist (c (camp-cities camp))
+                (let ((dist (w:hex-distance (w:hex-q hx) (w:hex-r hx) (city-q c) (city-r c))))
+                  (when (< dist near-dist) (setf near-dist dist near-city c))))
+              (when (and near-city (>= near-dist 2) (<= near-dist 4))
+                (setf (w:hex-improvement hx) :bandit-camp)
+                (let ((ph (player-house camp)))
+                  (when (and ph (some (lambda (pc) (<= (w:hex-distance (w:hex-q hx) (w:hex-r hx) (city-q pc) (city-r pc)) 5))
+                                      (house-cities camp (house-id ph))))
+                    (let ((msg (format nil "OUTLAWS! Frontier Bandit Camp sighted near ~a (~d,~d) — march a Banner for +95C bounty!"
+                                       (city-name near-city) (w:hex-q hx) (w:hex-r hx))))
+                      (push msg (camp-dispatch camp))
+                      (record-chronicle camp :battle msg))))
+                (return-from maybe-spawn-bandit-camp hx)))))))))
+
+(defun suppress-bandit-camp (camp a hx)
+  "Storm a Frontier Bandit Encampment with Banner A, clearing it for +95C/+50G/+15L bounty & +1 General Win."
+  (let ((h (find-house camp (army-house-id a))))
+    (setf (w:hex-improvement hx) nil)
+    (when h
+      (incf (house-coin h) 95)
+      (incf (house-grain h) 50)
+      (incf (house-lore h) 15)
+      (setf (army-morale a) (min 100 (+ (army-morale a) 8)))
+      (let ((g (and (army-general-id a) (find-officer camp (army-general-id a)))))
+        (when g
+          (incf (officer-wins g))
+          (setf (officer-loyalty g) (min 100 (+ (officer-loyalty g) 4)))))
+      (when (house-player-p h)
+        (let ((msg (format nil "OUTLAWS CRUSHED! ~a stormed the Frontier Bandit Camp (~d,~d) (+95C, +50G, +15L, +1 Win)!"
+                           (army-name a) (w:hex-q hx) (w:hex-r hx))))
+          (push msg (camp-dispatch camp))
+          (record-chronicle camp :battle msg))))
+    t))
+
+(defun resolve-bandit-raids (camp)
+  "Active Frontier Bandit Camps raid ungarrisoned cities within 3 hexes (-8 Grain, -6 Coin/season)."
+  (let ((hexes (w:wmap-hexes (camp-map camp))))
+    (declare (type (simple-array t (*)) hexes))
+    (dotimes (i (length hexes))
+      (let ((hx (aref hexes i)))
+        (when (eq (w:hex-improvement hx) :bandit-camp)
+          (let ((bq (w:hex-q hx)) (br (w:hex-r hx)) (victim nil) (best-d 4))
+            (dolist (c (camp-cities camp))
+              (let ((d (w:hex-distance bq br (city-q c) (city-r c))))
+                (when (and (<= d 3) (< d best-d)
+                           (let ((ga (army-at camp (city-q c) (city-r c))))
+                             (not (and ga (eql (army-house-id ga) (city-house-id c)) (eq (army-kind ga) :banner)))))
+                  (setf best-d d victim c))))
+            (when victim
+              (let ((vh (find-house camp (city-house-id victim))))
+                (when vh
+                  (setf (house-grain vh) (max 0 (- (house-grain vh) 8))
+                        (house-coin vh)  (max 0 (- (house-coin vh) 6)))
+                  (when (house-player-p vh)
+                    (push (format nil "BANDIT RAID! Outlaws at (~d,~d) raided ~a trade roads (-8G, -6C)! Suppress with a Banner."
+                                  bq br (city-name victim))
+                          (camp-dispatch camp))))))))))))
 
 (defun officer-epithet (o)
   "Derive a classic antiquity honor epithet from an officer's real career honors and attributes."
@@ -2440,7 +2535,9 @@ on a multi-city rival. Returns (values status message) where status is :defected
                    (let ((hx (w:hex-at wm nq nr)))
                      (setf (army-embarked-p a) (and (member (w:hex-terrain hx) '(:river :sea)) t))
                      (when (and (eq (w:hex-deposit hx) :monolith) (eq (w:hex-ruin-state hx) :unexcavated))
-                       (excavate-monolith camp a hx)))
+                       (excavate-monolith camp a hx))
+                     (when (and (eq (army-kind a) :banner) (eq (w:hex-improvement hx) :bandit-camp))
+                       (suppress-bandit-camp camp a hx)))
                    (reveal-around camp (house-id h) nq nr (house-vision-range h))
                    (when (and (= nq (army-target-q a)) (= nr (army-target-r a)))
                      (setf (army-target-q a) nil (army-target-r a) nil)
@@ -2469,6 +2566,10 @@ on a multi-city rival. Returns (values status message) where status is :defected
                                   (if (plusp c-loot) (format nil ", +~d Coin" c-loot) ""))
                           (camp-dispatch camp))))
                 (return)))))))
+
+    ;; 2c. Frontier Bandit Encampments: raid unprotected border cities & spawn new wilderness camps
+    (resolve-bandit-raids camp)
+    (maybe-spawn-bandit-camp camp)
 
     ;; 3. Multi-Turn Siege Starvation (WARRING enemies only — never Peaceful/Allied relief armies!) + Supply Tethers
     (dolist (c (camp-cities camp))
