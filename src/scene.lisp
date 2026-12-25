@@ -1545,7 +1545,14 @@
                (r:draw-box surf *tex-wood*  26 -24 0 22 14 10 88 60 40)
                (r:draw-box surf *tex-stone* 52  18 0 18 18 12 148 142 128)
                (r:draw-box surf *tex-wood*  38  30 0 26 10  8 76 52 36)
-               (r:draw-box surf *tex-stone* 18  10 0 16 14  9 138 132 118))
+               (r:draw-box surf *tex-stone* 18  10 0 16 14  9 138 132 118)
+               ;; Smoldering ember coals & curling smoke plumes rising from shattered gatehouse timbers!
+               (let ((smk1 (+ 18f0 (mod (* anim-phase 22f0) 48f0)))
+                     (smk2 (+ 14f0 (mod (+ 24f0 (* anim-phase 22f0)) 48f0))))
+                 (r:sprite surf *tex-mist* 36f0 -14f0 14f0 28f0 248 136 52 :mode :add :alpha 165)
+                 (r:sprite surf *tex-mist* 42f0  16f0 12f0 24f0 244 128 48 :mode :add :alpha 145)
+                 (r:sprite surf *tex-mist* (+ 36f0 (* 4f0 (sin (* anim-phase 2f0)))) -12f0 smk1 36f0 68 64 60 :mode :mix :alpha 110)
+                 (r:sprite surf *tex-mist* (+ 44f0 (* 4f0 (cos (* anim-phase 2f0))))  18f0 smk2 32f0 64 60 58 :mode :mix :alpha 98)))
              (when (plusp (b:battle-breach-flash bat))
                (r:sprite surf *tex-mist* 38f0 0f0 38f0 140f0 248 184 96 :mode :add :alpha 210)))))
       (t
@@ -1603,7 +1610,18 @@
                           ((eq (b:battle-winner bat) :defender) :def)
                           (t nil))))
       (dolist (u (b:battle-squads bat))
-        (when (> (b:bsquad-hp u) 0f0)
+        (if (<= (b:bsquad-hp u) 0f0)
+            ;; Routed / Fallen Squad Battle Remnant: tilted war-banner shaft, crumpled standard & dropped shield (0 B/frame!)
+            (let* ((side (b:bsquad-side u))
+                   (col (if (eq side :att) (b:battle-att-color bat) (b:battle-def-color bat)))
+                   (ux (b:bsquad-x u)) (uy (b:bsquad-y u))
+                   (dir (if (eq side :att) 1f0 -1f0)))
+              (r:streak surf *tex-wood* (- ux (* dir 12f0)) (- uy 4f0) (+ base-z 2f0)
+                        (+ ux (* dir 18f0)) (+ uy 6f0) (+ base-z 16f0) 3.0f0 2.0f0 112 84 56)
+              (r:draw-box surf *tex-cloth* (+ ux (* dir 8f0)) (+ uy 3f0) (+ base-z 2f0) 18 12 3
+                          (max 30 (- (first col) 38)) (max 30 (- (second col) 38)) (max 30 (- (third col) 38)))
+              (r:draw-box surf *tex-stone* (- ux (* dir 10f0)) (+ uy 10f0) (+ base-z 1f0) 10 8 3 168 156 124)
+              (r:sprite surf *tex-mist* ux uy (+ base-z 6f0) 24f0 142 134 118 :mode :mix :alpha 65))
           (let* ((side (b:bsquad-side u))
                  (col (if (eq side :att) (b:battle-att-color bat) (b:battle-def-color bat)))
                  (fl (> (b:bsquad-hit-flash u) 0))
@@ -1656,7 +1674,11 @@
                    (r:draw-box surf *tex-cloth* ox oy base-z 14 14 28 70 134 120)
                    (r:draw-cone surf *tex-cloth* ox oy (+ base-z 28f0) 11 16 46 52 54)
                    (when (or cap-p (>= era 3))
-                     (r:sprite surf *tex-mist* ox oy (+ base-z 48f0) 24f0 136 244 218 :mode :add :alpha 190)))
+                     (r:sprite surf *tex-mist* ox oy (+ base-z 48f0) 24f0 136 244 218 :mode :add :alpha 190))
+                   (when cap-p
+                     ;; Pulsing golden-jade War-Drum / Incense Aura Ring around Support/Ritualist Captain!
+                     (let ((rad (+ 22f0 (mod (* anim-phase 24f0) 18f0))))
+                       (r:sprite surf *tex-mist* ux uy (+ base-z 6f0) rad 142 234 196 :mode :add :alpha 95))))
                   (:ranged
                    (r:draw-box surf *tex-cloth* ox oy base-z 12 12 22 cr cg cb)
                    (r:draw-box surf *tex-skin*  ox oy (+ base-z 22f0) 8 8 8 220 190 156)
