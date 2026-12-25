@@ -2251,9 +2251,10 @@
              (put-serif c (+ mid 14) (+ by 46) +rival+ (fit-serif-text c (b:battle-def-name bat) (- (+ bx bw -126) (+ mid 14)) :style :head) :style :head)
              (put-serif c (+ mid 14) (+ by 67) +ink+   (format nil "Gen. ~a" (b:battle-def-gen-name bat)) :style :italic)
              (put c (+ mid 14) (+ by 88) (if (and def-a (s:army-entrenched-p def-a)) +ok+ +muted+)
-                  (format nil "VAL ~d · Morale ~d%~a"
+                  (format nil "VAL ~d · Morale ~d%~a~a"
                           (b:battle-def-val bat) (round (b:battle-def-morale bat))
-                          (if (and def-a (s:army-entrenched-p def-a)) " · ENTRENCH +20%" "")))
+                          (if (and def-a (s:army-entrenched-p def-a)) " · ENTRENCH +20%" "")
+                          (if (and def-o (>= (s:officer-rank def-o) 2)) " · SEAL II" "")))
              (put c (+ mid 14) (+ by 110) +muted+ (format nil "Formation: ~a" (d:formation-name def-f)))
              (put c (+ mid 14) (+ by 130) +muted+ (format nil "Ritual: ~a" (if (b:battle-def-ritual bat) (d:ritual-name (d:find-ritual (b:battle-def-ritual bat))) "None")))
              ;; Center Counter-Triangle Matchup Strip + Live Relative Combat Power Bar!
@@ -2287,7 +2288,8 @@
                                            (w:hex-ring-within (s:camp-map camp) (s:clash-q cl) (s:clash-r cl) 1))))))
                     (mod-parts
                       (remove nil
-                              (list (when (eq (b:battle-arena bat) :siege)
+                              (list (when (and att-o (>= (s:officer-rank att-o) 2)) "Supreme Seal II (+6% ATK/HP)")
+                                    (when (eq (b:battle-arena bat) :siege)
                                       (format nil "Citadel Gate ~d HP" (round (b:battle-gate-max-hp bat))))
                                     (when near-fort-p "Frontier Fort (+15% Def HP)")
                                     (when iron-p   "Iron (+8% HP)")
