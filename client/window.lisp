@@ -1410,55 +1410,94 @@
               "[W/S] Culture · [Left/Right] Seed · [R] Random · [A/Space] Begin Reign · [B] Cancel")))
       (:city-build
        (let* ((ct (and (build-city-id v) (s:find-city camp (build-city-id v))))
-              (bw (min (- w 52) 840)) (bh (min (- h 108) 432))
+              (ph (s:player-house camp))
+              (base-prod (if ct (+ 14 (* 2 (s:city-pop ct))) 16))
+              (prod (if (and ct (plusp (s:city-besieged-turns ct))) (max 6 (floor base-prod 2)) base-prod))
+              (bw (min (- w 48) 860)) (bh (min (- h 84) 474))
               (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2)))
               (sel (mod (build-idx v) (length *city-builds*)))
               (ry (+ by 52)))
          (lacquer-box c bx by bw bh #x0e1413f6)
          (canvas-fill-rect c (+ bx 4) (+ by 4) (- bw 8) 3 +gold+)
          (put c (+ bx 18) (+ by 14) +gold+
-              (format nil "CITY BUILD QUEUE · ~a (Pop ~d · Wall Lv.~d · Prod ~d/turn)"
+              (format nil "CITY BUILD QUEUE · ~a (Pop ~d · Wall Lv.~d · ~dP/T~a)"
                       (if ct (s:city-name ct) "City") (if ct (s:city-pop ct) 0)
-                      (if ct (s:city-wall-level ct) 1) (if ct (+ 14 (* 2 (s:city-pop ct))) 16)))
+                      (if ct (s:city-wall-level ct) 1) prod
+                      (if (and ct (plusp (s:city-besieged-turns ct))) " BESIEGED" "")))
+         (let* ((cw-m (max 8 (measure-text "M" :font :mono)))
+                (c-badge (format nil "TREASURY: ~d COIN" (s:house-coin ph))))
+           (put c (- (+ bx bw -18) (* (length c-badge) cw-m)) (+ by 14) +jade+ c-badge))
          (canvas-fill-rect c (+ bx 16) (+ by 38) (- bw 32) 1 +inner+)
          (when ct
            (let ((rects nil))
              (loop for bid across *city-builds* for i from 0
                    for bd = (d:find-build bid)
-                   for is-sel = (= i sel) do
+                   for is-sel = (= i sel)
+                   for cost = (d:build-cost bd)
+                   for turns = (max 1 (ceiling cost (max 1 prod)))
+                   for arm = (case bid
+                               (:levy-infantry :infantry) (:levy-ranged :ranged)
+                               (:levy-cavalry :cavalry) (:levy-siege :siege)
+                               (:levy-ritualist :ritualist) (t nil))
+                   for udef = (and arm (d:best-unit-for-arm arm (s:house-techs ph))) do
                (multiple-value-bind (ok reason) (s:can-queue-city-build-p camp (s:city-id ct) bid)
-                 (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 3) (- bw 28) 24 #x243430ff))
-                 (put c (+ bx 20) ry (cond ((not ok) +muted+) (is-sel +gold+) (t +ink+))
-                      (format nil "~a~22a ~3dP  ~a"
-                              (if is-sel "> " "  ") (d:build-name bd) (d:build-cost bd)
-                              (if ok (d:build-summary bd) (format nil "[~a]" reason))))
+                 (when is-sel
+                   (canvas-fill-rect c (+ bx 14) (- ry 3) (- bw 28) 24 #x243430ff)
+                   (canvas-fill-rect c (+ bx 14) (- ry 3) 3 24 +gold+))
+                 (let ((desc (cond
+                               ((not ok) (format nil "[~a]" reason))
+                               (udef (format nil "-> ~a (E~d · ATK ~d DEF ~d HP ~d)"
+                                             (d:unit-name udef) (d:unit-era udef)
+                                             (d:unit-atk udef) (d:unit-def udef) (d:unit-hp udef)))
+                               (t (d:build-summary bd)))))
+                   (put c (+ bx 20) ry (cond ((not ok) +muted+) (is-sel +gold+) (t +ink+))
+                        (format nil "~a~20a ~3dP (~dT)  ~a"
+                                (if is-sel "> " "  ") (d:build-name bd) cost turns desc)))
                  (push (list (+ bx 14) (- ry 3) (+ bx bw -14) (+ ry 21) :city-build i) rects)
                  (incf ry 27)))
-             (setf (modal-rects v) rects))
-           ;; Active Queue Strip + Live Production Progress Bar & Coin Rush-Buy Cost!
-           (canvas-fill-rect c (+ bx 16) (+ by bh -98) (- bw 32) 1 +inner+)
-           (if (s:city-queue ct)
-               (let* ((head (first (s:city-queue ct)))
-                      (hbd (d:find-build (car head)))
-                      (hcost (max 1 (d:build-cost hbd)))
-                      (bank (s:city-prod-bank ct))
-                      (pct (min 100 (floor (* 100 bank) hcost)))
-                      (rush-c (max 30 (* 2 (max 1 (- hcost bank))))))
-                 (put c (+ bx 20) (+ by bh -88) +jade+
-                      (format nil "ACTIVE QUEUE (~d): ~{~a~^ -> ~}"
-                              (length (s:city-queue ct))
-                              (mapcar (lambda (q) (d:build-name (d:find-build (car q))))
-                                      (subseq (s:city-queue ct) 0 (min 4 (length (s:city-queue ct)))))))
-                 (paint-bar c (+ bx 20) (+ by bh -62) 280 12 pct +gold+)
-                 (put c (+ bx 312) (+ by bh -64) +ink+
-                      (format nil "~d / ~d Prod   ~a" bank hcost
-                              (if (eq (car head) :grand-wonder)
-                                  "(Wonder cannot be rushed)"
-                                  (format nil "·  [R] Rush-Buy (~d Coin)" rush-c)))))
-               (put c (+ bx 20) (+ by bh -82) +jade+
-                    "ACTIVE QUEUE: (Empty — Governor will auto-queue under current Mandate)")))
-         (put c (+ bx 20) (+ by bh -30) +gold+
-              "[W/S] Select · [A] Queue · [R] Coin Rush-Buy · [X] Undo Last · [B/Esc] Close")))
+             ;; Active Queue Strip + Live Production Progress Bar & Coin Rush-Buy Cost!
+             (canvas-fill-rect c (+ bx 16) (+ by bh -124) (- bw 32) 1 +inner+)
+             (if (s:city-queue ct)
+                 (let* ((head (first (s:city-queue ct)))
+                        (hbd (d:find-build (car head)))
+                        (hcost (max 1 (d:build-cost hbd)))
+                        (bank (s:city-prod-bank ct))
+                        (pct (min 100 (floor (* 100 bank) hcost)))
+                        (rush-c (max 30 (* 2 (max 1 (- hcost bank))))))
+                   (put c (+ bx 20) (+ by bh -114) +jade+
+                        (format nil "ACTIVE QUEUE (~d): ~{~a~^ -> ~}"
+                                (length (s:city-queue ct))
+                                (mapcar (lambda (q) (d:build-name (d:find-build (car q))))
+                                        (subseq (s:city-queue ct) 0 (min 4 (length (s:city-queue ct)))))))
+                   (paint-bar c (+ bx 20) (+ by bh -88) 260 12 pct +gold+)
+                   (put c (+ bx 292) (+ by bh -90) +ink+
+                        (format nil "~d / ~d Prod  ~a" bank hcost
+                                (if (eq (car head) :grand-wonder)
+                                    "(Wonder cannot be rushed)"
+                                    (format nil "·  Rush-Buy: ~d Coin" rush-c)))))
+                 (put c (+ bx 20) (+ by bh -106) +jade+
+                      "ACTIVE QUEUE: (Empty — Governor will auto-queue under current Mandate)"))
+             ;; Clickable Footer Action Buttons (P91)
+             (let* ((btny (+ by bh -52))
+                    (btns (list (list :a  "[A] Queue Selected" 190 #x1a2d28ee +gold+)
+                                (list :rt "[R] Coin Rush-Buy"  182 #x2d2416ee +gold+)
+                                (list :x  "[X] Undo Last"      152 #x2c1c1aee +ink+)
+                                (list :b  "[B/Esc] Close"      144 #x1c2020ee +muted+)))
+                    (cx (+ bx 20)))
+               (canvas-fill-rect c (+ bx 16) (- btny 10) (- bw 32) 1 +inner+)
+               (dolist (b btns)
+                 (let ((act (first b)) (lbl (second b)) (btnw (third b))
+                       (bg (fourth b)) (fg (fifth b)))
+                   (when (< (+ cx btnw) (+ bx bw -14))
+                     (canvas-fill-rect c cx btny btnw 28 bg)
+                     (canvas-fill-rect c cx btny btnw 1 +inner+)
+                     (canvas-fill-rect c cx (+ btny 27) btnw 1 +inner+)
+                     (canvas-fill-rect c cx btny 1 28 +inner+)
+                     (canvas-fill-rect c (+ cx btnw -1) btny 1 28 +inner+)
+                     (put c (+ cx 12) (+ btny 7) fg lbl)
+                     (push (list cx btny (+ cx btnw) (+ btny 28) :city-build act) rects)
+                     (incf cx (+ btnw 12))))))
+             (setf (modal-rects v) rects)))))
       (:inspect
        (let* ((pages (s:inspect-pages-for-hex camp (cur-q v) (cur-r v)))
               (np (max 1 (length pages)))
@@ -2862,7 +2901,9 @@
              (progn
                (case (fifth hit)
                  (:radial        (setf (radial-idx v) (sixth hit)) (handle-action v :a))
-                 (:city-build    (setf (build-idx v) (sixth hit))  (handle-action v :a))
+                 (:city-build    (if (integerp (sixth hit))
+                                     (progn (setf (build-idx v) (sixth hit)) (handle-action v :a))
+                                     (handle-action v (sixth hit))))
                  (:dilemma       (handle-action v (if (eq (sixth hit) :a) :a :b)))
                  (:clash-prompt  (handle-action v (sixth hit)))
                  (:battle-result (handle-action v :a))
