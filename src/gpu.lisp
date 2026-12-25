@@ -81,19 +81,21 @@ void main() {
   float alpha = v_col.a;
 
   if (tid == 0) {
-    // Mineral earth / grass with painterly sumi-ink hex contour & subtle zenith sunlit lift
+    // Mineral earth / grass with painterly sumi-ink hex contour, zenith lift & gentle drifting cloud-shadow dapple
     float n = hash21(floor(puv * 0.25));
     float grain = hash21(floor(puv * 0.5)) * 0.08;
     float rdist = length((v_uv.xy - 32.0) / 30.0);
     float edge = (rdist > 0.91) ? 0.78 : ((rdist > 0.85) ? 0.92 : 1.0);
     float lift = 1.04 - 0.08 * clamp(rdist, 0.0, 1.0);
-    tex = (0.87 + n * 0.16 + grain) * edge * lift;
+    float cloud = 0.97 + 0.035 * sin(gl_FragCoord.x * 0.011 + u_time * 0.35) * cos(gl_FragCoord.y * 0.014 - u_time * 0.22);
+    tex = (0.87 + n * 0.16 + grain) * edge * lift * cloud;
   } else if (tid == 1) {
-    // Terraced golden wheat / rice rows with sunlit paddy water glints
+    // Terraced golden wheat / rice rows with sunlit paddy water glints & cloud dapple
     float stripe = (mod(puv.y, 8.0) < 4.0) ? 1.14 : 0.82;
     float grain = hash21(floor(puv * 0.5)) * 0.10;
     float canal = (mod(puv.y, 16.0) < 1.0) ? 1.18 : 1.0;
-    tex = (stripe + grain - 0.05) * canal;
+    float cloud = 0.97 + 0.035 * sin(gl_FragCoord.x * 0.011 + u_time * 0.35) * cos(gl_FragCoord.y * 0.014 - u_time * 0.22);
+    tex = (stripe + grain - 0.05) * canal * cloud;
   } else if (tid == 2) {
     // Coursed ashlar stone masonry
     float row = floor(puv.y / 8.0);
@@ -110,9 +112,10 @@ void main() {
     float glint = (mod(puv.x + puv.y * 2.0 + floor(u_time * 4.5), 16.0) < 1.0) ? 0.18 : 0.0;
     tex = 0.94 + w1 + w2 + foam + glint;
   } else if (tid == 4) {
-    // Crystalline frozen winter river ice
+    // Crystalline frozen winter river ice with subtle moving frost glint
     bool crack = (mod(puv.x + puv.y, 19.0) < 1.0) || (mod(puv.x - puv.y * 2.0 + 64.0, 23.0) < 1.0);
-    tex = crack ? 1.26 : (0.96 + hash21(floor(puv * 0.25)) * 0.09);
+    float shimmer = (mod(puv.x * 2.0 - puv.y + floor(u_time * 3.0), 29.0) < 1.0) ? 0.14 : 0.0;
+    tex = (crack ? 1.26 : (0.96 + hash21(floor(puv * 0.25)) * 0.09)) + shimmer;
   } else if (tid == 5) {
     // Cedar timber planks
     bool seam = mod(puv.y, 6.0) < 1.0;
@@ -166,6 +169,10 @@ void main() {
                     vec3(min(1.0, u_fog_r + 0.07), min(1.0, u_fog_g + 0.05), u_fog_b * 0.94),
                     skyH * 0.55);
   vec3 col = (mode == 2) ? (lit * (1.0 - v_fog)) : mix(lit, fogCol, v_fog);
+  // Ultra-subtle early-PS2 sumi-ink corner lens framing (6% max edge falloff)
+  vec2 vn = (gl_FragCoord.xy / vec2(800.0, 450.0)) - vec2(0.5);
+  float vig = 1.0 - 0.14 * dot(vn, vn);
+  col *= (mode == 2) ? 1.0 : clamp(vig, 0.90, 1.0);
 
   // Subtle early-PS2 4x4 Bayer ordered dithering (6-bit/18-bit crispness!)
   float d = bayer4(ivec2(gl_FragCoord.xy)) * (1.0 / 48.0);
