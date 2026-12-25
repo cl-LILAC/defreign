@@ -33,7 +33,7 @@
    ;; Player & Governor commands
    :found-city :queue-city-build :rush-city-queue :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :assign-lieutenant
    :order-army-march :set-army-formation :set-army-ritual :set-active-research
-   :set-treaty :send-diplomatic-gift :demand-vassalage :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
+   :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :demand-tribute :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
    ;; WeGo Turn & Battle resolution
    :end-turn-wego :apply-battle-outcome :build-battle-report
    ;; Persistence
@@ -865,6 +865,48 @@
       (set-treaty camp pid rival-id :vassal)
       (record-chronicle camp :decree (format nil "~a knelt in Vassalage before your throne!" (house-name rh)))
       t)))
+
+(defun propose-alliance (camp rival-id)
+  "Spend 120 Coin to forge a formal Imperial Alliance with a Peaceful/Trading rival (grants shared vision & siege relief)."
+  (let* ((ph (player-house camp)) (pid (house-id ph))
+         (rh (find-house camp rival-id))
+         (tr (and ph rh (house-treaty-with camp pid rival-id))))
+    (when (and ph rh (not (eql pid rival-id))
+               (member tr '(:peace :trade))
+               (>= (house-coin ph) 120)
+               (or (house-has-tech-p ph :diplomatic-envoys) (eq tr :trade)))
+      (decf (house-coin ph) 120)
+      (set-treaty camp pid rival-id :alliance)
+      (dolist (c (house-cities camp rival-id))
+        (reveal-around camp pid (city-q c) (city-r c) 4))
+      (let ((amsg (format nil "IMPERIAL ALLIANCE! ~a swore mutual defense & shared scouting (-120 Coin)!" (house-name rh))))
+        (push amsg (camp-dispatch camp))
+        (record-chronicle camp :decree amsg))
+      t)))
+
+(defun demand-tribute (camp rival-id)
+  "Demand 100 Coin Tribute from a Vassal or outnumbered Rival. Returns :paid, :refused, or :war."
+  (let* ((ph (player-house camp)) (pid (house-id ph))
+         (rh (find-house camp rival-id))
+         (tr (and ph rh (house-treaty-with camp pid rival-id))))
+    (when (and ph rh (not (eql pid rival-id)) (not (member tr '(:war :alliance))))
+      (let ((my-c (length (house-cities camp pid)))
+            (rc   (length (house-cities camp rival-id))))
+        (cond
+          ((or (eq tr :vassal) (> my-c rc))
+           (incf (house-coin ph) 100)
+           (when (eq tr :trade) (set-treaty camp pid rival-id :peace))
+           (let ((tmsg (format nil "TRIBUTE RECEIVED! ~a dispatched +100 Coin to your treasury." (house-name rh))))
+             (push tmsg (camp-dispatch camp))
+             (record-chronicle camp :decree tmsg))
+           :paid)
+          ((member (house-culture-id rh) '(:steppe-horselords :mountain-smiths))
+           (set-treaty camp pid rival-id :war)
+           (let ((wmsg (format nil "DEFIANCE! ~a answered your tribute demand with WAR!" (house-name rh))))
+             (push wmsg (camp-dispatch camp))
+             (record-chronicle camp :war wmsg))
+           :war)
+          (t :refused))))))
 
 (defun recruit-regional-officer (camp city-id)
   (let* ((c (find-city camp city-id))

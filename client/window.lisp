@@ -789,7 +789,7 @@
          ;; Live 3D Sculpted Rival Warlord Bust & Cultural Dossier Card!
          (let ((sel-h (and (plusp cnt) (nth sel items))))
            (when sel-h
-             (let* ((cw-card 322) (ch-card 302)
+             (let* ((cw-card 322) (ch-card 314)
                     (cx-card (+ bx bw (- cw-card) -18))
                     (cy-card (+ by 76))
                     (cdef (d:find-culture (s:house-culture-id sel-h)))
@@ -829,9 +829,11 @@
                  (dolist (ln (wrap-text quote-txt 34))
                    (put c (+ cx-card 16) qy +ink+ ln)
                    (incf qy 20)))
-               (put c (+ cx-card 16) (+ cy-card 212) +jade+ "[G] Silk Gift (-80C -> Upgrade)")
-               (put c (+ cx-card 16) (+ cy-card 234) +gold+ "[L] Demand Vassal (if <=1 City)")
-               (put c (+ cx-card 16) (+ cy-card 256) +muted+ "[A] Cycle · [X] Toggle War/Peace")))))
+               (put c (+ cx-card 16) (+ cy-card 208) +jade+ "[G] Silk Gift (-80C -> Upgrade)")
+               (put c (+ cx-card 16) (+ cy-card 228) +ok+   "[C] Propose Alliance (-120C)")
+               (put c (+ cx-card 16) (+ cy-card 248) +gold+ "[R] Demand Tribute (+100C)")
+               (put c (+ cx-card 16) (+ cy-card 268) +gold+ "[L] Demand Vassal (if <=1 City)")
+               (put c (+ cx-card 16) (+ cy-card 288) +muted+ "[A] Cycle · [X] Toggle War/Peace")))))
         (4 ;; COMMANDERY CITIES & 4 VICTORY PATHS
          (let* ((all-c (max 1 (length (s:camp-cities camp))))
                 (my-c (length items))
@@ -1973,17 +1975,23 @@
                         (build-idx v) 0
                         (view-mode v) :city-build
                         (status-line v) (format nil "Opened City Build Queue for ~a." (s:city-name cur))))))))
-           (:zoom-out ;; [C] Promote Court Officer to Banner General on Tab 2!
-            (when (and (= tab 2) cur (null (s:officer-captive-by cur)))
-              (let* ((cur-a (s:army-at camp (cur-q v) (cur-r v)))
-                     (target (or (and cur-a (eql (s:army-house-id cur-a) pid) (eq (s:army-kind cur-a) :banner) cur-a)
-                                 (find-if (lambda (ar) (eq (s:army-kind ar) :banner))
-                                          (s:house-armies camp pid)))))
-                (if (and target (s:appoint-general camp (s:army-id target) (s:officer-id cur)))
-                    (progn (au:play-sfx :horn)
-                           (setf (status-line v) (format nil "Promoted ~a to General of ~a!"
-                                                         (s:officer-name cur) (s:army-name target))))
-                    (setf (status-line v) "Cannot promote General (already commanding this Banner or no Banner Army).")))))
+           (:zoom-out ;; [C] Promote Court Officer to Banner General (Tab 2) OR Propose Alliance (Tab 3)!
+            (cond
+              ((and (= tab 2) cur (null (s:officer-captive-by cur)))
+               (let* ((cur-a (s:army-at camp (cur-q v) (cur-r v)))
+                      (target (or (and cur-a (eql (s:army-house-id cur-a) pid) (eq (s:army-kind cur-a) :banner) cur-a)
+                                  (find-if (lambda (ar) (eq (s:army-kind ar) :banner))
+                                           (s:house-armies camp pid)))))
+                 (if (and target (s:appoint-general camp (s:army-id target) (s:officer-id cur)))
+                     (progn (au:play-sfx :horn)
+                            (setf (status-line v) (format nil "Promoted ~a to General of ~a!"
+                                                          (s:officer-name cur) (s:army-name target))))
+                     (setf (status-line v) "Cannot promote General (already commanding this Banner or no Banner Army)."))))
+              ((and (= tab 3) cur)
+               (if (s:propose-alliance camp (s:house-id cur))
+                   (progn (au:play-sfx :victory)
+                          (setf (status-line v) (format nil "Forged Imperial Alliance with ~a (-120C)!" (s:house-name cur))))
+                   (setf (status-line v) "Alliance requires 120 Coin + Trade Pact (or Bamboo-Slip Envoys tech).")))))
            (:gov
             (cond
               ((and (= tab 2) cur (s:officer-captive-by cur))
@@ -2012,9 +2020,19 @@
                                                           (string-upcase (symbol-name nxt)) (s:house-name cur))))
                      (setf (status-line v) "Need 80 Coin & non-Allied Rival to send Diplomatic Silk Gift."))))))
            (:rt
-            (when (and (= tab 2) cur (s:officer-captive-by cur))
-              (s:resolve-captive camp (s:officer-id cur) :execute)
-              (setf (status-line v) (format nil "Executed captive ~a (-3 Loyalty across court)." (s:officer-name cur)))))
+            (cond
+              ((and (= tab 2) cur (s:officer-captive-by cur))
+               (s:resolve-captive camp (s:officer-id cur) :execute)
+               (setf (status-line v) (format nil "Executed captive ~a (-3 Loyalty across court)." (s:officer-name cur))))
+              ((and (= tab 3) cur)
+               (case (s:demand-tribute camp (s:house-id cur))
+                 (:paid    (au:play-sfx :found)
+                           (setf (status-line v) (format nil "~a paid +100 Coin Tribute to your throne!" (s:house-name cur))))
+                 (:war     (au:play-sfx :horn)
+                           (setf (status-line v) (format nil "DEFIANCE! ~a declared WAR in answer to your tribute demand!" (s:house-name cur))))
+                 (:refused (au:play-sfx :click)
+                           (setf (status-line v) (format nil "~a scornfully refused your tribute demand (outnumber their cities first)." (s:house-name cur))))
+                 (t        (setf (status-line v) "Cannot demand tribute from warring foes or sworn Allies."))))))
            (:lt
             (cond
               ((and (= tab 2) cur (null (s:officer-captive-by cur)))
