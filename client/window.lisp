@@ -2703,9 +2703,11 @@
                 (2
                  (if (s:officer-captive-by cur)
                      (progn (s:resolve-captive camp (s:officer-id cur) :recruit)
-                            (setf (status-line v) (format nil "Recruited captive ~a to your Court!" (s:officer-name cur))))
+                            (setf (bust-for v) nil
+                                  (status-line v) (format nil "Recruited captive ~a to your Court!" (s:officer-name cur))))
                      (if (s:bestow-stipend camp (s:officer-id cur))
-                         (setf (status-line v) (format nil "Bestowed Imperial Stipend on ~a (+16 Loyalty)." (s:officer-name cur)))
+                         (setf (bust-for v) nil
+                               (status-line v) (format nil "Bestowed Imperial Stipend on ~a (+16 Loyalty)." (s:officer-name cur)))
                          (setf (status-line v) "Need 60 Coin to bestow Imperial Stipend."))))
                 (3
                  (let* ((cur-tr (s:house-treaty-with camp pid (s:house-id cur)))
@@ -2744,7 +2746,8 @@
                                    (nxt (if (null pos) (first rels)
                                             (if (< (1+ pos) (length rels)) (nth (1+ pos) rels) nil))))
                               (s:equip-relic camp (s:officer-id cur) nxt)
-                              (setf (status-line v) (format nil "~a equipped Relic: ~a." (s:officer-name cur)
+                              (setf (bust-for v) nil
+                                    (status-line v) (format nil "~a equipped Relic: ~a." (s:officer-name cur)
                                                             (if nxt (d:relic-name (d:find-relic nxt)) "None"))))
                             (setf (status-line v) "No recovered Relics in vault yet.")))))
                  (3
@@ -2766,7 +2769,8 @@
                                            (s:house-armies camp pid)))))
                  (if (and target (s:appoint-general camp (s:army-id target) (s:officer-id cur)))
                      (progn (au:play-sfx :horn)
-                            (setf (status-line v) (format nil "Promoted ~a to General of ~a!"
+                            (setf (bust-for v) nil
+                                  (status-line v) (format nil "Promoted ~a to General of ~a!"
                                                           (s:officer-name cur) (s:army-name target))))
                      (setf (status-line v) "Cannot promote General (already commanding this Banner or no Banner Army)."))))
               ((and (= tab 3) cur)
@@ -2809,7 +2813,8 @@
                                   (find-if (lambda (ct) (not (eql (s:city-governor-id ct) (s:officer-id cur)))) my-cities))))
                  (if (and target (s:appoint-governor camp (s:city-id target) (s:officer-id cur) (s:city-mandate target)))
                      (progn (au:play-sfx :found)
-                            (setf (status-line v) (format nil "Appointed ~a as Governor of ~a!"
+                            (setf (bust-for v) nil
+                                  (status-line v) (format nil "Appointed ~a as Governor of ~a!"
                                                           (s:officer-name cur) (s:city-name target))))
                      (setf (status-line v) "Cannot appoint Governor (need another city or non-General officer)."))))
               ((and (= tab 3) cur)
@@ -2847,7 +2852,8 @@
                                            (s:house-armies camp pid)))))
                  (if (and target (s:assign-lieutenant camp (s:army-id target) (s:officer-id cur)))
                      (progn (au:play-sfx :found)
-                            (setf (status-line v) (format nil "Assigned ~a as Lieutenant of ~a (+1/6 stats)!"
+                            (setf (bust-for v) nil
+                                  (status-line v) (format nil "Assigned ~a as Lieutenant of ~a (+1/6 stats)!"
                                                           (s:officer-name cur) (s:army-name target))))
                      (setf (status-line v) "Cannot assign Lieutenant (need a Banner Army and non-General officer)."))))
               ((and (= tab 3) cur)
