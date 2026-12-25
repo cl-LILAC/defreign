@@ -826,6 +826,52 @@
                (and (< (getf bm :overland-bytes) 4096)
                     (< (getf bm :battle-bytes) 2048)
                     (< (getf bm :sim-turn-ms) 15.0d0))))
+
+      ;; 55. P68 Frontier Fort Forward Supply Depot + Defensive Aura & Watchtower Radius-5 Vision
+      (let* ((fcamp (s:make-campaign* :seed 20261224 :player-culture :marsh-starseers))
+             (ph (s:player-house fcamp))
+             (pid (s:house-id ph))
+             (wm (s:camp-map fcamp))
+             (st (find :settler (s:house-armies fcamp pid) :key #'s:army-kind))
+             (cap (s:found-city fcamp (s:army-id st)))
+             (ban (find :banner (s:house-armies fcamp pid) :key #'s:army-kind))
+             (cq (s:city-q cap)) (cr (s:city-r cap))
+             (step-dir (if (< cq 24) 1 -1))
+             (fq (+ cq (* step-dir 6))) (fr cr)
+             (aq (+ cq (* step-dir 11))) (ar cr))
+        ;; Clear land corridor between capital, forward fort, and distant banner
+        (loop for q from (min cq aq) to (max cq aq) do
+          (let ((hx (w:hex-at wm q cr)))
+            (when hx (setf (w:hex-terrain hx) :plain (w:hex-owner hx) pid (w:hex-improvement hx) nil))))
+        (setf (s:army-q ban) aq (s:army-r ban) ar)
+        (s::refresh-supply-tethers fcamp)
+        (let ((sup-before (s:army-supply ban)))
+          ;; Erect Frontier Fort midway at (fq, fr) -> extends supply tether!
+          (setf (w:hex-improvement (w:hex-at wm fq fr)) :frontier-fort)
+          (s::refresh-supply-tethers fcamp)
+          (let* ((sup-after (s:army-supply ban))
+                 ;; Verify +15% defensive HP aura when fighting at Frontier Fort!
+                 (rival-a (find-if (lambda (a) (and (not (eql (s:army-house-id a) pid)) (eq (s:army-kind a) :banner)))
+                                   (s:camp-armies fcamp)))
+                 (bat-fort (s::make-clash-battle fcamp rival-a ban nil fq fr))
+                 (def-hp-fort (reduce #'+ (remove-if-not (lambda (sq) (eq (b:bsquad-side sq) :def)) (b:battle-squads bat-fort))
+                                      :key #'b:bsquad-max-hp)))
+            (setf (w:hex-improvement (w:hex-at wm fq fr)) nil)
+            (let* ((bat-open (s::make-clash-battle fcamp rival-a ban nil fq fr))
+                   (def-hp-open (reduce #'+ (remove-if-not (lambda (sq) (eq (b:bsquad-side sq) :def)) (b:battle-squads bat-open))
+                                        :key #'b:bsquad-max-hp))
+                   ;; Verify Watchtower completion reveals radius-5 frontier hexes!
+                   (wt-hx (w:hex-at wm fq fr))
+                   (far-hx (w:hex-at wm (+ fq (* step-dir 4)) fr))
+                   (pbit (ash 1 (mod pid 30))))
+              (setf (w:hex-explored far-hx) 0)
+              (s::complete-city-build fcamp cap (cons :watchtower (cons fq fr)))
+              (check "Frontier Fort extends forward Grain supply & grants +15% def HP; Watchtower reveals radius-5 vision"
+                     (and (zerop sup-before)
+                          (> sup-after 0)
+                          (> def-hp-fort (* 1.12f0 def-hp-open))
+                          (eq (w:hex-improvement wt-hx) :watchtower)
+                          (logtest (w:hex-explored far-hx) pbit)))))))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
