@@ -8,7 +8,7 @@
    :bsquad :bsquad-side :bsquad-unit-id :bsquad-arm :bsquad-era :bsquad-x :bsquad-y
    :bsquad-hp :bsquad-max-hp :bsquad-atk :bsquad-def :bsquad-range :bsquad-speed :bsquad-cd :bsquad-hit-flash
    :bproj :bproj-side :bproj-x :bproj-y :bproj-vx :bproj-vy :bproj-life :bproj-max-life :bproj-fire-p :bproj-powder-p
-   :battle :make-battle* :battle-seed :battle-arena :battle-season :battle-tick
+   :battle :make-battle* :battle-seed :battle-arena :battle-season :battle-omen :battle-tick
    :battle-att-formation :battle-def-formation :battle-att-ritual :battle-def-ritual
    :battle-att-morale :battle-def-morale :battle-gate-hp :battle-gate-max-hp
    :battle-att-ritual-fired :battle-def-ritual-fired :battle-squads :battle-projectiles
@@ -52,6 +52,7 @@
   (rng nil)
   (arena :ford :type keyword)        ; :ford :siege :water :field
   (season :autumn :type keyword)
+  (omen :clear-heavens :type keyword)
   (tick 0 :type fixnum)
   (att-name "1st Banner" :type string)
   (def-name "Rival Host" :type string)
@@ -100,32 +101,41 @@
   (captured-p nil :type boolean)
   (looted-relic-p nil :type boolean))
 
-(defun deploy-side (side unit-ids formation-id cmd val &key (hp-mult 1f0) (atk-mult 1f0))
+(defun deploy-side (side unit-ids formation-id cmd val &key (hp-mult 1f0) (atk-mult 1f0) (season :autumn) (omen :clear-heavens))
   (let* ((fdef (d:find-formation formation-id))
          (slots (d:formation-slots fdef))
          (sign (if (eq side :att) 1f0 -1f0))
-         (stat-atk (* (+ 0.75f0 (* 0.004f0 (float val 1f0))) (float atk-mult 1f0)))
-         (stat-hp  (* (+ 0.80f0 (* 0.0035f0 (float cmd 1f0))) (float hp-mult 1f0))))
+         (omen-atk (if (member omen '(:amber-comet :blood-eclipse)) 1.06f0 1.0f0))
+         (omen-hp  (if (eq omen :jade-rain) 1.06f0 1.0f0))
+         (frost-p  (or (eq season :winter) (eq omen :early-frost)))
+         (range-m  (cond ((eq omen :pale-aurora) 1.10f0)
+                         (frost-p 0.88f0)
+                         (t 1.0f0)))
+         (stat-atk (* (+ 0.75f0 (* 0.004f0 (float val 1f0))) (float atk-mult 1f0) omen-atk))
+         (stat-hp  (* (+ 0.80f0 (* 0.0035f0 (float cmd 1f0))) (float hp-mult 1f0) omen-hp)))
     (loop for uid in unit-ids
           for idx from 0 below (length slots)
           for udef = (or (d:find-unit uid) (first d:*unit-defs*))
           for (sx . sy) = (nth idx slots)
-          collect (let ((hp (* (float (d:unit-hp udef) 1f0) stat-hp)))
+          collect (let* ((arm (d:unit-arm udef))
+                         (inf-frost (if (and frost-p (eq arm :infantry)) 1.06f0 1.0f0))
+                         (hp (* (float (d:unit-hp udef) 1f0) stat-hp inf-frost))
+                         (base-rng (* 45f0 (float (d:unit-range udef) 1f0))))
                     (make-bsquad
                      :side side
                      :unit-id (d:unit-id udef)
-                     :arm (d:unit-arm udef)
+                     :arm arm
                      :era (d:unit-era udef)
                      :x (* sign (float sx 1f0))
                      :y (float sy 1f0)
                      :hp hp :max-hp hp
                      :atk (* (float (d:unit-atk udef) 1f0) stat-atk)
                      :def (float (d:unit-def udef) 1f0)
-                     :range (* 45f0 (float (d:unit-range udef) 1f0))
+                     :range (if (member arm '(:ranged :siege :ritualist)) (* base-rng range-m) base-rng)
                      :speed (* 0.9f0 (float (d:unit-speed udef) 1f0))
                      :cd (mod (* idx 7) 18))))))
 
-(defun make-battle* (&key (seed 1) (arena :ford) (season :autumn)
+(defun make-battle* (&key (seed 1) (arena :ford) (season :autumn) (omen :clear-heavens)
                           (att-name "1st Banner") (def-name "Rival Force")
                           (att-gen-name "Lin Zhao") (def-gen-name "Wei Chong")
                           (att-color '(200 68 50)) (def-color '(65 102 162))
@@ -140,8 +150,11 @@
                           (att-ritual-shock 0f0) (def-ritual-shock 0f0)
                           (gate-hp-mult 1f0)
                           (wall-level 0))
-  (let* ((asq (deploy-side :att att-squads att-formation att-cmd att-val :hp-mult att-hp-mult :atk-mult att-atk-mult))
-         (dsq (deploy-side :def def-squads def-formation def-cmd def-val :hp-mult def-hp-mult :atk-mult def-atk-mult))
+  (let* ((omen-shock (if (member omen '(:amber-comet :blood-eclipse)) 6f0 0f0))
+         (asq (deploy-side :att att-squads att-formation att-cmd att-val
+                           :hp-mult att-hp-mult :atk-mult att-atk-mult :season season :omen omen))
+         (dsq (deploy-side :def def-squads def-formation def-cmd def-val
+                           :hp-mult def-hp-mult :atk-mult def-atk-mult :season season :omen omen))
          (all (append asq dsq))
          (a-hp (max 1f0 (loop for s in asq sum (bsquad-max-hp s))))
          (d-hp (max 1f0 (loop for s in dsq sum (bsquad-max-hp s))))
@@ -149,14 +162,15 @@
          (a-mor (cond ((<= att-supply 0) 64f0) ((< att-supply 80) 84f0) (t 100f0)))
          (d-mor (cond ((<= def-supply 0) 64f0) ((< def-supply 80) 84f0) (t 100f0))))
     (make-battle
-     :seed seed :rng (d:make-rng* seed) :arena arena :season season
+     :seed seed :rng (d:make-rng* seed) :arena arena :season season :omen omen
      :att-name att-name :def-name def-name
      :att-gen-name att-gen-name :def-gen-name def-gen-name
      :att-color att-color :def-color def-color
      :att-formation att-formation :def-formation def-formation
      :att-fdef (d:find-formation att-formation) :def-fdef (d:find-formation def-formation)
      :att-ritual att-ritual :def-ritual def-ritual
-     :att-ritual-shock (float att-ritual-shock 1f0) :def-ritual-shock (float def-ritual-shock 1f0)
+     :att-ritual-shock (+ (float att-ritual-shock 1f0) omen-shock)
+     :def-ritual-shock (+ (float def-ritual-shock 1f0) omen-shock)
      :att-cmd att-cmd :def-cmd def-cmd :att-val att-val :def-val def-val :att-gui att-gui :def-gui def-gui
      :att-morale a-mor :def-morale d-mor :att-init-hp a-hp :def-init-hp d-hp
      :gate-hp gate :gate-max-hp gate
