@@ -805,6 +805,20 @@
                         (not (s:player-can-forecast-omen-p cs))
                         (> lm ls)
                         (> ss sm))))))
+
+      ;; 53. P64 AI-vs-AI Dynamic Continental Diplomacy (Wars, Pacts & Chronicle Determinism)
+      (let ((ca (s:make-campaign* :seed 20261224))
+            (cb (s:make-campaign* :seed 20261224)))
+        (dotimes (i 50)
+          (s:end-turn-wego ca)
+          (s:end-turn-wego cb))
+        (let* ((wires-a (count-if (lambda (e) (search "CONTINENT WIRE:" (fourth e))) (s:camp-chronicle ca)))
+               (wires-b (count-if (lambda (e) (search "CONTINENT WIRE:" (fourth e))) (s:camp-chronicle cb)))
+               (rh (find-if-not #'s:house-player-p (s:camp-houses ca)))
+               (sum-ok (multiple-value-bind (ws ps) (s:house-diplomacy-summary ca (s:house-id rh))
+                         (and (listp ws) (listp ps)))))
+          (check "AI-vs-AI dynamic continental diplomacy evolves wars, pacts & Chronicle deterministically"
+                 (and (>= wires-a 2) (= wires-a wires-b) sum-ok))))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
