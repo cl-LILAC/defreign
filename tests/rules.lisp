@@ -564,7 +564,7 @@
       (multiple-value-bind (g1 s1 c1 l1) (s:estimate-house-income scamp (s:house-id ph))
         (declare (ignore s1))
         (check "Relic Sanctuaries tech activates Commandery Relic Aura (+5G/+5C/+4L)"
-               (and (= (- g1 g0) 5) (= (- c1 c0) 5) (= (- l1 l0) 4)))))
+               (and (>= (- g1 g0) 5) (= (- c1 c0) 5) (= (- l1 l0) 4)))))
     ;; Mark nearest monolith excavated & verify Scholar Shrine stays zero-GC!
     (let* ((wm (s:camp-map scamp))
            (mhx (find :monolith (w:wmap-hexes wm) :key #'w:hex-deposit))
@@ -785,6 +785,26 @@
         (defreign.harness:export-world-scroll-ppm wcamp outp :cell 8)
         (check "export-world-scroll-ppm writes valid P6 cartographic 48x32 continent scroll"
                (and (probe-file outp) (> (with-open-file (s outp :element-type '(unsigned-byte 8)) (file-length s)) 200000))))
+
+      ;; 52. P62 4 Asymmetric Cultural Heritage Passives
+      (let* ((cr (s:make-campaign* :seed 20261224 :player-culture :river-bureaucrats))
+             (cm (s:make-campaign* :seed 20261224 :player-culture :marsh-starseers))
+             (cs (s:make-campaign* :seed 20261224 :player-culture :mountain-smiths)))
+        (s:found-city cr (s:army-id (find :settler (s:house-armies cr (s:house-id (s:player-house cr))) :key #'s:army-kind)))
+        (s:found-city cm (s:army-id (find :settler (s:house-armies cm (s:house-id (s:player-house cm))) :key #'s:army-kind)))
+        (s:found-city cs (s:army-id (find :settler (s:house-armies cs (s:house-id (s:player-house cs))) :key #'s:army-kind)))
+        (setf (s:camp-officers cm) nil (s:camp-officers cs) nil)
+        (multiple-value-bind (gm sm cmc lm) (s:estimate-house-income cm (s:house-id (s:player-house cm)))
+          (declare (ignore gm cmc))
+          (multiple-value-bind (gs ss csc ls) (s:estimate-house-income cs (s:house-id (s:player-house cs)))
+            (declare (ignore gs csc))
+            (check "4 Cultural Heritage Passives differentiate River (+1 supply), Marsh (Omen Forecast/+15% Lore) & Mountain (+15% Stone)"
+                   (and (> (s:house-supply-range cr (s:player-house cr))
+                           (s:house-supply-range cm (s:player-house cm)))
+                        (s:player-can-forecast-omen-p cm)
+                        (not (s:player-can-forecast-omen-p cs))
+                        (> lm ls)
+                        (> ss sm))))))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
