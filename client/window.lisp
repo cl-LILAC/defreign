@@ -69,6 +69,8 @@
    (surf-bust   :initform (r:make-surface* +bust-w+ +bust-h+ :snap-p t :gpu-mode-p nil) :reader surf-bust)
    (stage-bust  :initform nil :accessor stage-bust)
    (bust-for    :initform nil :accessor bust-for)
+   (stage-bust-foe :initform nil :accessor stage-bust-foe)
+   (bust-foe-for   :initform nil :accessor bust-foe-for)
    (dirty-3d    :initform t :accessor dirty-3d)
    (last-render-ms :initform 0.0f0 :accessor last-render-ms))
   (:default-initargs :weight 1 :min-w 800 :min-h 500 :focusable-p t :id :defreign))
@@ -124,7 +126,8 @@
 (defun release-stages (v)
   (when (view-gpu-ctx v) (gpu:destroy-gpu-ctx (view-gpu-ctx v)) (setf (view-gpu-ctx v) nil))
   (when (stage3d v) (destroy-rgba-canvas (stage3d v)) (setf (stage3d v) nil))
-  (when (stage-bust v) (destroy-rgba-canvas (stage-bust v)) (setf (stage-bust v) nil)))
+  (when (stage-bust v) (destroy-rgba-canvas (stage-bust v)) (setf (stage-bust v) nil))
+  (when (stage-bust-foe v) (destroy-rgba-canvas (stage-bust-foe v)) (setf (stage-bust-foe v) nil)))
 
 (defun upload-surface (surf stage-canvas)
   (let ((px (r:surface-pixels surf)) (sap (canvas-sap stage-canvas)))
@@ -738,16 +741,85 @@
               (format nil "Doctrines Dir: ~a" (namestring (doc:doctrines-dir))))))
       (:ledger (paint-ledger v c x y w h))
       (:clash-prompt
-       (let* ((cl (active-clash v)) (bat (and cl (s:clash-battle cl)))
-              (bw 540) (bh 165) (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2))))
-         (lacquer-box c bx by bw bh +bg+)
-         (put c (+ bx 18) (+ by 16) +gold+ "WEGO CLASH INTERCEPTED!")
+       (let* ((cl (active-clash v))
+              (bat (and cl (s:clash-battle cl)))
+              (bw (min (- w 48) 840)) (bh (min (- h 108) 432))
+              (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2))))
+         (lacquer-box c bx by bw bh #x0e1413f4)
+         (canvas-fill-rect c (+ bx 4) (+ by 4) (- bw 8) 3 +gold+)
+         (put c (+ bx 18) (+ by 14) +gold+
+              (format nil "PRE-BATTLE WAR COUNCIL · ~a ARENA (Year ~d ~a)"
+                      (if bat (string-upcase (symbol-name (b:battle-arena bat))) "FIELD")
+                      (s:camp-year camp) (d:season-label (s:camp-season camp))))
          (when bat
-           (put c (+ bx 18) (+ by 48) +ink+ (format nil "~a vs ~a (~a arena)"
-                                                    (b:battle-att-name bat) (b:battle-def-name bat)
-                                                    (string-capitalize (symbol-name (b:battle-arena bat))))))
-         (put c (+ bx 18) (+ by 82) +jade+ "Zero mid-battle RTS micro — pure prep-only 3D auto-battler spectacle.")
-         (put c (+ bx 18) (+ by 122) +gold+ "[A / Space] Watch 3D Auto-Battle      [X] Instant Skip (Bit-Identical)")))
+           (let* ((att-f (d:find-formation (b:battle-att-formation bat)))
+                  (def-f (d:find-formation (b:battle-def-formation bat)))
+                  (adv (cond ((eq (d:formation-counters att-f) (d:formation-id def-f)) :win)
+                             ((eq (d:formation-counters def-f) (d:formation-id att-f)) :lose)
+                             (t :even)))
+                  (att-a (and cl (s:find-army camp (s:clash-att-army-id cl))))
+                  (def-a (and cl (s:clash-def-army-id cl) (s:find-army camp (s:clash-def-army-id cl))))
+                  (att-o (or (and att-a (s:army-general-id att-a) (s:find-officer camp (s:army-general-id att-a)))
+                             (first (s:house-officers camp (s:house-id (s:player-house camp))))))
+                  (def-o (or (and def-a (s:army-general-id def-a) (s:find-officer camp (s:army-general-id def-a)))
+                             (find-if-not (lambda (o) (eql (s:officer-house-id o) (s:house-id (s:player-house camp))))
+                                          (s:camp-officers camp))))
+                  (mid (+ bx (floor bw 2))))
+             ;; Render BOTH opposing Generals' 3D Officer Busts facing each other!
+             (when att-o
+               (unless (stage-bust v) (setf (stage-bust v) (make-rgba-canvas +bust-w+ +bust-h+)))
+               (unless (eq (bust-for v) att-o)
+                 (setf (bust-for v) att-o)
+                 (sc:render-officer-bust-3d (surf-bust v) att-o :yaw 0.30f0)
+                 (upload-surface (surf-bust v) (stage-bust v)))
+               (canvas-fill-rect c (+ bx 18) (+ by 44) 98 108 #x0a0f0eff)
+               (blit-nearest c (stage-bust v) (surf-bust v) (+ bx 20) (+ by 46) 94 104))
+             (when def-o
+               (unless (stage-bust-foe v) (setf (stage-bust-foe v) (make-rgba-canvas +bust-w+ +bust-h+)))
+               (unless (eq (bust-foe-for v) def-o)
+                 (setf (bust-foe-for v) def-o)
+                 (sc:render-officer-bust-3d (surf-bust v) def-o :yaw -0.30f0)
+                 (upload-surface (surf-bust v) (stage-bust-foe v)))
+               (canvas-fill-rect c (+ bx bw -116) (+ by 44) 98 108 #x0a0f0eff)
+               (blit-nearest c (stage-bust-foe v) (surf-bust v) (+ bx bw -114) (+ by 46) 94 104))
+             ;; Left Wing: Attacker General & Stats
+             (put c (+ bx 126) (+ by 48) +gold+ (b:battle-att-name bat))
+             (put c (+ bx 126) (+ by 70) +ink+  (format nil "Gen. ~a" (b:battle-att-gen-name bat)))
+             (put c (+ bx 126) (+ by 92) +jade+ (format nil "VAL ~d · Morale ~d%" (b:battle-att-val bat) (round (b:battle-att-morale bat))))
+             (put c (+ bx 126) (+ by 114) +muted+ (format nil "Formation: ~a" (d:formation-name att-f)))
+             (put c (+ bx 126) (+ by 134) +jade+ (format nil "Ritual: ~a" (if (b:battle-att-ritual bat) (d:ritual-name (d:find-ritual (b:battle-att-ritual bat))) "None")))
+             ;; Right Wing: Defender General & Stats
+             (put c (+ mid 14) (+ by 48) +rival+ (b:battle-def-name bat))
+             (put c (+ mid 14) (+ by 70) +ink+   (format nil "Gen. ~a" (b:battle-def-gen-name bat)))
+             (put c (+ mid 14) (+ by 92) +muted+ (format nil "VAL ~d · Morale ~d%" (b:battle-def-val bat) (round (b:battle-def-morale bat))))
+             (put c (+ mid 14) (+ by 114) +muted+ (format nil "Formation: ~a" (d:formation-name def-f)))
+             (put c (+ mid 14) (+ by 134) +muted+ (format nil "Ritual: ~a" (if (b:battle-def-ritual bat) (d:ritual-name (d:find-ritual (b:battle-def-ritual bat))) "None")))
+             ;; Center Counter-Triangle Matchup Strip!
+             (canvas-fill-rect c (+ bx 18) (+ by 166) (- bw 36) 40 #x15201eff)
+             (canvas-fill-rect c (+ bx 18) (+ by 166) (- bw 36) 1 +border+)
+             (canvas-fill-rect c (+ bx 18) (+ by 205) (- bw 36) 1 +border+)
+             (put c (+ bx 30) (+ by 178)
+                  (ecase adv (:win +ok+) (:lose +bad+) (:even +gold+))
+                  (format nil "MATCHUP: ~a vs ~a  ->  ~a"
+                          (d:formation-name att-f) (d:formation-name def-f)
+                          (ecase adv
+                            (:win  "COUNTER ADVANTAGE (+18% ATK!)")
+                            (:lose "COUNTERED BY FOE (-18%!)")
+                            (:even "EVEN TACTICAL MATCHUP"))))
+             ;; Formation Description & Squad Lineup Comparison
+             (put c (+ bx 22) (+ by 218) +jade+ (d:formation-summary att-f))
+             (put c (+ bx 22) (+ by 246) +gold+ "YOUR SQUADS:")
+             (put c (+ mid 14) (+ by 246) +rival+ "ENEMY SQUADS:")
+             (let ((asq (remove-if-not (lambda (u) (eq (b:bsquad-side u) :att)) (b:battle-squads bat)))
+                   (dsq (remove-if-not (lambda (u) (eq (b:bsquad-side u) :def)) (b:battle-squads bat))))
+               (loop for u in (subseq asq 0 (min 5 (length asq))) for ry from (+ by 268) by 20 do
+                 (put c (+ bx 26) ry +ink+ (format nil "- ~a" (d:unit-name (d:find-unit (b:bsquad-unit-id u))))))
+               (loop for u in (subseq dsq 0 (min 5 (length dsq))) for ry from (+ by 268) by 20 do
+                 (put c (+ mid 18) ry +muted+ (format nil "- ~a" (d:unit-name (d:find-unit (b:bsquad-unit-id u)))))))))
+         ;; Bottom Prep Action Controls
+         (canvas-fill-rect c (+ bx 16) (+ by bh -60) (- bw 32) 1 +inner+)
+         (put c (+ bx 22) (+ by bh -50) +jade+ "[Q/E or Left/Right] Switch Formation   ·   [W/S] Cycle Battle Ritual")
+         (put c (+ bx 22) (+ by bh -26) +gold+ "[A / Space] Sound War Horn & Watch 3D Auto-Battle      [X] Instant Skip (Bit-Identical)")))
       (:victory
        (let* ((ph (s:player-house camp))
               (bw (min (- w 60) 720)) (bh 280)
@@ -790,7 +862,7 @@
   (let* ((camp (camp v)) (ph (s:player-house camp)))
     (when (or (dirty-3d v) (plusp (wego-anim v)) (eq (view-mode v) :battle))
       (let ((t0 (get-internal-real-time)))
-        (if (and (eq (view-mode v) :battle) (active-clash v))
+        (if (and (member (view-mode v) '(:battle :clash-prompt)) (active-clash v))
             (sc:render-battle-3d (surf3d v) (s:clash-battle (active-clash v)) (anim-phase v))
             (sc:render-overland-3d (surf3d v) camp (cur-q v) (cur-r v)
                                    :cam-x (cam-x v) :cam-y (cam-y v)
@@ -908,8 +980,9 @@
                     for idx from 0
                     do (put c (+ tx 16) (+ ty 8 (* idx 20))
                             (if (or (search "DUEL" ln) (search "shatters" ln)) +gold+ +jade+) ln)))))
-        (let ((dw (min 340 (floor (* w 34) 100))))
-          (paint-side-drawer v c (- (+ x w) dw 10) (+ y 52) dw (- h 106))))
+        (unless (eq (view-mode v) :clash-prompt)
+          (let ((dw (min 340 (floor (* w 34) 100))))
+            (paint-side-drawer v c (- (+ x w) dw 10) (+ y 52) dw (- h 106)))))
 
     ;; Direct Tile Placement HUD Banner
     (when (and (eq (view-mode v) :place-tile) (place-city-id v))
@@ -993,14 +1066,36 @@
               (setf (active-clash v) nil (view-mode v) :dispatch (dirty-3d v) t))
              (:rb (setf (battle-speed v) (ecase (battle-speed v) (1 2) (2 4) (4 1))))))))
       (:clash-prompt
-       (case act
-         (:a (au:play-sfx :horn) (setf (view-mode v) :battle (dirty-3d v) t))
-         (:x (when (active-clash v)
-               (s:apply-battle-outcome camp (active-clash v))
-               (setf (active-clash v) nil
-                     (view-mode v) (if (s:camp-pending-clashes camp) :clash-prompt :dispatch)
-                     (active-clash v) (first (s:camp-pending-clashes camp))
-                     (dirty-3d v) t)))))
+       (let* ((cl (active-clash v))
+              (bat (and cl (s:clash-battle cl))))
+         (case act
+           ((:lb :left :rb :right)
+            (when bat
+              (let* ((ids (mapcar #'d:formation-id d:*formations*))
+                     (pos (or (position (b:battle-att-formation bat) ids) 0))
+                     (nxt (nth (mod (+ pos (if (member act '(:lb :left)) (1- (length ids)) 1)) (length ids)) ids)))
+                (setf (b:battle-att-formation bat) nxt)
+                (let ((aa (s:find-army camp (s:clash-att-army-id cl))))
+                  (when aa (setf (s:army-formation aa) nxt)))
+                (au:play-sfx :click)
+                (setf (dirty-3d v) t))))
+           ((:up :down)
+            (when bat
+              (let* ((ids (cons nil (mapcar #'d:ritual-id d:*rituals*)))
+                     (pos (or (position (b:battle-att-ritual bat) ids) 0))
+                     (nxt (nth (mod (+ pos (if (eq act :up) (1- (length ids)) 1)) (length ids)) ids)))
+                (setf (b:battle-att-ritual bat) nxt)
+                (let ((aa (s:find-army camp (s:clash-att-army-id cl))))
+                  (when aa (setf (s:army-ritual aa) nxt)))
+                (au:play-sfx :click)
+                (setf (dirty-3d v) t))))
+           (:a (au:play-sfx :horn) (setf (view-mode v) :battle (dirty-3d v) t))
+           (:x (when cl
+                 (s:apply-battle-outcome camp cl)
+                 (setf (active-clash v) nil
+                       (view-mode v) (if (s:camp-pending-clashes camp) :clash-prompt :dispatch)
+                       (active-clash v) (first (s:camp-pending-clashes camp))
+                       (dirty-3d v) t))))))
       (:victory
        (case act
          ((:a :b) (setf (view-mode v) :overland (dirty-3d v) t))
@@ -1397,7 +1492,7 @@
       (ui-invalidate v)
       (live-state))))
 
-(defun load-demo-battle (&key (arena :ford) (steps 72) (force-duel nil))
+(defun load-demo-battle (&key (arena :ford) (steps 72) (force-duel nil) (mode :battle))
   (let ((v (active-reign-view)))
     (when v
       (let* ((bat (b:make-battle* :seed 777 :arena arena :att-formation :crane-wing
@@ -1413,7 +1508,7 @@
                 (b:battle-duel-x bat) 0f0 (b:battle-duel-y bat) 0f0
                 (b:battle-duel-att-hp bat) 78f0 (b:battle-duel-def-hp bat) 64f0)
           (push "OFFICER DUEL! Lin Zhao (VAL 86) challenges Wei Chong (VAL 82)!" (b:battle-log bat)))
-        (setf (active-clash v) cl (view-mode v) :battle (dirty-3d v) t)
+        (setf (active-clash v) cl (view-mode v) mode (dirty-3d v) t)
         (ui-invalidate v)
         (live-state)))))
 
