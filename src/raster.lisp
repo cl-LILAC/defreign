@@ -45,7 +45,7 @@
   (view (make-array 12 :element-type 'f :initial-element 0f0) :type floats)
   (focal 1f0 :type f)
   (centre 0f0 :type f)
-  (fog (make-array 5 :element-type 'f :initial-element 0f0) :type floats)
+  (fog (make-array 6 :element-type 'f :initial-element 1f0) :type floats)
   (clear-rgb (make-array 3 :element-type 'f :initial-element 0f0) :type floats)
   (in (make-array (* +stride+ +most+) :element-type 'f :initial-element 0f0) :type floats)
   (cut (make-array (* +stride+ +most+) :element-type 'f :initial-element 0f0) :type floats)
@@ -88,12 +88,14 @@
     (%make-texture :id id :data v)))
 
 (defun set-fog (s r g b start depth)
-  (let ((f (surface-fog s)))
+  (let ((f (surface-fog s))
+        (d (max 1f0 (float depth 1f0))))
     (setf (aref f 0) (float r 1f0)
           (aref f 1) (float g 1f0)
           (aref f 2) (float b 1f0)
           (aref f 3) (float start 1f0)
-          (aref f 4) (float depth 1f0))))
+          (aref f 4) d
+          (aref f 5) (/ 256f0 d))))
 
 (declaim (type (simple-array fixnum (16)) *bayer*) (inline pack-15bit))
 (defparameter *bayer*
@@ -183,7 +185,7 @@
           (aref in (+ i 2)) depth
           (aref in (+ i 3)) u (aref in (+ i 4)) v
           (aref in (+ i 5)) r (aref in (+ i 6)) g (aref in (+ i 7)) b
-          (aref in (+ i 8)) (max 0f0 (min 256f0 (/ (* 256f0 (- depth (aref fog 3))) (max 1f0 (aref fog 4))))))
+          (aref in (+ i 8)) (max 0f0 (min 256f0 (* (- depth (aref fog 3)) (aref fog 5)))))
     (incf (surface-count s))))
 
 (defun clip-near (s)
@@ -359,170 +361,178 @@
 
 (defun %polygon (s texture mode alpha bias)
   (declare (type surface s) (type texture texture) (type symbol mode) (type fixnum alpha bias) (optimize speed (safety 0)))
-  (multiple-value-bind (n c) (clip-near s)
-    (declare (type (integer 0 13) n) (type floats c))
-    (when (>= n 3)
-      (let ((focal (surface-focal s))
-            (cx (surface-half-w s))
-            (cy (surface-centre s))
-            (snap-p (surface-snap-p s))
-            (gpu-p (surface-gpu-mode-p s)))
-        (declare (type f focal cx cy))
-        (if gpu-p
-            ;; Fast GPU collector path: polygon-level viewport frustum cull + single-pass NDC/RGB pre-transform + inlined fan emit!
-            (let ((min-x 1f9) (max-x -1f9) (min-y 1f9) (max-y -1f9)
-                  (fw (surface-fw s)) (fh (surface-fh s))
-                  (inv-w (surface-inv-w s)) (inv-h (surface-inv-h s)))
-              (declare (type f min-x max-x min-y max-y fw fh inv-w inv-h))
-              (if snap-p
-                  (dotimes (i n)
-                    (let* ((k (* i +stride+)) (depth (aref c (+ k 2))) (scale (/ focal depth))
-                           (rsx (max -20000f0 (min 20000f0 (+ cx (* (aref c k) scale)))))
-                           (rsy (max -20000f0 (min 20000f0 (- cy (* (aref c (+ k 1)) scale)))))
-                           (sx (float (the (signed-byte 32)
-                                           (truncate (the (single-float -20001f0 20001f0)
-                                                          (if (>= rsx 0f0) (+ rsx 0.5f0) (- rsx 0.5f0)))))
-                                      1f0))
-                           (sy (float (the (signed-byte 32)
-                                           (truncate (the (single-float -20001f0 20001f0)
-                                                          (if (>= rsy 0f0) (+ rsy 0.5f0) (- rsy 0.5f0)))))
-                                      1f0)))
-                      (declare (type fixnum k) (type f depth scale rsx rsy sx sy))
-                      (when (< sx min-x) (setf min-x sx))
-                      (when (> sx max-x) (setf max-x sx))
-                      (when (< sy min-y) (setf min-y sy))
-                      (when (> sy max-y) (setf max-y sy))
-                      (setf (aref c k) (- (* sx inv-w) 1f0)
-                            (aref c (+ k 1)) (- 1f0 (* sy inv-h))
-                            (aref c (+ k 2)) depth)))
-                  (dotimes (i n)
-                    (let* ((k (* i +stride+)) (depth (aref c (+ k 2))) (scale (/ focal depth))
-                           (sx (max -20000f0 (min 20000f0 (+ cx (* (aref c k) scale)))))
-                           (sy (max -20000f0 (min 20000f0 (- cy (* (aref c (+ k 1)) scale))))))
-                      (declare (type fixnum k) (type f depth scale sx sy))
-                      (when (< sx min-x) (setf min-x sx))
-                      (when (> sx max-x) (setf max-x sx))
-                      (when (< sy min-y) (setf min-y sy))
-                      (when (> sy max-y) (setf max-y sy))
-                      (setf (aref c k) (- (* sx inv-w) 1f0)
-                            (aref c (+ k 1)) (- 1f0 (* sy inv-h))
-                            (aref c (+ k 2)) depth))))
-              ;; Whole-polygon viewport frustum cull before color scaling or tri emission!
-              (when (or (< max-x 0f0) (> min-x fw) (< max-y 0f0) (> min-y fh))
-                (return-from %polygon t))
-              ;; Pre-scale RGB & fog ONCE per vertex (instead of 2-4x on shared fan vertices!)
-              (dotimes (i n)
-                (let ((k (* i +stride+)))
-                  (declare (type fixnum k))
-                  (setf (aref c (+ k 5)) (* (aref c (+ k 5)) 0.003921569f0)
-                        (aref c (+ k 6)) (* (aref c (+ k 6)) 0.003921569f0)
-                        (aref c (+ k 7)) (* (aref c (+ k 7)) 0.003921569f0)
-                        (aref c (+ k 8)) (* (aref c (+ k 8)) 0.00390625f0))))
-              ;; Emit fan triangles inline with hoisted surface state & pre-transformed vertices!
-              (let* ((idx (surface-tri-count s))
-                     (tv (the floats (surface-tri-verts s)))
-                     (tk (the (simple-array (unsigned-byte 16) (*)) (surface-tri-keys s)))
-                     (af (* (float alpha 1f0) 0.00390625f0))
-                     (tf (float (texture-id texture) 1f0))
-                     (mf (cond ((eq mode :add) 2f0) ((eq mode :mix) 1f0) (t 0f0)))
-                     (zb-off (- (surface-z-bias s) (* 0.00025f0 (float bias 1f0))))
-                     (x0 (aref c 0)) (y0 (aref c 1)) (z0 (aref c 2))
-                     (u0 (aref c 3)) (v0 (aref c 4)) (r0 (aref c 5))
-                     (g0 (aref c 6)) (b0 (aref c 7)) (f0 (aref c 8)))
-                (declare (type fixnum idx) (type f af tf mf zb-off x0 y0 z0 u0 v0 r0 g0 b0 f0))
-                (loop for i of-type fixnum from 1 below (1- n) do
-                  (when (< idx +gpu-max-tris+)
-                    (let* ((bi (* i +stride+))
-                           (ci (+ bi +stride+))
-                           (x1 (aref c bi)) (y1 (aref c (+ bi 1)))
-                           (x2 (aref c ci)) (y2 (aref c (+ ci 1))))
-                      (declare (type fixnum bi ci) (type f x1 y1 x2 y2))
-                      (unless (or (< (max x0 x1 x2) -1f0) (> (min x0 x1 x2) 1f0)
-                                  (< (max y0 y1 y2) -1f0) (> (min y0 y1 y2) 1f0))
-                        (let* ((zb (aref c (+ bi 2)))
-                               (zc (aref c (+ ci 2)))
-                               (cz (+ (* 0.33333334f0 (+ z0 zb zc)) zb-off))
-                               (qkey (max 0 (min 65535 (the (signed-byte 32)
-                                                            (truncate (the (single-float -1f8 1f8) (* (+ cz 200f0) 12f0)))))))
-                               (base (* idx 3 +gpu-vfloats+)))
-                          (declare (type fixnum base) (type (integer 0 65535) qkey) (type f zb zc cz))
-                          (setf (aref tk idx) (- 65535 qkey))
-                          ;; Vertex 0 (hoisted in registers!)
-                          (setf (aref tv (+ base 0))  x0
-                                (aref tv (+ base 1))  y0
-                                (aref tv (+ base 2))  z0
-                                (aref tv (+ base 3))  f0
-                                (aref tv (+ base 4))  r0
-                                (aref tv (+ base 5))  g0
-                                (aref tv (+ base 6))  b0
-                                (aref tv (+ base 7))  af
-                                (aref tv (+ base 8))  u0
-                                (aref tv (+ base 9))  v0
-                                (aref tv (+ base 10)) tf
-                                (aref tv (+ base 11)) mf)
-                          ;; Vertex 1
-                          (let ((o1 (+ base +gpu-vfloats+)))
-                            (declare (type fixnum o1))
-                            (setf (aref tv (+ o1 0))  x1
-                                  (aref tv (+ o1 1))  y1
-                                  (aref tv (+ o1 2))  zb
-                                  (aref tv (+ o1 3))  (aref c (+ bi 8))
-                                  (aref tv (+ o1 4))  (aref c (+ bi 5))
-                                  (aref tv (+ o1 5))  (aref c (+ bi 6))
-                                  (aref tv (+ o1 6))  (aref c (+ bi 7))
-                                  (aref tv (+ o1 7))  af
-                                  (aref tv (+ o1 8))  (aref c (+ bi 3))
-                                  (aref tv (+ o1 9))  (aref c (+ bi 4))
-                                  (aref tv (+ o1 10)) tf
-                                  (aref tv (+ o1 11)) mf))
-                          ;; Vertex 2
-                          (let ((o2 (+ base (* 2 +gpu-vfloats+))))
-                            (declare (type fixnum o2))
-                            (setf (aref tv (+ o2 0))  x2
-                                  (aref tv (+ o2 1))  y2
-                                  (aref tv (+ o2 2))  zc
-                                  (aref tv (+ o2 3))  (aref c (+ ci 8))
-                                  (aref tv (+ o2 4))  (aref c (+ ci 5))
-                                  (aref tv (+ o2 5))  (aref c (+ ci 6))
-                                  (aref tv (+ o2 6))  (aref c (+ ci 7))
-                                  (aref tv (+ o2 7))  af
-                                  (aref tv (+ o2 8))  (aref c (+ ci 3))
-                                  (aref tv (+ o2 9))  (aref c (+ ci 4))
-                                  (aref tv (+ o2 10)) tf
-                                  (aref tv (+ o2 11)) mf))
-                          (incf idx))))))
-                (setf (surface-tri-count s) idx)))
-            ;; Software rasterizer path (headless PPM screenshots / legacy fallback)
-            (progn
-              (if snap-p
-                  (dotimes (i n)
-                    (let* ((k (* i +stride+)) (depth (aref c (+ k 2))) (scale (/ focal depth))
-                           (sx (max -20000f0 (min 20000f0 (+ cx (* (aref c k) scale)))))
-                           (sy (max -20000f0 (min 20000f0 (- cy (* (aref c (+ k 1)) scale))))))
-                      (declare (type fixnum k) (type f depth scale sx sy))
-                      (setf (aref c k)
-                            (float (the (signed-byte 32)
-                                        (truncate (the (single-float -20001f0 20001f0)
-                                                       (if (>= sx 0f0) (+ sx 0.5f0) (- sx 0.5f0)))))
-                                   1f0)
-                            (aref c (+ k 1))
-                            (float (the (signed-byte 32)
-                                        (truncate (the (single-float -20001f0 20001f0)
-                                                       (if (>= sy 0f0) (+ sy 0.5f0) (- sy 0.5f0)))))
-                                   1f0)
-                            (aref c (+ k 2)) (/ 1f11 depth))))
-                  (dotimes (i n)
-                    (let* ((k (* i +stride+)) (depth (aref c (+ k 2))) (scale (/ focal depth))
-                           (sx (+ cx (* (aref c k) scale)))
-                           (sy (- cy (* (aref c (+ k 1)) scale))))
-                      (declare (type fixnum k) (type f depth scale sx sy))
-                      (setf (aref c k) (max -20000f0 (min 20000f0 sx))
-                            (aref c (+ k 1)) (max -20000f0 (min 20000f0 sy))
-                            (aref c (+ k 2)) (/ 1f11 depth)))))
-              (let ((tdata (texture-data texture)))
-                (loop for i of-type fixnum from 1 below (1- n)
-                      do (fill-triangle s c 0 (* i +stride+) (* (1+ i) +stride+) tdata mode alpha bias)))))
-        t))))
+  (let* ((in (surface-in s))
+         (cnt (surface-count s))
+         (all-in t))
+    (declare (type floats in) (type (integer 0 16) cnt))
+    (dotimes (a cnt)
+      (when (<= (aref in (+ (* +stride+ a) 2)) +near+)
+        (setf all-in nil)
+        (return)))
+    (multiple-value-bind (n c) (if all-in (values cnt in) (clip-near s))
+      (declare (type (integer 0 13) n) (type floats c))
+      (when (>= n 3)
+        (let ((focal (surface-focal s))
+              (cx (surface-half-w s))
+              (cy (surface-centre s))
+              (snap-p (surface-snap-p s))
+              (gpu-p (surface-gpu-mode-p s)))
+          (declare (type f focal cx cy))
+          (if gpu-p
+              ;; Fast GPU collector path: polygon-level viewport frustum cull + single-pass NDC/RGB pre-transform + inlined fan emit!
+              (let ((min-x 1f9) (max-x -1f9) (min-y 1f9) (max-y -1f9)
+                    (fw (surface-fw s)) (fh (surface-fh s))
+                    (inv-w (surface-inv-w s)) (inv-h (surface-inv-h s)))
+                (declare (type f min-x max-x min-y max-y fw fh inv-w inv-h))
+                (if snap-p
+                    (dotimes (i n)
+                      (let* ((k (* i +stride+)) (depth (aref c (+ k 2))) (scale (/ focal depth))
+                             (rsx (max -20000f0 (min 20000f0 (+ cx (* (aref c k) scale)))))
+                             (rsy (max -20000f0 (min 20000f0 (- cy (* (aref c (+ k 1)) scale)))))
+                             (sx (float (the (signed-byte 32)
+                                             (truncate (the (single-float -20001f0 20001f0)
+                                                            (if (>= rsx 0f0) (+ rsx 0.5f0) (- rsx 0.5f0)))))
+                                        1f0))
+                             (sy (float (the (signed-byte 32)
+                                             (truncate (the (single-float -20001f0 20001f0)
+                                                            (if (>= rsy 0f0) (+ rsy 0.5f0) (- rsy 0.5f0)))))
+                                        1f0)))
+                        (declare (type fixnum k) (type f depth scale rsx rsy sx sy))
+                        (when (< sx min-x) (setf min-x sx))
+                        (when (> sx max-x) (setf max-x sx))
+                        (when (< sy min-y) (setf min-y sy))
+                        (when (> sy max-y) (setf max-y sy))
+                        (setf (aref c k) (- (* sx inv-w) 1f0)
+                              (aref c (+ k 1)) (- 1f0 (* sy inv-h))
+                              (aref c (+ k 2)) depth)))
+                    (dotimes (i n)
+                      (let* ((k (* i +stride+)) (depth (aref c (+ k 2))) (scale (/ focal depth))
+                             (sx (max -20000f0 (min 20000f0 (+ cx (* (aref c k) scale)))))
+                             (sy (max -20000f0 (min 20000f0 (- cy (* (aref c (+ k 1)) scale))))))
+                        (declare (type fixnum k) (type f depth scale sx sy))
+                        (when (< sx min-x) (setf min-x sx))
+                        (when (> sx max-x) (setf max-x sx))
+                        (when (< sy min-y) (setf min-y sy))
+                        (when (> sy max-y) (setf max-y sy))
+                        (setf (aref c k) (- (* sx inv-w) 1f0)
+                              (aref c (+ k 1)) (- 1f0 (* sy inv-h))
+                              (aref c (+ k 2)) depth))))
+                ;; Whole-polygon viewport frustum cull before color scaling or tri emission!
+                (when (or (< max-x 0f0) (> min-x fw) (< max-y 0f0) (> min-y fh))
+                  (return-from %polygon t))
+                ;; Pre-scale RGB & fog ONCE per vertex (instead of 2-4x on shared fan vertices!)
+                (dotimes (i n)
+                  (let ((k (* i +stride+)))
+                    (declare (type fixnum k))
+                    (setf (aref c (+ k 5)) (* (aref c (+ k 5)) 0.003921569f0)
+                          (aref c (+ k 6)) (* (aref c (+ k 6)) 0.003921569f0)
+                          (aref c (+ k 7)) (* (aref c (+ k 7)) 0.003921569f0)
+                          (aref c (+ k 8)) (* (aref c (+ k 8)) 0.00390625f0))))
+                ;; Emit fan triangles inline with hoisted surface state & pre-transformed vertices!
+                (let* ((idx (surface-tri-count s))
+                       (tv (the floats (surface-tri-verts s)))
+                       (tk (the (simple-array (unsigned-byte 16) (*)) (surface-tri-keys s)))
+                       (af (* (float alpha 1f0) 0.00390625f0))
+                       (tf (float (texture-id texture) 1f0))
+                       (mf (cond ((eq mode :add) 2f0) ((eq mode :mix) 1f0) (t 0f0)))
+                       (zb-off (- (surface-z-bias s) (* 0.00025f0 (float bias 1f0))))
+                       (x0 (aref c 0)) (y0 (aref c 1)) (z0 (aref c 2))
+                       (u0 (aref c 3)) (v0 (aref c 4)) (r0 (aref c 5))
+                       (g0 (aref c 6)) (b0 (aref c 7)) (f0 (aref c 8)))
+                  (declare (type fixnum idx) (type f af tf mf zb-off x0 y0 z0 u0 v0 r0 g0 b0 f0))
+                  (loop for i of-type fixnum from 1 below (1- n) do
+                    (when (< idx +gpu-max-tris+)
+                      (let* ((bi (* i +stride+))
+                             (ci (+ bi +stride+))
+                             (x1 (aref c bi)) (y1 (aref c (+ bi 1)))
+                             (x2 (aref c ci)) (y2 (aref c (+ ci 1))))
+                        (declare (type fixnum bi ci) (type f x1 y1 x2 y2))
+                        (unless (or (< (max x0 x1 x2) -1f0) (> (min x0 x1 x2) 1f0)
+                                    (< (max y0 y1 y2) -1f0) (> (min y0 y1 y2) 1f0))
+                          (let* ((zb (aref c (+ bi 2)))
+                                 (zc (aref c (+ ci 2)))
+                                 (cz (+ (* 0.33333334f0 (+ z0 zb zc)) zb-off))
+                                 (qkey (max 0 (min 65535 (the (signed-byte 32)
+                                                              (truncate (the (single-float -1f8 1f8) (* (+ cz 200f0) 12f0)))))))
+                                 (base (* idx 3 +gpu-vfloats+)))
+                            (declare (type fixnum base) (type (integer 0 65535) qkey) (type f zb zc cz))
+                            (setf (aref tk idx) (- 65535 qkey))
+                            ;; Vertex 0 (hoisted in registers!)
+                            (setf (aref tv (+ base 0))  x0
+                                  (aref tv (+ base 1))  y0
+                                  (aref tv (+ base 2))  z0
+                                  (aref tv (+ base 3))  f0
+                                  (aref tv (+ base 4))  r0
+                                  (aref tv (+ base 5))  g0
+                                  (aref tv (+ base 6))  b0
+                                  (aref tv (+ base 7))  af
+                                  (aref tv (+ base 8))  u0
+                                  (aref tv (+ base 9))  v0
+                                  (aref tv (+ base 10)) tf
+                                  (aref tv (+ base 11)) mf)
+                            ;; Vertex 1
+                            (let ((o1 (+ base +gpu-vfloats+)))
+                              (declare (type fixnum o1))
+                              (setf (aref tv (+ o1 0))  x1
+                                    (aref tv (+ o1 1))  y1
+                                    (aref tv (+ o1 2))  zb
+                                    (aref tv (+ o1 3))  (aref c (+ bi 8))
+                                    (aref tv (+ o1 4))  (aref c (+ bi 5))
+                                    (aref tv (+ o1 5))  (aref c (+ bi 6))
+                                    (aref tv (+ o1 6))  (aref c (+ bi 7))
+                                    (aref tv (+ o1 7))  af
+                                    (aref tv (+ o1 8))  (aref c (+ bi 3))
+                                    (aref tv (+ o1 9))  (aref c (+ bi 4))
+                                    (aref tv (+ o1 10)) tf
+                                    (aref tv (+ o1 11)) mf))
+                            ;; Vertex 2
+                            (let ((o2 (+ base (* 2 +gpu-vfloats+))))
+                              (declare (type fixnum o2))
+                              (setf (aref tv (+ o2 0))  x2
+                                    (aref tv (+ o2 1))  y2
+                                    (aref tv (+ o2 2))  zc
+                                    (aref tv (+ o2 3))  (aref c (+ ci 8))
+                                    (aref tv (+ o2 4))  (aref c (+ ci 5))
+                                    (aref tv (+ o2 5))  (aref c (+ ci 6))
+                                    (aref tv (+ o2 6))  (aref c (+ ci 7))
+                                    (aref tv (+ o2 7))  af
+                                    (aref tv (+ o2 8))  (aref c (+ ci 3))
+                                    (aref tv (+ o2 9))  (aref c (+ ci 4))
+                                    (aref tv (+ o2 10)) tf
+                                    (aref tv (+ o2 11)) mf))
+                            (incf idx))))))
+                  (setf (surface-tri-count s) idx)))
+              ;; Software rasterizer path (headless PPM screenshots / legacy fallback)
+              (progn
+                (if snap-p
+                    (dotimes (i n)
+                      (let* ((k (* i +stride+)) (depth (aref c (+ k 2))) (scale (/ focal depth))
+                             (sx (max -20000f0 (min 20000f0 (+ cx (* (aref c k) scale)))))
+                             (sy (max -20000f0 (min 20000f0 (- cy (* (aref c (+ k 1)) scale))))))
+                        (declare (type fixnum k) (type f depth scale sx sy))
+                        (setf (aref c k)
+                              (float (the (signed-byte 32)
+                                          (truncate (the (single-float -20001f0 20001f0)
+                                                         (if (>= sx 0f0) (+ sx 0.5f0) (- sx 0.5f0)))))
+                                     1f0)
+                              (aref c (+ k 1))
+                              (float (the (signed-byte 32)
+                                          (truncate (the (single-float -20001f0 20001f0)
+                                                         (if (>= sy 0f0) (+ sy 0.5f0) (- sy 0.5f0)))))
+                                     1f0)
+                              (aref c (+ k 2)) (/ 1f11 depth))))
+                    (dotimes (i n)
+                      (let* ((k (* i +stride+)) (depth (aref c (+ k 2))) (scale (/ focal depth))
+                             (sx (+ cx (* (aref c k) scale)))
+                             (sy (- cy (* (aref c (+ k 1)) scale))))
+                        (declare (type fixnum k) (type f depth scale sx sy))
+                        (setf (aref c k) (max -20000f0 (min 20000f0 sx))
+                              (aref c (+ k 1)) (max -20000f0 (min 20000f0 sy))
+                              (aref c (+ k 2)) (/ 1f11 depth)))))
+                (let ((tdata (texture-data texture)))
+                  (loop for i of-type fixnum from 1 below (1- n)
+                        do (fill-triangle s c 0 (* i +stride+) (* (1+ i) +stride+) tdata mode alpha bias)))))
+          t)))))
 
 (defun polygon (s texture &key (mode :solid) (alpha 256) (bias 0))
   (%polygon s texture mode alpha bias))
