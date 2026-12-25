@@ -575,6 +575,22 @@
         (let ((b0 (sb-ext:get-bytes-consed)))
           (dotimes (i 10) (sc:render-overland-3d gsurf scamp (w:hex-q mhx) (w:hex-r mhx)))
           (check "Excavated Monolith Scholar Pavilion Shrine preserves zero-GC (< 4096 B/frame)"
-                 (< (floor (- (sb-ext:get-bytes-consed) b0) 10) 4096))))))))))
+                 (< (floor (- (sb-ext:get-bytes-consed) b0) 10) 4096))))))
+
+  ;; 38. P39 Scholar Interrogation of Captive Officers Reveals Lost Archive Node
+  (let* ((icamp (s:make-campaign* :seed 20261224))
+         (ph (s:player-house icamp))
+         (eh (second (s:camp-houses icamp)))
+         (foe (first (s:house-officers icamp (s:house-id eh)))))
+    (when foe
+      (setf (s:officer-captive-by foe) (s:house-id ph))
+      (let ((l0 (s:house-lore ph))
+            (a0 (length (s:house-discovered-archives ph)))
+            (res (s:resolve-captive icamp (s:officer-id foe) :interrogate)))
+        (check "Scholar Interrogation of captive officer reveals Lost Archive & grants +40 Lore"
+               (and (stringp res)
+                    (= (- (s:house-lore ph) l0) 40)
+                    (= (length (s:house-discovered-archives ph)) (1+ a0))
+                    (null (s:officer-captive-by foe)))))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

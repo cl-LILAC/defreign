@@ -759,9 +759,15 @@
                                 (s:officer-wins sel-o) (s:officer-duels sel-o) (s:officer-duels sel-o)
                                 (s:officer-sieges sel-o) (s:officer-sieges sel-o))
                         "Honors: Fresh Commission"))
-               (put c (+ cx-card 16) (+ cy-card 230) +gold+ "[C] Promote to Banner Gen")
-               (put c (+ cx-card 16) (+ cy-card 248) +jade+ "[G] Appoint Gov · [L] Lt")
-               (put c (+ cx-card 16) (+ cy-card 266) +muted+ "[A] Stipend (60C) · [X] Relic")))))
+               (if (s:officer-captive-by sel-o)
+                   (progn
+                     (put c (+ cx-card 16) (+ cy-card 230) +gold+ "[A] Recruit · [X] Ransom +180C")
+                     (put c (+ cx-card 16) (+ cy-card 248) +jade+ "[G] Interrogate -> Lost Archive")
+                     (put c (+ cx-card 16) (+ cy-card 266) +bad+  "[R] Execute Captive"))
+                   (progn
+                     (put c (+ cx-card 16) (+ cy-card 230) +gold+ "[C] Promote to Banner Gen")
+                     (put c (+ cx-card 16) (+ cy-card 248) +jade+ "[G] Appoint Gov · [L] Lt")
+                     (put c (+ cx-card 16) (+ cy-card 266) +muted+ "[A] Stipend (60C) · [X] Relic")))))))
         (3 ;; DIPLOMACY (CIV II TREATIES + LIVE 3D RIVAL WARLORD BUST DOSSIER!)
          (put c (+ bx 18) ry +jade+ "Rival Houses · [A] Cycle Treaty · [G] Silk Gift (-80C) · [X] War/Peace · [L] Demand Vassal")
          (incf ry 30)
@@ -1980,6 +1986,12 @@
                     (setf (status-line v) "Cannot promote General (already commanding this Banner or no Banner Army).")))))
            (:gov
             (cond
+              ((and (= tab 2) cur (s:officer-captive-by cur))
+               (let ((res (s:resolve-captive camp (s:officer-id cur) :interrogate)))
+                 (if res
+                     (progn (au:play-sfx :scroll)
+                            (setf (status-line v) (format nil "Interrogated ~a -> Revealed ~a (+40 Lore)!" (s:officer-name cur) res)))
+                     (setf (status-line v) "Need Cipher Translation tech or a Court Scholar (GUI >= 75) to interrogate!"))))
               ((and (= tab 2) cur (null (s:officer-captive-by cur)))
                (let* ((my-cities (s:house-cities camp pid))
                       (cur-c (s:city-at camp (cur-q v) (cur-r v)))
@@ -2103,7 +2115,7 @@
               (let ((it (nth (queue-idx v) items)))
                 (glide-to-hex v (first it) (second it))
                 (setf (status-line v) (format nil "Queue (~d/~d): ~a" (1+ (queue-idx v)) (length items) (fifth it)))))))
-         (:x (au:play-sfx :click) (setf (view-mode v) :inspect (inspect-idx v) 0))
+         (:x (au:play-sfx :scroll) (setf (view-mode v) :inspect (inspect-idx v) 0))
          (:y (au:play-sfx :click) (setf (view-mode v) :ledger (ledger-tab v) 0))
          (:help (au:play-sfx :click) (setf (view-mode v) :help))
          (:new-game (au:play-sfx :click) (open-new-campaign-setup v))

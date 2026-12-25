@@ -906,14 +906,36 @@
          (incf (house-coin captor) 180)
          (setf (officer-captive-by o) nil)
          (push (format nil "Ransomed ~a for +180 Coin." (officer-name o)) (camp-dispatch camp)))
+        (:interrogate
+         (let* ((has-sage (or (house-has-tech-p captor :scholar-interrogation)
+                              (some (lambda (fo) (>= (officer-gui fo) 75)) (house-officers camp captor-id))))
+                (undisc (remove-if (lambda (td)
+                                     (or (eq (d:tech-id td) :crown-of-silent-star)
+                                         (member (d:tech-id td) (house-discovered-archives captor))))
+                                   d:*archive-techs*)))
+           (unless has-sage
+             (return-from resolve-captive nil))
+           (incf (house-lore captor) 40)
+           (setf (officer-captive-by o) nil)
+           (if undisc
+               (let* ((rev (d:rng-pick (camp-rng camp) undisc))
+                      (imsg (format nil "CIPHER TRANSLATED! Interrogating ~a revealed Lost Archive: ~a (+40 Lore)!"
+                                    (officer-name o) (d:tech-name rev))))
+                 (pushnew (d:tech-id rev) (house-discovered-archives captor))
+                 (push imsg (camp-dispatch camp))
+                 (record-chronicle camp :archive imsg)
+                 (d:tech-name rev))
+               (let ((imsg (format nil "Interrogated ~a for ancient cipher charts (+40 Lore)." (officer-name o))))
+                 (push imsg (camp-dispatch camp))
+                 "Cipher Charts (+40 Lore)"))))
         (:imprison
          (push (format nil "~a remains held in the citadel." (officer-name o)) (camp-dispatch camp)))
         (:execute
          (setf (camp-officers camp) (remove o (camp-officers camp)))
          (dolist (fo (house-officers camp captor-id))
            (decf (officer-loyalty fo) 3))
-         (push (format nil "Executed captive ~a. Humane officers lose -3 Loyalty." (officer-name o)) (camp-dispatch camp))))
-      t)))
+         (push (format nil "Executed captive ~a. Humane officers lose -3 Loyalty." (officer-name o)) (camp-dispatch camp))
+         t)))))
 
 ;;; ==================== GOVERNOR & AI AUTONOMY ====================
 (defun pick-tile-for-build (camp c build-id)
