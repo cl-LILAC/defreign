@@ -124,34 +124,74 @@
     (r:draw-cone surf *tex-rock* (- wx (* 0.8f0 ox)) (- wy 26f0) z0 46f0 70f0 (- mr 20) (- mg 18) (- mb 14))))
 
 (defun draw-city-3d (surf wx wy z0 c camp anim-phase)
-  "Multi-tier walled antiquity commandery city with gatehouse, curved tile roofs & structures."
+  "Multi-tier walled antiquity commandery city with 4 distinct regional 3D architectural styles."
   (let* ((h (s:find-house camp (s:city-house-id c)))
-         (col (d:culture-color (d:find-culture (s:house-culture-id h))))
+         (cid (s:house-culture-id h))
+         (col (d:culture-color (d:find-culture cid)))
          (cr (first col)) (cg (second col)) (cb (third col))
          (wh (+ 24f0 (* 11f0 (float (s:city-wall-level c) 1f0))))
-         (wave (* 4f0 (sin (+ (* anim-phase 5f0) (* 0.01f0 wx))))))
-    ;; Terraced stone plinth + curtain wall perimeter
-    (r:draw-box surf *tex-stone* wx wy z0 112f0 102f0 8f0 156 148 132)
-    (r:draw-box surf *tex-stone* wx (- wy 42f0) (+ z0 8f0) 104f0 12f0 wh 190 182 162)
-    (r:draw-box surf *tex-stone* wx (+ wy 42f0) (+ z0 8f0) 104f0 12f0 wh 190 182 162)
-    (r:draw-box surf *tex-stone* (- wx 46f0) wy (+ z0 8f0) 12f0 94f0 wh 184 176 156)
-    (r:draw-box surf *tex-stone* (+ wx 46f0) wy (+ z0 8f0) 12f0 94f0 wh 184 176 156)
-    ;; Southern Gatehouse with arched timber doors & curved dark-tile pagoda roof
+         (wave (* 4f0 (sin (+ (* anim-phase 5f0) (* 0.01f0 wx)))))
+         (wall-tex (case cid (:steppe-horselords *tex-wood*) (:mountain-smiths *tex-rock*) (t *tex-stone*)))
+         (wr (case cid (:steppe-horselords 148) (:mountain-smiths 124) (:marsh-starseers 172) (t 190)))
+         (wg (case cid (:steppe-horselords 118) (:mountain-smiths 124) (:marsh-starseers 184) (t 182)))
+         (wb (case cid (:steppe-horselords 84)  (:mountain-smiths 130) (:marsh-starseers 178) (t 162))))
+    ;; Terraced stone/timber plinth + cultural curtain wall perimeter
+    (r:draw-box surf *tex-stone* wx wy z0 112f0 102f0 8f0 (max 0 (- wr 28)) (max 0 (- wg 28)) (max 0 (- wb 24)))
+    (r:draw-box surf wall-tex wx (- wy 42f0) (+ z0 8f0) 104f0 12f0 wh wr wg wb)
+    (r:draw-box surf wall-tex wx (+ wy 42f0) (+ z0 8f0) 104f0 12f0 wh wr wg wb)
+    (r:draw-box surf wall-tex (- wx 46f0) wy (+ z0 8f0) 12f0 94f0 wh (max 0 (- wr 6)) (max 0 (- wg 6)) (max 0 (- wb 6)))
+    (r:draw-box surf wall-tex (+ wx 46f0) wy (+ z0 8f0) 12f0 94f0 wh (max 0 (- wr 6)) (max 0 (- wg 6)) (max 0 (- wb 6)))
+    ;; Southern Gatehouse with arched timber doors & cultural roof
     (r:draw-box surf *tex-wood* wx (+ wy 46f0) (+ z0 8f0) 24f0 10f0 22f0 98 70 46)
     (r:draw-box surf *tex-wood* wx (+ wy 42f0) (+ z0 8f0 wh) 34f0 18f0 16f0 154 134 106)
-    (r:draw-cone surf *tex-roof* wx (+ wy 42f0) (+ z0 24f0 wh) 28f0 18f0 64 70 76)
-    ;; 4 Corner Bastion Watchtowers with dark ceramic caps
+    (r:draw-cone surf *tex-roof* wx (+ wy 42f0) (+ z0 24f0 wh) 28f0 18f0
+                 (if (eq cid :steppe-horselords) 168 64)
+                 (if (eq cid :steppe-horselords) 132 70)
+                 (if (eq cid :steppe-horselords) 72  76))
+    ;; 4 Corner Bastion Watchtowers
     (dolist (off '((-46f0 . -42f0) (46f0 . -42f0) (-46f0 . 42f0) (46f0 . 42f0)))
-      (r:draw-box surf *tex-stone* (+ wx (car off)) (+ wy (cdr off)) (+ z0 8f0) 20f0 20f0 (+ wh 14f0) 178 170 152)
-      (r:with-z-bias (surf -18f0)
-        (r:draw-cone surf *tex-roof* (+ wx (car off)) (+ wy (cdr off)) (+ z0 22f0 wh) 16f0 13f0 68 74 80)))
-    ;; Inner Commandery Citadel Keep (two-story timber + flared curved ceramic roof)
-    (r:draw-box surf *tex-wood* wx (- wy 6f0) (+ z0 8f0) 44f0 38f0 32f0 164 146 118)
-    (r:with-z-bias (surf -20f0)
-      (r:draw-cone surf *tex-roof* wx (- wy 6f0) (+ z0 40f0) 38f0 20f0 62 68 74))
-    (r:with-z-bias (surf -26f0)
-      (r:draw-box surf *tex-cloth* wx (- wy 6f0) (+ z0 50f0) 24f0 20f0 16f0 cr cg cb)
-      (r:draw-cone surf *tex-roof* wx (- wy 6f0) (+ z0 66f0) 24f0 16f0 56 62 68))
+      (r:draw-box surf wall-tex (+ wx (car off)) (+ wy (cdr off)) (+ z0 8f0) 20f0 20f0 (+ wh 14f0)
+                  (max 0 (- wr 10)) (max 0 (- wg 10)) (max 0 (- wb 8)))
+      (unless (eq cid :mountain-smiths) ; Mountain Iron-Smiths use flat crenellated basalt keeps!
+        (r:with-z-bias (surf -18f0)
+          (r:draw-cone surf (if (eq cid :steppe-horselords) *tex-cloth* *tex-roof*)
+                       (+ wx (car off)) (+ wy (cdr off)) (+ z0 22f0 wh) 16f0 13f0
+                       (if (eq cid :steppe-horselords) 186 68)
+                       (if (eq cid :steppe-horselords) 148 74)
+                       (if (eq cid :steppe-horselords) 84  80)))))
+    ;; Distinct Regional Inner Commandery Citadel Keep!
+    (case cid
+      (:steppe-horselords
+       ;; Grand Khan Yurt Pavilion: golden-ochre felt cylinder + crimson trim + sweeping cone dome
+       (r:draw-box surf *tex-cloth* wx (- wy 6f0) (+ z0 8f0) 50f0 46f0 28f0 222 204 166)
+       (r:with-z-bias (surf -20f0)
+         (r:draw-box surf *tex-cloth* wx (- wy 6f0) (+ z0 36f0) 52f0 48f0 6f0 cr cg cb)
+         (r:draw-cone surf *tex-cloth* wx (- wy 6f0) (+ z0 42f0) 40f0 28f0 232 192 98)))
+      (:mountain-smiths
+       ;; Heavy Basalt Ziggurat Iron-Keep + twin glowing amber Foundry Forge Chimneys!
+       (r:draw-box surf *tex-rock* wx (- wy 6f0) (+ z0 8f0) 52f0 46f0 30f0 108 112 120)
+       (r:with-z-bias (surf -20f0)
+         (r:draw-box surf *tex-rock* wx (- wy 6f0) (+ z0 38f0) 36f0 32f0 24f0 94 98 108)
+         (r:draw-box surf *tex-rock* (- wx 14f0) (- wy 12f0) (+ z0 62f0) 10f0 10f0 18f0 78 82 90)
+         (r:draw-box surf *tex-rock* (+ wx 14f0) (- wy 12f0) (+ z0 62f0) 10f0 10f0 18f0 78 82 90)
+         (r:sprite surf *tex-mist* (- wx 14f0) (- wy 12f0) (+ z0 84f0) 32f0 250 144 52 :mode :add :alpha 185)
+         (r:sprite surf *tex-mist* (+ wx 14f0) (- wy 12f0) (+ z0 84f0) 28f0 246 128 46 :mode :add :alpha 165)))
+      (:marsh-starseers
+       ;; Stilted Pale-Celadon Observatory Spire + hovering glowing Jade Astrolabe Orb!
+       (r:draw-box surf *tex-stone* wx (- wy 6f0) (+ z0 8f0) 42f0 38f0 34f0 162 184 176)
+       (r:with-z-bias (surf -20f0)
+         (r:draw-cone surf *tex-roof* wx (- wy 6f0) (+ z0 42f0) 34f0 22f0 54 88 86)
+         (r:draw-box surf *tex-cloth* wx (- wy 6f0) (+ z0 56f0) 20f0 18f0 18f0 84 148 136)
+         (r:draw-cone surf *tex-ice* wx (- wy 6f0) (+ z0 74f0 (* 3f0 (sin (* anim-phase 3f0)))) 14f0 22f0 118 232 216)
+         (r:sprite surf *tex-mist* wx (- wy 6f0) (+ z0 86f0) 44f0 112 238 218 :mode :add :alpha 175)))
+      (t
+       ;; River Bureaucrats: Classic Jade-Lacquer Two-Tier Imperial Pagoda Keep!
+       (r:draw-box surf *tex-wood* wx (- wy 6f0) (+ z0 8f0) 44f0 38f0 32f0 164 146 118)
+       (r:with-z-bias (surf -20f0)
+         (r:draw-cone surf *tex-roof* wx (- wy 6f0) (+ z0 40f0) 38f0 20f0 62 68 74))
+       (r:with-z-bias (surf -26f0)
+         (r:draw-box surf *tex-cloth* wx (- wy 6f0) (+ z0 50f0) 24f0 20f0 16f0 cr cg cb)
+         (r:draw-cone surf *tex-roof* wx (- wy 6f0) (+ z0 66f0) 24f0 16f0 56 62 68))))
     ;; Inner Granary & Academy buildings
     (when (s:city-granary-p c)
       (r:draw-box surf *tex-wood* (- wx 24f0) (+ wy 16f0) (+ z0 8f0) 22f0 18f0 18f0 186 156 102)
@@ -299,7 +339,17 @@
        (let* ((px (+ cx (- (mod (+ (* i 211) (round (* anim-phase 55f0))) 1500) 750)))
               (py (+ cy (- (mod (* (+ i 11) 173) 1200) 600)))
               (pz (- 400f0 (mod (+ (* i 31) (* anim-phase 85f0)) 360f0))))
-         (r:sprite surf *tex-mist* px py pz 16f0 236 246 252 :mode :mix :alpha 185))))))
+         (r:sprite surf *tex-mist* px py pz 16f0 236 246 252 :mode :mix :alpha 185)))))
+  ;; High-altitude soaring crane flock gliding serenely above ink-wash valleys (non-winter)
+  (unless (eq season :winter)
+    (dotimes (bi 3)
+      (let* ((ang (+ (* anim-phase 0.45f0) (* bi 0.28f0)))
+             (bx (+ cx (* 260f0 (cos ang)) (* bi 24f0)))
+             (by (+ cy (* 180f0 (sin ang)) (* bi -16f0)))
+             (bz (+ 235f0 (* 8f0 (sin (+ (* anim-phase 6f0) (* bi 1.3f0))))))
+             (flap (* 5f0 (sin (+ (* anim-phase 9f0) (* bi 1.7f0))))))
+        (r:streak surf *tex-ice* (- bx 12f0) by (+ bz flap) bx by bz 3f0 2f0 242 238 228 :mode :mix :alpha 210)
+        (r:streak surf *tex-ice* bx by bz (+ bx 12f0) by (+ bz flap) 2f0 3f0 242 238 228 :mode :mix :alpha 210)))))
 
 (defparameter *edge-even-dirs* #((1 . 0) (0 . 1) (-1 . 1) (-1 . 0) (-1 . -1) (0 . -1)))
 (defparameter *edge-odd-dirs*  #((1 . 0) (1 . 1) (0 . 1)  (-1 . 0) (0 . -1)  (1 . -1)))
