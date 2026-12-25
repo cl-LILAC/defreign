@@ -29,7 +29,7 @@
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
-   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :city-port-blockaded-p :city-festival-p :house-has-deposit-p
+   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :city-port-blockaded-p :city-festival-p :city-counter-spy-strength :city-counter-spy-p :house-has-deposit-p
    :count-bandit-camps :maybe-spawn-bandit-camp :suppress-bandit-camp :resolve-bandit-raids
    :house-treaty-with :house-diplomacy-summary :house-warlord-personality :run-continental-diplomacy
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :choose-tactical-formation
@@ -302,6 +302,42 @@
              (not (eq (city-tax-rate c) :heavy)) (city-governor-id c))
     (let ((gov (find-officer camp (city-governor-id c))))
       (and gov (>= (officer-loyalty gov) 85)))))
+
+(defun city-counter-spy-strength (camp c)
+  "Zero-alloc RotK X Imperial Counter-Espionage rating (0..50) for city C:
+High-Guile Governors (GUI>=78 +15, GUI>=86 or :omen-reader/:ambusher +22), Watchtower in ring (+10),
+Signal/Mirror Optics tech (+10), and Court Academy censors (+8)."
+  (declare (optimize (speed 3) (safety 1)))
+  (if (null c)
+      0
+      (let* ((hid (city-house-id c))
+             (h (find-house camp hid))
+             (gov (and (city-governor-id c) (find-officer camp (city-governor-id c))))
+             (wm (camp-map camp))
+             (score 0))
+        (declare (type fixnum hid score))
+        (when gov
+          (let ((g (officer-gui gov)))
+            (declare (type fixnum g))
+            (cond ((or (>= g 86) (officer-has-trait-p gov :omen-reader) (officer-has-trait-p gov :ambusher))
+                   (incf score 22))
+                  ((>= g 78)
+                   (incf score 15)))))
+        (when (city-academy-p c) (incf score 8))
+        (when (and h (or (house-has-tech-p h :signal-watchtowers) (house-has-tech-p h :mirror-optics)))
+          (incf score 10))
+        (block find-wt
+          (w:do-hex-ring-within (hx wm (city-q c) (city-r c) 2)
+            (when (eq (w:hex-improvement hx) :watchtower)
+              (let ((ho (w:hex-owner hx)))
+                (when (and ho (= (the fixnum ho) hid))
+                  (incf score 10)
+                  (return-from find-wt nil))))))
+        (min 50 score))))
+
+(defun city-counter-spy-p (camp c)
+  "T when city C maintains an active Imperial Counter-Espionage Shield (strength >= 20)."
+  (>= (city-counter-spy-strength camp c) 20))
 
 (defun house-has-deposit-p (camp house-id deposit-id)
   "Zero-alloc predicate: T when HOUSE-ID controls any commandery hex containing DEPOSIT-ID (:iron/:horses/:salt-silk/:ley-stone)."
@@ -2102,7 +2138,8 @@ on a multi-city rival. Returns (values status message) where status is :defected
              (gov-loy (if gov (officer-loyalty gov) 75))
              (trait-b (if (or (member :ambusher (officer-traits spy))
                               (member :omen-reader (officer-traits spy))) 10 0))
-             (chance (max 20 (min 88 (+ 38 (floor (officer-gui spy) 2) trait-b (- (floor gov-loy 4)))))))
+             (shield (city-counter-spy-strength camp tgt-c))
+             (chance (max 12 (min 88 (+ 38 (floor (officer-gui spy) 2) trait-b (- (floor gov-loy 4)) (- shield))))))
         (decf (house-coin ph) 90)
         (if (d:rng-chance (camp-rng camp) chance)
             (progn
@@ -2129,10 +2166,18 @@ on a multi-city rival. Returns (values status message) where status is :defected
                     (push smsg (camp-dispatch camp))
                     (record-chronicle camp :decree smsg)
                     (values :subverted smsg))))
-            (let ((fmsg (format nil "Spymaster ~a slipped out of ~a quietly; rumors failed to take root."
-                                (officer-name spy) (city-name tgt-c))))
-              (push fmsg (camp-dispatch camp))
-              (values :failed fmsg)))))))
+            (if (>= shield 20)
+                (let ((imsg (format nil "SPY INTERCEPTED! ~a's Counter-Spy Shield (-~d%) caught ~a's agents (+45C ransom to ~a)!"
+                                    (city-name tgt-c) shield (officer-name spy) (house-name rh))))
+                  (incf (house-coin rh) 45)
+                  (when gov (setf (officer-loyalty gov) (min 100 (+ (officer-loyalty gov) 5))))
+                  (push imsg (camp-dispatch camp))
+                  (record-chronicle camp :decree imsg)
+                  (values :intercepted imsg))
+                (let ((fmsg (format nil "Spymaster ~a slipped out of ~a quietly; rumors failed to take root."
+                                    (officer-name spy) (city-name tgt-c))))
+                  (push fmsg (camp-dispatch camp))
+                  (values :failed fmsg))))))))
 
 (defun recruit-regional-officer (camp city-id)
   (let* ((c (find-city camp city-id))
