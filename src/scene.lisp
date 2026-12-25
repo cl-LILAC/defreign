@@ -486,7 +486,18 @@
            (r:draw-box surf *tex-cloth* (- wx 12f0) wy (+ z0 66f0 (* -0.8f0 bob)) 20f0 4f0 6f0 248 214 104)
            (r:draw-box surf *tex-ice*   (- wx 10f0) wy (+ z0 58f0 (* -0.6f0 bob)) 16f0 4f0 5f0 114 236 210)
            (r:sprite surf *tex-mist* wx wy (+ z0 84f0) 34f0 252 216 104 :mode :add :alpha 165))
-         (r:sprite surf *tex-mist* (- wx 16f0) (+ wy 22f0) (+ z0 24f0) 26f0 248 182 78 :mode :add :alpha 180))))))
+         ;; Forced March Stance: blazing vanguard/rear march torches, speed chevron streamer & swirling road dust!
+         (when (s:army-forced-march-p a)
+           (let ((flick (* 2.5f0 (sin (+ (* anim-phase 9.5f0) (* 0.05f0 wx))))))
+             (r:draw-box surf *tex-wood* (+ wx 26f0) (+ wy 16f0) z0 3f0 3f0 34f0 112 78 48)
+             (r:draw-box surf *tex-wood* (- wx 26f0) (- wy 14f0) z0 3f0 3f0 34f0 112 78 48)
+             (r:sprite surf *tex-mist* (+ wx 26f0) (+ wy 16f0) (+ z0 36f0 flick) 28f0 255 154 52 :mode :add :alpha 215)
+             (r:sprite surf *tex-mist* (- wx 26f0) (- wy 14f0) (+ z0 36f0 (- flick)) 26f0 255 168 62 :mode :add :alpha 205)
+             (r:draw-box surf *tex-cloth* (- wx 16f0) wy (+ z0 44f0 (* 0.9f0 bob)) 24f0 4f0 8f0 238 118 46)
+             (r:sprite surf *tex-mist* (- wx 24f0) (+ wy 8f0) (+ z0 10f0) 26f0 202 186 154 :mode :mix :alpha 118)))
+         (let ((dusk-p (member (s:camp-season camp) '(:autumn :winter))))
+           (r:sprite surf *tex-mist* (- wx 16f0) (+ wy 22f0) (+ z0 24f0)
+                     (if dusk-p 34f0 26f0) 248 182 78 :mode :add :alpha (if dusk-p 215 180))))))))
 
 (defun draw-supply-caravan-3d (surf camp a anim-phase q0 q1 r0 r1)
   "Bold Emergent Addition #2: visible miniature 3D Grain Supply Caravans (ox-carts on roads,
@@ -511,18 +522,22 @@
                       (hx (w:hex-at wm (car p0) (cdr p0)))
                       (z0 (hex-top-z hx))
                       (water-p (member (w:hex-terrain hx) '(:river :sea))))
-                 (if water-p
-                     ;; Miniature Grain River Skiff with reed sail & golden rice sacks!
-                     (progn
-                       (r:draw-box surf *tex-wood* cx cy (+ z0 3f0) 34f0 16f0 8f0 128 96 64)
-                       (r:draw-box surf *tex-wheat* cx cy (+ z0 11f0) 18f0 12f0 9f0 226 196 112)
-                       (r:draw-box surf *tex-cloth* (+ cx 6f0) cy (+ z0 14f0) 4f0 18f0 20f0 232 222 194))
-                     ;; Miniature Ox-Cart Grain Caravan with warm lantern!
-                     (progn
-                       (r:draw-box surf *tex-wood* cx cy (+ z0 3f0) 26f0 16f0 9f0 122 88 58)
-                       (r:draw-box surf *tex-wheat* cx cy (+ z0 12f0) 22f0 14f0 10f0 224 192 108)
-                       (r:draw-box surf *tex-wood* (+ cx 18f0) cy (+ z0 2f0) 12f0 8f0 10f0 106 82 62)
-                       (r:sprite surf *tex-mist* (- cx 10f0) cy (+ z0 22f0) 18f0 250 198 92 :mode :add :alpha 185)))))))))
+                 (let ((dusk-p (member (s:camp-season camp) '(:autumn :winter))))
+                   (if water-p
+                       ;; Miniature Grain River Skiff with reed sail, golden rice sacks & dusk bow-lantern!
+                       (progn
+                         (r:draw-box surf *tex-wood* cx cy (+ z0 3f0) 34f0 16f0 8f0 128 96 64)
+                         (r:draw-box surf *tex-wheat* cx cy (+ z0 11f0) 18f0 12f0 9f0 226 196 112)
+                         (r:draw-box surf *tex-cloth* (+ cx 6f0) cy (+ z0 14f0) 4f0 18f0 20f0 232 222 194)
+                         (when dusk-p
+                           (r:sprite surf *tex-mist* (- cx 14f0) cy (+ z0 14f0) 24f0 255 198 88 :mode :add :alpha 205)))
+                       ;; Miniature Ox-Cart Grain Caravan with warm escort lantern (intensified in Autumn/Winter)!
+                       (progn
+                         (r:draw-box surf *tex-wood* cx cy (+ z0 3f0) 26f0 16f0 9f0 122 88 58)
+                         (r:draw-box surf *tex-wheat* cx cy (+ z0 12f0) 22f0 14f0 10f0 224 192 108)
+                         (r:draw-box surf *tex-wood* (+ cx 18f0) cy (+ z0 2f0) 12f0 8f0 10f0 106 82 62)
+                         (r:sprite surf *tex-mist* (- cx 10f0) cy (+ z0 22f0)
+                                   (if dusk-p 28f0 18f0) 254 198 88 :mode :add :alpha (if dusk-p 220 185)))))))))))
       ;; Supply Tether CUT: overturned cart & rising crimson smoke wisps beside starving Banner!
       ((and (zerop (s:army-supply a))
             (<= q0 (s:army-q a) q1) (<= r0 (s:army-r a) r1))
@@ -993,6 +1008,25 @@
                                    (flap (* 4.5f0 (sin (+ (* anim-phase 6.2f0) (* fe 2.1f0))))))
                               (r:streak surf *tex-cloth* (- ex 11f0) (- ey 4f0) (+ ez flap) ex ey ez 3.5f0 2.5f0 42 40 38)
                               (r:streak surf *tex-cloth* ex ey ez (+ ex 11f0) (+ ey 4f0) (+ ez flap) 2.5f0 3.5f0 42 40 38)))))
+
+                      ;; Animated Coastal Shoreline Surf Crests lapping rhythmically along sea-to-land edges (0 B/frame!)
+                      (when (and (eq (w:hex-terrain hx) :sea)
+                                 (not (eq season :winter)))
+                        (let* ((dirs (if (oddp hr) *edge-odd-dirs* *edge-even-dirs*))
+                               (lap (* 0.045f0 (sin (+ (* anim-phase 2.4f0) (* (float hq 1f0) 0.9f0) (* (float hr 1f0) 1.3f0)))))
+                               (rad (* +hex-rad+ (+ 0.87f0 lap)))
+                               (rz (+ z1 2.2f0)))
+                          (r:with-z-bias (surf 44f0)
+                            (dotimes (ei 6)
+                              (let* ((dxy (aref dirs ei))
+                                     (nq (+ hq (car dxy))) (nr (+ hr (cdr dxy))))
+                                (when (and (w:in-bounds-p wm nq nr)
+                                           (not (eq (w:hex-terrain (w:hex-at wm nq nr)) :sea)))
+                                  (let ((ej (if (= ei 5) 0 (1+ ei))))
+                                    (r:draw-line-3d surf *tex-ice*
+                                                    (+ wx (* rad (aref r:*hex-cos* ei))) (+ wy (* rad (aref r:*hex-sin* ei))) rz
+                                                    (+ wx (* rad (aref r:*hex-cos* ej))) (+ wy (* rad (aref r:*hex-sin* ej))) rz
+                                                    5.5f0 214 238 236))))))))
 
                       ;; Living Coastal Bamboo-Sail Fishing Skiffs gliding in shallow coastal bays (Spring/Summer/Autumn)!
                       (when (and (eq (w:hex-terrain hx) :sea)
