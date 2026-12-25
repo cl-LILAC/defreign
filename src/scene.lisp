@@ -444,7 +444,15 @@
         (r:sprite surf *tex-mist* (- wx 46f0) (+ wy 32f0) (+ z0 18f0) (+ 34f0 (* 0.4f0 flk)) 255 154 62 :mode :add :alpha 210)
         (r:sprite surf *tex-mist* (+ wx 46f0) (+ wy 32f0) (+ z0 18f0) (+ 32f0 (* -0.4f0 flk)) 255 142 54 :mode :add :alpha 200)
         (r:sprite surf *tex-mist* (- wx 16f0) (+ wy 12f0) (+ z0 56f0 (* 14f0 (mod anim-phase 2f0))) 66f0 228 112 58 :mode :mix :alpha 188)
-        (r:sprite surf *tex-mist* (+ wx 14f0) (- wy 10f0) (+ z0 72f0 (* 12f0 (mod (+ anim-phase 1f0) 2f0))) 58f0 142 126 116 :mode :mix :alpha 165)))
+        (r:sprite surf *tex-mist* (+ wx 14f0) (- wy 10f0) (+ z0 72f0 (* 12f0 (mod (+ anim-phase 1f0) 2f0))) 58f0 142 126 116 :mode :mix :alpha 165)
+        ;; Siege Breaching Sap Earthworks, Timber Gabion Trench & Sapped Wall Fracture Cracks (Siege T2+)!
+        (when (>= (s:city-besieged-turns c) 2)
+          (r:draw-box surf *tex-rock* (- wx 22f0) (+ wy 56f0) (+ z0 1f0) 26f0 10f0 6f0 74 58 44)
+          (r:draw-box surf *tex-wood* (- wx 32f0) (+ wy 56f0) (+ z0 3f0) 4f0 10f0 11f0 116 82 52)
+          (r:draw-box surf *tex-wood* (- wx 12f0) (+ wy 56f0) (+ z0 3f0) 4f0 10f0 11f0 116 82 52)
+          (r:draw-box surf *tex-rock* (+ wx 18f0) (+ wy 52f0) (+ z0 1f0) 14f0 10f0 7f0 96 92 86)
+          (r:draw-line-3d surf *tex-rock* (- wx 8f0) (+ wy 47f0) (+ z0 6f0) (+ wx 4f0) (+ wy 47f0) (+ z0 24f0) 4.5f0 36 32 30)
+          (r:sprite surf *tex-mist* (- wx 22f0) (+ wy 54f0) (+ z0 14f0) 20f0 255 164 62 :mode :add :alpha 195))))
     ;; Tall fluttering faction war-standard, Lv.2+ Heraldic Gatehouse Banners & warm gatehouse lantern glow!
     (r:with-z-bias (surf -30f0)
       (when (>= (s:city-wall-level c) 2)
@@ -1047,6 +1055,15 @@
                       ;; Faction Territory Border Ribbons along outer Commandery edges!
                       (when (w:hex-owner hx)
                         (draw-territory-borders surf wm camp hx hq hr wx wy z1 lens))
+
+                      ;; Winter / Early-Frost Frozen River Crystalline Ice Pressure Cracks (clearly crossable!)
+                      (when (and (eq (w:hex-terrain hx) :river) (s:rivers-frozen-p camp))
+                        (let ((s1 (if (evenp (+ hq hr)) 1f0 -1f0)))
+                          (r:with-z-bias (surf 32f0)
+                            (r:draw-line-3d surf *tex-ice* (- wx 42f0) (- wy (* 18f0 s1)) (+ z1 2f0)
+                                            (+ wx 38f0) (+ wy (* 22f0 s1)) (+ z1 2f0) 4.0f0 226 248 255)
+                            (r:draw-line-3d surf *tex-ice* (- wx 8f0) (+ wy (* 6f0 s1)) (+ z1 2f0)
+                                            (+ wx 24f0) (- wy (* 28f0 s1)) (+ z1 2f0) 3.0f0 210 240 252))))
 
                       ;; Ink-Wash Scroll Cloud Shroud over unexplored frontier hexes in :fog lens!
                       (when (and (eq lens :fog) (not explored))
