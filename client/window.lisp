@@ -1661,7 +1661,6 @@
                         (t "\"Keep your banners on your side of the valley.\""))))
                (multiple-value-bind (rwars rpacts) (s:house-diplomacy-summary camp (s:house-id sel-h))
                  (multiple-value-bind (pkw ptitle ptag psumm) (s:house-warlord-personality camp sel-h)
-                   (declare (ignore psumm))
                    (let ((rel-str (cond
                                     ((and rwars rpacts) (format nil "War:~a · Pact:~a" (first rwars) (first rpacts)))
                                     (rwars (format nil "At War: ~{~a~^, ~}" rwars))
@@ -1702,12 +1701,14 @@
                           (if (> (length rel-str) 36) (subseq rel-str 0 36) rel-str))
                      (put c (+ cx-card 16) (+ cy-card 194) (ecase tr (:war +bad+) (:alliance +ok+) (:trade +gold+) (:vassal +jade+) (:peace +muted+))
                           tr-yield)
-                     (let ((qy (+ cy-card 216)))
-                       (dolist (ln (wrap-text quote-txt 36))
-                         (when (< qy (+ cy-card 274))
-                           (put-serif c (+ cx-card 16) qy +ink+ ln :style :italic)
-                           (incf qy 19))))
-                     (brass-divider c (+ cx-card 14) (+ cy-card 278) (- cw-card 28))
+                     (let ((py (+ cy-card 213)))
+                       (dolist (pln (wrap-text psumm 37))
+                         (when (< py (+ cy-card 246))
+                           (put c (+ cx-card 16) py +muted+ pln)
+                           (incf py 16))))
+                     (put-serif c (+ cx-card 16) (+ cy-card 250) +ink+
+                                (fit-serif-text c quote-txt (- cw-card 32) :style :italic) :style :italic)
+                     (brass-divider c (+ cx-card 14) (+ cy-card 276) (- cw-card 28))
                      ;; 8 Clickable Diplomacy Action Buttons (Symmetrical 4x2 Grid: Treaties, Coalition, Spy & Reparations!)
                      (flet ((dbtn (bx0 by0 bw0 lbl bg fg act)
                               (canvas-fill-rect c bx0 by0 bw0 26 bg)
@@ -2755,7 +2756,7 @@
             (put-serif c (+ bx 20) ry +gold+ "Battle Geography, Armory Refit, Sworn Oaths & MVP Honor Medals" :style :head) (incf ry 23)
             (put c (+ bx 24) ry +ink+  "- Geography & Deposits: Forest (+15% Def HP) · Hill (+12% Def ATK) · Iron/Horses/Ley-Stone/Salt-Silk.") (incf ry 20)
             (put c (+ bx 24) ry +ink+  "- Oaths & Field Camps: Paired wins forge +10% ATK/HP Oaths; [G] Entrench adds +20% Def HP palisade.") (incf ry 20)
-            (put c (+ bx 24) ry +ink+  "- Armory Refit [P] & Medals: Upgrade Era I-IV squads (-45C/-25S); earn carved After-Action Medals!") (incf ry 22)
+            (put c (+ bx 24) ry +ink+  "- Armory Refit [P] & Veterans: Upgrade squads (-45C/-25S); 3W/6W earn VET I (+4%) / II (+8% ATK,+4% HP)!") (incf ry 22)
             (brass-divider c (+ bx 20) ry (- bw 40)) (incf ry 8)
             (put-serif c (+ bx 20) ry +gold+ "Seasonal & Celestial Omen Battle Modifiers (Watch == Skip Exact)" :style :head) (incf ry 23)
             (dolist (ol '("- Winter / Early Frost:   Rivers freeze crossable; Ranged reach -12%, Infantry HP +6%."
@@ -2772,7 +2773,7 @@
             (dolist (ll '("- Diplomacy (Tab 3): Warlord Archetypes (CONQ/WARD/SCHM/MAGN) · [P] Peace+Spoils · [C] Ally · [T] Spy."
                           "- Court Craft (Tab 2): [U] Rank I/II Promote · [P] Masterwork Relic (+4) · [T] Banquet · [R] Mentor."
                           "- Highways & Logistics: Connected Stone Roads/Moon Bridges grant +1 free step [HWY +1]; [U] March!"
-                          "- Frontier & Cities: [G] 1-Click Mandate · [B] Rations/Granary Relief · Bandit Camps · 20 Dilemmas."))
+                          "- Frontier & Empire (Tab 4): [G] Grand Census (-40G -30C) · [B/R] Seasonal Rice Exchange · 20 Dilemmas."))
               (put c (+ bx 24) ry +ink+ ll)
               (incf ry 21))
             (incf ry 6)
