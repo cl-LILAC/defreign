@@ -208,6 +208,24 @@
         (setf (s:officer-traits gov) nil)
         (let ((b-plain (s::make-clash-battle camp ban nil cap (s:city-q cap) (s:city-r cap))))
           (check "Officer Trait :iron-wall mechanically reinforces Siege Gate HP (+25%)"
-                 (> (b:battle-gate-max-hp b-wall) (b:battle-gate-max-hp b-plain))))))))
+                 (> (b:battle-gate-max-hp b-wall) (b:battle-gate-max-hp b-plain)))))))
+
+  ;; 18. P6 Seasonal Imperial Court Dilemmas & Banner Army Lieutenant Slots
+  (let* ((dil (s:roll-court-dilemma camp))
+         (msg (s:resolve-dilemma camp :a)))
+    (check "Imperial Court Dilemma rolls and resolves cleanly into Chronicle"
+           (and dil (null (s:camp-dilemma camp)) (stringp msg))))
+  (let* ((ban (find-if (lambda (a) (eq (s:army-kind a) :banner)) (s:house-armies camp (s:house-id ph))))
+         (lt  (or (find-if (lambda (o)
+                             (and (not (eql (s:officer-id o) (s:army-general-id ban)))
+                                  (not (eql (s:officer-id o) (s:army-lt1-id ban)))
+                                  (not (eql (s:officer-id o) (s:army-lt2-id ban)))))
+                           (s:house-officers camp (s:house-id ph)))
+                  (s:recruit-regional-officer camp (s:house-id ph) (first (s:house-cities camp (s:house-id ph)))))))
+    (when (and ban lt)
+      (check "assign-lieutenant slots Court Officer into Banner Army Lieutenant slot cleanly"
+             (and (s:assign-lieutenant camp (s:army-id ban) (s:officer-id lt))
+                  (or (eql (s:army-lt1-id ban) (s:officer-id lt))
+                      (eql (s:army-lt2-id ban) (s:officer-id lt))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

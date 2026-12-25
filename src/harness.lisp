@@ -111,6 +111,8 @@
 ;;; ==================== HUMAN-LIKE PLAYTEST BOT & BALANCE SWEEP ====================
 (defun bot-step-player (camp)
   "Play one realistic human-like Council phase for the Player House."
+  (when (s:camp-dilemma camp)
+    (s:resolve-dilemma camp (if (evenp (s:camp-turn camp)) :a :b)))
   (let* ((ph (s:player-house camp))
          (pid (s:house-id ph))
          (wm (s:camp-map camp))
