@@ -972,6 +972,24 @@
                  (and (search "IMPERIAL ANNALS OF" txt)
                       (search "CONTINENTAL POWER RANKINGS:" txt)
                       (search "DYNASTY CHRONICLE" txt)))))
+
+      ;; 62. P83 Sandboxed Lisp Doctrine Validation Diagnostics (clean, clamped warning, parse error)
+      (progn
+        (defreign.doctrines:reset-custom-doctrines)
+        (defreign.doctrines:load-doctrines-from-string
+         "(defformation :crane-wing (:name \"Balanced Crane\") (:atk 1.12) (:def 1.18) (:flank 1.05) (:bridge 1.05))")
+        (multiple-value-bind (s-ok sev-ok) (defreign.doctrines:reload-status-summary)
+          (defreign.doctrines:load-doctrines-from-string
+           "(defformation :crane-wing (:name \"Over-Budget Crane\") (:atk 2.50) (:def 1.35) (:flank 1.35) (:bridge 1.35))")
+          (multiple-value-bind (s-warn sev-warn) (defreign.doctrines:reload-status-summary)
+            (let ((warn-cnt (length defreign.doctrines:*last-reload-warnings*)))
+              (defreign.doctrines:load-doctrines-from-string "(defmandate :fortify (:rules ((bad-op :not-a-build)))")
+              (multiple-value-bind (s-err sev-err) (defreign.doctrines:reload-status-summary)
+                (defreign.doctrines:reset-custom-doctrines)
+                (check "Doctrine diagnostics classify :OK, :WARN (clamped budget), and :ERROR (malformed S-expr) cleanly"
+                       (and (eq sev-ok :ok) (search "VALIDATED OK" s-ok)
+                            (eq sev-warn :warn) (plusp warn-cnt) (search "CLAMPED" s-warn)
+                            (eq sev-err :error) (search "RELOAD ERROR" s-err))))))))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
