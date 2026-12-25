@@ -14,6 +14,8 @@
    :bot-step-player
    :run-bot-campaign
    :run-balance-sweep
+   :run-culture-matrix
+   :run-engine-benchmark
    :campaign-summary-plist))
 (in-package :defreign.harness)
 
@@ -382,3 +384,89 @@
               (getf r :rumors) (getf r :revolts) (getf r :supply-cuts)
               (getf r :ms-per-turn)))
     runs))
+
+(defun run-culture-matrix (&key (count 10) (max-turns 160))
+  "Run COUNT deterministic seeds for each of the 4 Cultural Heritages and print a comparative matrix."
+  (let ((t0 (get-internal-real-time))
+        (tot-turns 0) (tot-battles 0) (rows nil))
+    (format t "~&=== DEFREIGN 4-Culture Matrix (~d seeds x 4 cultures, max ~d turns) ===~%" count max-turns)
+    (dolist (cul '(:river-bureaucrats :steppe-horselords :mountain-smiths :marsh-starseers))
+      (let ((m 0) (h 0) (a 0) (sc 0) (df 0) (tsum 0) (bsum 0))
+        (dotimes (i count)
+          (let* ((seed (+ 7000 (* i 37)))
+                 (res (run-bot-campaign :seed seed :player-culture cul :max-turns max-turns)))
+            (incf tsum (getf res :turn))
+            (incf bsum (getf res :battles))
+            (incf tot-turns (getf res :turn))
+            (incf tot-battles (getf res :battles))
+            (case (getf res :victory)
+              (:mandate (incf m))
+              (:hegemony (incf h))
+              (:ascendancy (incf a))
+              (:score (incf sc))
+              (t (incf df)))))
+        (let ((win-pct (floor (* 100 (+ m h a sc)) (max 1 count)))
+              (avg-t (/ (float tsum 1.0) (float (max 1 count) 1.0))))
+          (format t "  ~18a | Win=~3d% (~2dM ~2dH ~2dA ~2dS ~2dD) | AvgT=~5,1f | Battles=~5d~%"
+                  cul win-pct m h a sc df avg-t bsum)
+          (push (list :culture cul :win-pct win-pct :mandate m :hegemony h :ascendancy a :score sc :defeat df
+                      :avg-turns avg-t :battles bsum)
+                rows))))
+    (let* ((el (/ (float (- (get-internal-real-time) t0) 1.0d0)
+                  (float internal-time-units-per-second 1.0d0)))
+           (ms-t (* 1000.0d0 (/ el (max 1 tot-turns)))))
+      (format t "  TOTAL: ~d campaigns, ~d turns, ~d battles in ~,2fs (~,2f ms/T)~%"
+              (* count 4) tot-turns tot-battles el ms-t))
+    (nreverse rows)))
+
+(defun run-engine-benchmark (&key (w 800) (h 450))
+  "Measure active 3D Overland & Battle ms/frame + B/frame, Instant Battle speed, and WeGo sim ms/turn."
+  (let* ((camp (s:make-campaign* :seed 20261224 :player-culture :river-bureaucrats))
+         (pid (s:house-id (s:player-house camp)))
+         (st (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+         (cap (and st (s:found-city camp (s:army-id st))))
+         (cq (if cap (s:city-q cap) 20))
+         (cr (if cap (s:city-r cap) 14))
+         (gsurf (r:make-surface* w h :gpu-mode-p t))
+         (bat (b:make-battle* :seed 909 :arena :siege :season :autumn
+                              :att-squads '(:bastion-pike :fire-lancer :dragoon :bombard :arch-diviner)
+                              :def-squads '(:bastion-pike :fire-lancer :dragoon :arch-diviner))))
+    (dotimes (i 12) (b:step-battle bat))
+    ;; Warmup
+    (sc:render-overland-3d gsurf camp cq cr :anim-phase 0.5f0)
+    (sc:render-battle-3d gsurf bat 0.5f0)
+    (let* ((t0 (get-internal-real-time))
+           (b0 (sb-ext:get-bytes-consed))
+           (ov-n 12))
+      (dotimes (i ov-n)
+        (sc:render-overland-3d gsurf camp cq cr :anim-phase (+ 0.5f0 (* 0.05f0 i))))
+      (let* ((ov-b (floor (- (sb-ext:get-bytes-consed) b0) ov-n))
+             (ov-ms (/ (* 1000.0d0 (/ (- (get-internal-real-time) t0)
+                                      (float internal-time-units-per-second 1.0d0))) ov-n))
+             (t1 (get-internal-real-time))
+             (b1 (sb-ext:get-bytes-consed))
+             (bt-n 20))
+        (dotimes (i bt-n)
+          (sc:render-battle-3d gsurf bat (+ 0.5f0 (* 0.05f0 i))))
+        (let* ((bt-b (floor (- (sb-ext:get-bytes-consed) b1) bt-n))
+               (bt-ms (/ (* 1000.0d0 (/ (- (get-internal-real-time) t1)
+                                        (float internal-time-units-per-second 1.0d0))) bt-n))
+               (t2 (get-internal-real-time))
+               (nb 40))
+          (dotimes (i nb)
+            (let ((sb (b:make-battle* :seed (+ 100 i) :arena :field
+                                      :att-squads '(:bastion-pike :fire-lancer :dragoon :bombard)
+                                      :def-squads '(:bastion-pike :fire-lancer :dragoon))))
+              (b:resolve-battle-instant sb)))
+          (let* ((sim-b-ms (/ (* 1000.0d0 (/ (- (get-internal-real-time) t2)
+                                             (float internal-time-units-per-second 1.0d0))) nb))
+                 (rep (run-bot-campaign :seed 20261224 :max-turns 40))
+                 (sim-t-ms (getf rep :ms-per-turn)))
+            (format t "~&=== DEFREIGN Engine Telemetry (~dx~d GPU Collector + Headless Sim) ===~%" w h)
+            (format t "  Overland 3D : ~6,2f ms/frame | ~6d B/frame (~d tris)~%" ov-ms ov-b (r:surface-tri-count gsurf))
+            (format t "  Battle 3D   : ~6,2f ms/frame | ~6d B/frame~%" bt-ms bt-b)
+            (format t "  Auto-Battle : ~6,2f ms/battle (Instant Skip, Era IV)~%" sim-b-ms)
+            (format t "  WeGo Sim    : ~6,2f ms/turn   (40-turn full continent)~%" sim-t-ms)
+            (list :overland-ms ov-ms :overland-bytes ov-b
+                  :battle-ms bt-ms :battle-bytes bt-b
+                  :skip-battle-ms sim-b-ms :sim-turn-ms sim-t-ms)))))))

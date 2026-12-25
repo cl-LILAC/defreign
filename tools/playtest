@@ -51,23 +51,61 @@ def run_sbcl(expr: str):
     return res.stdout
 
 def main():
-    ap = argparse.ArgumentParser(description="DEFREIGN playtest & observation CLI")
+    ap = argparse.ArgumentParser(description="DEFREIGN playtest, cartography & telemetry CLI")
     ap.add_argument("--balance", action="store_true", help="Run multi-seed balance playtest sweep")
     ap.add_argument("--seeds", type=str, default="", help="Comma-separated seed list for --balance")
-    ap.add_argument("--culture", type=str, default="river-bureaucrats", help="Starting player culture keyword")
-    ap.add_argument("--turns", type=int, default=160, help="Max turns per balance run")
+    ap.add_argument("--count", type=int, default=10, help="Seeds per culture when using --culture all")
+    ap.add_argument("--culture", type=str, default="river-bureaucrats", help="Starting culture keyword or 'all'")
+    ap.add_argument("--turns", type=int, default=160, help="Max turns per run (or target turn for --export-scroll)")
     ap.add_argument("--scenes", type=str, help="Capture headless 3D scene suite into directory")
-    ap.add_argument("--res", type=str, default="480x270", help="Viewport WxH for --scenes")
+    ap.add_argument("--export-scroll", type=str, help="Export 48x32 cartographic continent scroll (.ppm or .webp)")
+    ap.add_argument("--seed", type=int, default=20261224, help="Campaign seed for --export-scroll")
+    ap.add_argument("--cell", type=int, default=14, help="Pixel cell size for --export-scroll")
+    ap.add_argument("--benchmark", action="store_true", help="Run 3D zero-GC & WeGo sim engine telemetry benchmark")
+    ap.add_argument("--res", type=str, default="800x450", help="Viewport WxH for --scenes / --benchmark")
     args = ap.parse_args()
 
     if args.balance:
-        ckw = f":{args.culture.strip().lstrip(':')}"
-        if args.seeds:
-            slist = " ".join(str(int(s.strip())) for s in args.seeds.split(",") if s.strip())
-            out = run_sbcl(f"(defreign.harness:run-balance-sweep :seeds '({slist}) :max-turns {args.turns} :player-culture {ckw})")
+        if args.culture.strip().lower() == "all":
+            out = run_sbcl(f"(defreign.harness:run-culture-matrix :count {args.count} :max-turns {args.turns})")
         else:
-            out = run_sbcl(f"(defreign.harness:run-balance-sweep :max-turns {args.turns} :player-culture {ckw})")
+            ckw = f":{args.culture.strip().lstrip(':')}"
+            if args.seeds:
+                slist = " ".join(str(int(s.strip())) for s in args.seeds.split(",") if s.strip())
+                out = run_sbcl(f"(defreign.harness:run-balance-sweep :seeds '({slist}) :max-turns {args.turns} :player-culture {ckw})")
+            else:
+                out = run_sbcl(f"(defreign.harness:run-balance-sweep :max-turns {args.turns} :player-culture {ckw})")
         print(out.strip())
+
+    if args.benchmark:
+        w, h = [int(x) for x in args.res.lower().split("x")]
+        out = run_sbcl(f"(defreign.harness:run-engine-benchmark :w {w} :h {h})")
+        print(out.strip())
+
+    if args.export_scroll:
+        out_p = pathlib.Path(args.export_scroll).resolve()
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        ppm_p = out_p.with_suffix(".ppm") if out_p.suffix.lower() == ".webp" else out_p
+        ckw = f":{args.culture.strip().lstrip(':')}"
+        if ckw == ":all":
+            ckw = ":river-bureaucrats"
+        lisp = (
+            f'(let ((camp (defreign.sim:make-campaign* :seed {args.seed} :player-culture {ckw}))) '
+            f'(dotimes (i {args.turns}) (when (defreign.sim:camp-victory camp) (return)) '
+            f'(defreign.harness:bot-step-player camp) (defreign.sim:end-turn-wego camp) '
+            f'(dolist (cl (copy-list (defreign.sim:camp-pending-clashes camp))) '
+            f'(defreign.sim:apply-battle-outcome camp cl))) '
+            f'(defreign.harness:export-world-scroll-ppm camp "{ppm_p}" :cell {args.cell}) '
+            f'(format t "SCROLL Y~d ~a T~d ~d cities -> ~a~%" (defreign.sim:camp-year camp) '
+            f'(defreign.sim:camp-season camp) (defreign.sim:camp-turn camp) '
+            f'(length (defreign.sim:camp-cities camp)) "{ppm_p}"))'
+        )
+        out = run_sbcl(lisp)
+        print(out.strip())
+        if out_p.suffix.lower() == ".webp":
+            iw, ih, sz = ppm_to_webp(ppm_p, out_p, quality=90.0)
+            ppm_p.unlink(missing_ok=True)
+            print(f"  Converted -> {out_p} ({iw}x{ih}, {sz/1024:.1f} KiB)")
 
     if args.scenes:
         out_dir = pathlib.Path(args.scenes).resolve()
