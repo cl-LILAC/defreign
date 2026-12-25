@@ -26,7 +26,7 @@
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
    :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range
-   :house-treaty-with :valid-tile-build-p :house-score
+   :house-treaty-with :valid-tile-build-p :can-queue-city-build-p :house-score
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
    :found-city :queue-city-build :appoint-governor :bestow-stipend :equip-relic :assign-lieutenant
@@ -397,14 +397,45 @@
 (defun appoint-governor (camp city-id officer-id mandate-id)
   (let ((c (find-city camp city-id))
         (o (find-officer camp officer-id)))
-    (when (and c o (eql (city-house-id c) (officer-house-id o)))
-      (when (city-governor-id c)
+    (when (and c o (eql (city-house-id c) (officer-house-id o))
+               (null (officer-captive-by o)))
+      ;; Prevent reassigning an active Banner Army General away from their field command
+      (when (officer-army-id o)
+        (let ((ar (find-army camp (officer-army-id o))))
+          (when (and ar (eql (army-general-id ar) officer-id))
+            (return-from appoint-governor nil))
+          (when ar
+            (when (eql (army-lt1-id ar) officer-id) (setf (army-lt1-id ar) nil))
+            (when (eql (army-lt2-id ar) officer-id) (setf (army-lt2-id ar) nil))))
+        (setf (officer-army-id o) nil))
+      ;; Clear any previous city this officer governed
+      (when (and (officer-city-id o) (not (eql (officer-city-id o) city-id)))
+        (let ((prev-c (find-city camp (officer-city-id o))))
+          (when (and prev-c (eql (city-governor-id prev-c) officer-id))
+            (setf (city-governor-id prev-c) nil))))
+      ;; Clear the target city's outgoing governor
+      (when (and (city-governor-id c) (not (eql (city-governor-id c) officer-id)))
         (let ((old (find-officer camp (city-governor-id c))))
           (when old (setf (officer-city-id old) nil))))
       (setf (city-governor-id c) officer-id
             (city-mandate c) (d:mandate-id (d:find-mandate mandate-id))
             (officer-city-id o) city-id)
       t)))
+
+(defun can-queue-city-build-p (camp city-id build-id)
+  "Return (values ok-p reason) for queueing non-tile BUILD-ID in CITY-ID."
+  (let* ((c (find-city camp city-id))
+         (h (and c (find-house camp (city-house-id c))))
+         (bd (d:find-build build-id)))
+    (cond
+      ((or (null c) (null h) (null bd)) (values nil "Invalid city or build."))
+      ((and (d:build-tech bd) (not (member (d:build-tech bd) (house-techs h))))
+       (values nil (format nil "Requires ~a" (d:tech-name (d:find-tech (d:build-tech bd))))))
+      ((and (eq build-id :granary) (city-granary-p c)) (values nil "Already built"))
+      ((and (eq build-id :academy) (city-academy-p c)) (values nil "Already built"))
+      ((and (eq build-id :citadel-walls) (>= (city-wall-level c) 3)) (values nil "Max Wall Lv.3"))
+      ((and (eq build-id :grand-wonder) (city-wonder-p c)) (values nil "Wonder built"))
+      (t (values t nil)))))
 
 (defun house-treaty-with (camp hid-a hid-b)
   (let ((ha (find-house camp hid-a)))
