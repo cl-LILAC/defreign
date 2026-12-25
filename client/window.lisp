@@ -1469,9 +1469,12 @@
          ;; Live 3D Sculpted Officer Bust & Dossier Card for the selected Court Officer!
          (let ((sel-o (and (plusp cnt) (nth sel items))))
            (when sel-o
-             (let* ((cw-card 298) (ch-card 388)
+             (let* ((cw-card 298) (ch-card 420)
                     (cx-card (+ bx bw (- cw-card) -18))
                     (cy-card (+ by 72))
+                    (sel-oh (s:find-house camp (s:officer-house-id sel-o)))
+                    (reforged-p (and sel-oh (s:officer-relic sel-o)
+                                     (member (s:officer-relic sel-o) (s:house-reforged-relics sel-oh))))
                     (oath-names (remove nil (mapcar (lambda (oid)
                                                       (let ((bo (s:find-officer camp oid)))
                                                         (and bo (s:officer-name bo))))
@@ -1481,7 +1484,8 @@
                (unless (eq (bust-for v) sel-o)
                  (setf (bust-for v) sel-o)
                  (sc:render-officer-bust-3d (surf-bust v) sel-o :yaw 0.25f0
-                                            :culture-id (let ((oh (s:find-house camp (s:officer-house-id sel-o)))) (and oh (s:house-culture-id oh))))
+                                            :culture-id (and sel-oh (s:house-culture-id sel-oh))
+                                            :reforged-p reforged-p)
                  (upload-surface (surf-bust v) (stage-bust v)))
                (rotk-bust-alcove c (+ cx-card 14) (+ cy-card 14) 98 108)
                (blit-nearest c (stage-bust v) (surf-bust v) (+ cx-card 17) (+ cy-card 17) 92 102)
@@ -1510,9 +1514,10 @@
                        (let ((ar (s:find-army camp (s:officer-army-id sel-o))))
                          (format nil "Serves: ~a" (if ar (s:army-name ar) "Banner"))))
                       (t "Status: Imperial Court (Idle)")))
-               (put c (+ cx-card 16) (+ cy-card 180) +muted+
-                    (format nil "Relic: ~a"
-                            (if (s:officer-relic sel-o) (d:relic-name (d:find-relic (s:officer-relic sel-o))) "None")))
+               (put c (+ cx-card 16) (+ cy-card 180) (if reforged-p +gold+ +muted+)
+                    (format nil "Relic: ~a~a"
+                            (if (s:officer-relic sel-o) (d:relic-name (d:find-relic (s:officer-relic sel-o))) "None")
+                            (if reforged-p " [MW +4]" "")))
                (put c (+ cx-card 16) (+ cy-card 202) (if (or (plusp (s:officer-wins sel-o)) (plusp (s:officer-rank sel-o))) +gold+ +muted+)
                     (let ((rt (s:officer-rank-title sel-o)))
                       (if rt
@@ -1556,7 +1561,16 @@
                                (1 "[U] Seal II -130")
                                (t "Supreme Seal II"))
                              (if (>= (s:officer-rank sel-o) 2) #x2f2512ee #x322214ee)
-                             +gold+ :forced-march))))))))
+                             +gold+ :forced-march)
+                       (let* ((has-rel (not (null (s:officer-relic sel-o))))
+                              (disc-p (or (s:house-has-deposit-p camp pid :iron) (s:house-has-deposit-p camp pid :ley-stone))))
+                         (cbtn (+ cx-card 14) (+ cy-card 386) 270
+                               (cond (reforged-p "Masterwork Relic Inscribed (+4)")
+                                     (has-rel (if disc-p "[P] Reforge Masterwork (-75C -35S)" "[P] Reforge Masterwork (-100C -50S)"))
+                                     (t "[P] Reforge Relic (Equip First)"))
+                               (cond (reforged-p #x172b24ee) (has-rel #x2c2214ee) (t #x181e1dee))
+                               (cond (reforged-p +ok+) (has-rel +gold+) (t +muted+))
+                               :refit-arms)))))))))
         (3 ;; DIPLOMACY (CIV II TREATIES + LIVE 3D RIVAL WARLORD BUST DOSSIER!)
          (put c (+ bx 18) ry +jade+ "Rival Houses · [A] Cycle Treaty · [G] Silk Gift (-80C) · [X] War/Peace · [L] Demand Vassal")
          (incf ry 30)
@@ -3938,11 +3952,17 @@
                 (when rk (setf (bust-for v) nil))
                 (setf (status-line v) msg))))
            (:refit-arms
-            (when (and (= tab 3) cur)
-              (multiple-value-bind (cgain msg) (s:negotiate-reparations-peace camp (s:house-id cur))
-                (au:play-sfx (if cgain :coin :click))
-                (when cgain (setf (dirty-3d v) t))
-                (setf (status-line v) msg))))
+            (cond
+              ((and (= tab 2) cur)
+               (multiple-value-bind (ok msg) (s:reforge-relic camp (s:officer-id cur))
+                 (au:play-sfx (if ok :seal :click))
+                 (when ok (setf (bust-for v) nil))
+                 (setf (status-line v) msg)))
+              ((and (= tab 3) cur)
+               (multiple-value-bind (cgain msg) (s:negotiate-reparations-peace camp (s:house-id cur))
+                 (au:play-sfx (if cgain :coin :click))
+                 (when cgain (setf (dirty-3d v) t))
+                 (setf (status-line v) msg)))))
            (:tax
             (cond
               ((and (= tab 2) cur)

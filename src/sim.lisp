@@ -19,7 +19,7 @@
    :army-target-q :army-target-r :army-general-id :army-lt1-id :army-lt2-id
    :army-squads :army-formation :army-ritual :army-morale :army-supply :army-supply-path :army-embarked-p :army-entrenched-p :army-forced-march-p
    :house :house-id :house-name :house-culture-id :house-player-p :house-grain :house-stone :house-coin :house-lore
-   :house-techs :house-active-tech :house-tech-progress :house-discovered-archives :house-treaties :house-relics
+   :house-techs :house-active-tech :house-tech-progress :house-discovered-archives :house-treaties :house-relics :house-reforged-relics
    :pending-clash :clash-att-army-id :clash-def-army-id :clash-city-id :clash-q :clash-r :clash-battle
    :campaign :make-campaign* :camp-seed :camp-year :camp-season :camp-turn :camp-omen :camp-next-omen
    :player-can-forecast-omen-p :rivers-frozen-p
@@ -35,7 +35,7 @@
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :choose-tactical-formation
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
-   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :assign-lieutenant
+   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
    :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :toggle-army-forced-march :requisition-field-rations :banner-refit-count :refit-banner-arms :banner-pave-hex :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :call-ally-to-war :integrate-vassal :demand-tribute :negotiate-reparations-peace :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
@@ -128,7 +128,8 @@
   (tech-progress 0 :type fixnum)
   (discovered-archives nil :type list)
   (treaties nil :type list)         ; alist of (other-house-id . :peace/:war/:alliance/:trade/:vassal)
-  (relics nil :type list))
+  (relics nil :type list)
+  (reforged-relics nil :type list))
 
 (defstruct (pending-clash (:conc-name clash-))
   att-army-id def-army-id city-id q r battle)
@@ -790,9 +791,11 @@
                                  (when (member (w:hex-terrain hx) '(:river :sea))
                                    (return-from has-w t))))))
                 (incf g 5))
-              ;; Relic Sanctuary Aura: Relic-bearing Governor radiates Commandery bonuses!
+              ;; Relic Sanctuary Aura: Relic-bearing Governor radiates Commandery bonuses (+Masterwork bonus)!
               (when (and gov (officer-relic gov) (house-has-tech-p h :relic-sanctuaries))
-                (incf g 5) (incf co 5) (incf lo 4)))))
+                (incf g 5) (incf co 5) (incf lo 4)
+                (when (member (officer-relic gov) (house-reforged-relics h))
+                  (incf co 3) (incf lo 2))))))
         (dolist (tr (house-treaties h))
           (case (cdr tr)
             (:trade    (incf co 10))
@@ -853,6 +856,49 @@
           (when (eq (officer-relic other) relic-id) (setf (officer-relic other) nil))))
       (setf (officer-relic o) relic-id)
       t)))
+
+(defun reforge-relic (camp officer-id)
+  "RotK Imperial Armory Masterwork Reforging: spend 100C & 50S (discounted to 75C & 35S with Iron or Ley-Stone deposit!)
+to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive stats, +8 Loyalty, radiant 3D Bust gem
+& +3C/+2L Sanctuary Aura bonus). Returns (values t msg) on success, or (values nil reason)."
+  (let* ((o (find-officer camp officer-id))
+         (h (and o (find-house camp (officer-house-id o))))
+         (rid (and o (officer-relic o)))
+         (rd (and rid (d:find-relic rid))))
+    (cond
+      ((or (null o) (null h) (officer-captive-by o))
+       (values nil "Select a free Court Officer to reforge an equipped Relic."))
+      ((null rd)
+       (values nil (format nil "~a has no Relic equipped ([X] Equip Relic first)." (officer-name o))))
+      ((member rid (house-reforged-relics h))
+       (values nil (format nil "~a is already inscribed as a Masterwork Relic!" (d:relic-name rd))))
+      (t
+       (let* ((hid (house-id h))
+              (disc-p (or (house-has-deposit-p camp hid :iron) (house-has-deposit-p camp hid :ley-stone)))
+              (cc (if disc-p 75 100))
+              (sc (if disc-p 35 50)))
+         (cond
+           ((or (< (house-coin h) cc) (< (house-stone h) sc))
+            (values nil (format nil "Masterwork Reforge requires ~d Coin & ~d Stone~a."
+                                cc sc (if disc-p " (Deposit Discount)" ""))))
+           (t
+            (decf (house-coin h) cc)
+            (decf (house-stone h) sc)
+            (pushnew rid (house-reforged-relics h))
+            (let ((boosted nil))
+              (when (plusp (d:relic-cmd rd)) (setf (officer-cmd o) (min 100 (+ (officer-cmd o) 4)) boosted t))
+              (when (plusp (d:relic-val rd)) (setf (officer-val o) (min 100 (+ (officer-val o) 4)) boosted t))
+              (when (plusp (d:relic-gui rd)) (setf (officer-gui o) (min 100 (+ (officer-gui o) 4)) boosted t))
+              (when (plusp (d:relic-stw rd)) (setf (officer-stw o) (min 100 (+ (officer-stw o) 4)) boosted t))
+              (unless boosted
+                (setf (officer-cmd o) (min 100 (+ (officer-cmd o) 4))
+                      (officer-val o) (min 100 (+ (officer-val o) 4)))))
+            (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 8)))
+            (let ((msg (format nil "MASTERWORK REFORGED! ~a inscribed for ~a (+4 Relic Stats, +8 Loyalty, -~dC -~dS)!"
+                               (d:relic-name rd) (officer-name o) cc sc)))
+              (push msg (camp-dispatch camp))
+              (record-chronicle camp :decree msg)
+              (values t msg)))))))))
 
 (defun assign-lieutenant (camp army-id officer-id)
   "Assign an idle Court Officer into a Banner Army's Lieutenant slot (lt1 or lt2), boosting battle stats."
@@ -3298,6 +3344,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                   (incf g 5))
                 (when (and gov (officer-relic gov) (house-has-tech-p h :relic-sanctuaries))
                   (incf g 5) (incf co 5) (incf lo 4)
+                  (when (member (officer-relic gov) (house-reforged-relics h))
+                    (incf co 3) (incf lo 2))
                   (setf (officer-loyalty gov) (min 100 (1+ (officer-loyalty gov)))))
                 (when gov
                   (case (city-tax-rate c)
@@ -3638,7 +3686,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                                          :coin (house-coin h) :lore (house-lore h) :techs (house-techs h)
                                          :active (house-active-tech h) :progress (house-tech-progress h)
                                          :archives (house-discovered-archives h) :treaties (house-treaties h)
-                                         :relics (house-relics h)))
+                                         :relics (house-relics h)
+                                         :reforged-relics (house-reforged-relics h)))
                                  (camp-houses camp))
                  :cities (mapcar (lambda (c)
                                    (list :id (city-id c) :name (city-name c) :house (city-house-id c)
@@ -3708,7 +3757,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                                                :coin (getf h :coin) :lore (getf h :lore) :techs (getf h :techs)
                                                :active-tech (getf h :active) :tech-progress (getf h :progress)
                                                :discovered-archives (getf h :archives) :treaties (getf h :treaties)
-                                               :relics (getf h :relics)))
+                                               :relics (getf h :relics)
+                                              :reforged-relics (getf h :reforged-relics)))
                                  (getf pl :houses))
                  :cities (mapcar (lambda (c)
                                    (make-city :id (getf c :id) :name (getf c :name) :house-id (getf c :house)
