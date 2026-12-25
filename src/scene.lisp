@@ -655,6 +655,18 @@
            (r:draw-box surf *tex-cloth* (- wx 12f0) wy (+ z0 66f0 (* -0.8f0 bob)) 20f0 4f0 6f0 248 214 104)
            (r:draw-box surf *tex-ice*   (- wx 10f0) wy (+ z0 58f0 (* -0.6f0 bob)) 16f0 4f0 5f0 114 236 210)
            (r:sprite surf *tex-mist* wx wy (+ z0 84f0) 34f0 252 216 104 :mode :add :alpha 165))
+         ;; P302 Active War-Horse Remounts: Twin Gilded Horse-Tail Speed Standards & Golden Gallop Dust Motes (0 B/f!)
+         (when (plusp (s:army-remount-turns a))
+           (let* ((rw (* 3.2f0 (sin (+ (* anim-phase 7.8f0) (* 0.04f0 wx)))))
+                  (ang (* anim-phase 3.4f0)))
+             (r:draw-box surf *tex-wood* (- wx 22f0) (- wy 12f0) z0 3f0 3f0 46f0 116 84 54)
+             (r:draw-box surf *tex-cloth* (- wx 30f0) (- wy 12f0) (+ z0 34f0 rw) 16f0 3f0 8f0 244 202 86)
+             (r:draw-box surf *tex-cloth* (- wx 22f0) (- wy 12f0) (+ z0 44f0) 6f0 6f0 4f0 232 224 196)
+             (r:draw-box surf *tex-wood* (+ wx 22f0) (- wy 12f0) z0 3f0 3f0 46f0 116 84 54)
+             (r:draw-box surf *tex-cloth* (+ wx 30f0) (- wy 12f0) (+ z0 34f0 (- rw)) 16f0 3f0 8f0 244 202 86)
+             (r:draw-box surf *tex-cloth* (+ wx 22f0) (- wy 12f0) (+ z0 44f0) 6f0 6f0 4f0 232 224 196)
+             (r:sprite surf *tex-mist* (+ wx (* 30f0 (cos ang))) (+ wy (* 22f0 (sin ang))) (+ z0 10f0) 20f0 248 214 118 :mode :add :alpha 175)
+             (r:sprite surf *tex-mist* (- wx (* 30f0 (cos ang))) (- wy (* 22f0 (sin ang))) (+ z0 10f0) 18f0 228 202 138 :mode :mix :alpha 135)))
          ;; Forced March Stance: blazing vanguard/rear march torches, speed chevron streamer & swirling road dust!
          (when (s:army-forced-march-p a)
            (let ((flick (* 2.5f0 (sin (+ (* anim-phase 9.5f0) (* 0.05f0 wx))))))
@@ -1218,7 +1230,7 @@
                       (when (or (w:hex-road-p hx) (w:hex-bridge-p hx))
                         (r:with-z-bias (surf 42f0)
                           (if (w:hex-bridge-p hx)
-                              ;; Sculpted 3-Span Arched Lacquer Moon Bridge with 4 vermilion lantern posts!
+                              ;; Sculpted 3-Span Arched Lacquer Moon Bridge w/ P302 Central Open-Eave Guard Pavilion & 4 Lantern Posts!
                               (progn
                                 (r:draw-box surf *tex-stone* (- wx 42f0) wy (+ z1 4f0) 44f0 34f0 10f0 176 168 148)
                                 (r:draw-box surf *tex-stone* (+ wx 42f0) wy (+ z1 4f0) 44f0 34f0 10f0 176 168 148)
@@ -1229,6 +1241,15 @@
                                 (r:draw-box surf *tex-cloth* (- wx 52f0) (+ wy 15f0) (+ z1 12f0) 6f0 6f0 18f0 186 62 46)
                                 (r:draw-box surf *tex-cloth* (+ wx 52f0) (- wy 15f0) (+ z1 12f0) 6f0 6f0 18f0 186 62 46)
                                 (r:draw-box surf *tex-cloth* (+ wx 52f0) (+ wy 15f0) (+ z1 12f0) 6f0 6f0 18f0 186 62 46)
+                                ;; P302 Central Bridge Open-Eave Jade-Slate Pavilion Canopy & Hanging Lantern (0 B/f!)
+                                (r:draw-box surf *tex-cloth* (- wx 14f0) (- wy 14f0) (+ z1 21f0) 4f0 4f0 22f0 178 48 38)
+                                (r:draw-box surf *tex-cloth* (+ wx 14f0) (- wy 14f0) (+ z1 21f0) 4f0 4f0 22f0 178 48 38)
+                                (r:draw-box surf *tex-cloth* (- wx 14f0) (+ wy 14f0) (+ z1 21f0) 4f0 4f0 22f0 178 48 38)
+                                (r:draw-box surf *tex-cloth* (+ wx 14f0) (+ wy 14f0) (+ z1 21f0) 4f0 4f0 22f0 178 48 38)
+                                (r:draw-box surf *tex-roof*  wx wy (+ z1 42f0) 36f0 36f0 5f0 58 102 92)
+                                (r:draw-cone surf *tex-roof* wx wy (+ z1 47f0) 24f0 13f0 64 114 102)
+                                (r:draw-cone surf *tex-rock* wx wy (+ z1 59f0) 5f0 6f0 238 198 86)
+                                (r:sprite surf *tex-mist* wx wy (+ z1 36f0) 20f0 255 198 88 :mode :add :alpha 185)
                                 (r:sprite surf *tex-mist* (- wx 52f0) wy (+ z1 32f0) 20f0 250 196 92 :mode :add :alpha 165)
                                 (r:sprite surf *tex-mist* (+ wx 52f0) wy (+ z1 32f0) 20f0 250 196 92 :mode :add :alpha 165))
                               ;; Cobbled Imperial Roadway + carved stone milestone & dusk-reactive wayside lantern post!
@@ -1751,13 +1772,27 @@
                          (r:draw-cone surf *tex-rock* (+ wx 16f0) (- wy 6f0) z1 24f0 34f0 104 114 128)
                          (r:draw-cone surf *tex-rock* (- wx 14f0) (+ wy 10f0) z1 18f0 22f0 86 92 106))
                         (:horses
-                         ;; Timber corral fence + pair of sculpted chestnut warhorses
-                         (r:draw-box surf *tex-wood* wx (- wy 18f0) z1 46f0 4f0 9f0 132 98 66)
-                         (r:draw-box surf *tex-wood* wx (+ wy 18f0) z1 46f0 4f0 9f0 132 98 66)
-                         (r:draw-box surf *tex-wood* (- wx 12f0) (- wy 4f0) z1 18f0 8f0 11f0 156 106 66)
-                         (r:draw-box surf *tex-wood* (- wx 4f0)  (- wy 4f0) (+ z1 10f0) 7f0 6f0 9f0 144 96 58)
-                         (r:draw-box surf *tex-wood* (+ wx 10f0) (+ wy 6f0) z1 18f0 8f0 11f0 124 84 54)
-                         (r:draw-box surf *tex-wood* (+ wx 18f0) (+ wy 6f0) (+ z1 10f0) 7f0 6f0 9f0 112 76 48))
+                         ;; P302 Classical Imperial Remount Stables, Timber Paddock Corral & Animated Grazing Warhorses (0 B/f!)
+                         (let* ((hseed (+ (* (float hq 1f0) 1.7f0) (* (float hr 1f0) 2.3f0)))
+                                (gbob1 (* 2.2f0 (sin (+ (* anim-phase 2.4f0) hseed))))
+                                (gbob2 (* 2.2f0 (cos (+ (* anim-phase 2.1f0) hseed))))
+                                (rem-on (plusp (s:camp-remount-cd camp))))
+                           ;; North cedar timber stables shed + sloped roof + golden hay stack
+                           (r:draw-box surf *tex-wood* (- wx 6f0) (- wy 24f0) z1 34f0 16f0 15f0 136 98 64)
+                           (r:draw-cone surf *tex-roof* (- wx 6f0) (- wy 24f0) (+ z1 15f0) 25f0 11f0 84 68 50)
+                           (r:draw-box surf *tex-wheat* (+ wx 18f0) (- wy 20f0) z1 11f0 10f0 7f0 226 190 94)
+                           ;; 4-sided timber paddock corral rails
+                           (r:draw-box surf *tex-wood* wx (+ wy 20f0) z1 48f0 4f0 9f0 132 98 66)
+                           (r:draw-box surf *tex-wood* (- wx 24f0) (+ wy 2f0) z1 4f0 36f0 9f0 126 92 60)
+                           (r:draw-box surf *tex-wood* (+ wx 24f0) (+ wy 2f0) z1 4f0 36f0 9f0 126 92 60)
+                           ;; Pair of sculpted grazing steppe warhorses (chestnut & ivory-dapple!)
+                           (r:draw-box surf *tex-wood* (- wx 11f0) (- wy 2f0) z1 18f0 8f0 11f0 156 106 66)
+                           (r:draw-box surf *tex-wood* (- wx 3f0)  (- wy 2f0) (+ z1 9f0 gbob1) 7f0 6f0 9f0 144 96 58)
+                           (r:draw-box surf *tex-cloth* (+ wx 10f0) (+ wy 8f0) z1 18f0 8f0 11f0 214 204 184)
+                           (r:draw-box surf *tex-cloth* (+ wx 18f0) (+ wy 8f0) (+ z1 9f0 gbob2) 7f0 6f0 9f0 198 188 168)
+                           (when (or rem-on (w:hex-owner hx))
+                             (r:sprite surf *tex-mist* (- wx 6f0) (- wy 14f0) (+ z1 16f0)
+                                       (if rem-on 26f0 18f0) 255 198 88 :mode :add :alpha (if rem-on 215 160)))))
                         (:salt-silk
                          ;; Gleaming salt mounds + jade-and-cream silk merchant pavilion tent
                          (r:draw-cone surf *tex-ice* (- wx 14f0) (- wy 4f0) z1 20f0 22f0 232 226 208)
