@@ -310,15 +310,19 @@
     (dolist (c (camp-cities camp) nil)
       (when (= (city-house-id c) house-id)
         (w:do-hex-ring-within (hx wm (city-q c) (city-r c) 2)
-          (let ((ho (w:hex-owner hx)))
-            (when (and ho (= (the fixnum ho) house-id)
-                       (eq (w:hex-deposit hx) deposit-id))
-              (return-from house-has-deposit-p t))))))))
+          (when (eq (w:hex-deposit hx) deposit-id)
+            (let ((ho (w:hex-owner hx)))
+              (when (and ho (= (the fixnum ho) house-id))
+                (return-from house-has-deposit-p t)))))))))
 
 (defun house-vision-range (h)
-  (+ 3
-     (if (house-has-tech-p h :signal-watchtowers) 1 0)
-     (if (house-has-tech-p h :mirror-optics) 2 0)))
+  (declare (optimize (speed 3) (safety 1)))
+  (let ((w 0) (m 0))
+    (declare (type (integer 0 2) w m))
+    (dolist (tid (house-techs h))
+      (cond ((eq tid :signal-watchtowers) (setf w 1))
+            ((eq tid :mirror-optics)      (setf m 2))))
+    (the fixnum (+ 3 w m))))
 
 (defun house-score (camp h)
   "Compute Dynastic Reign Score for Era Cap & standings (doubled by Celestial Accord)."
