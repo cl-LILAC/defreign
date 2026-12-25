@@ -777,7 +777,7 @@
               (unless (and (stringp res) (null (s:camp-dilemma dcamp)))
                 (setf all-ok nil)))))
         (check "All 30 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
-               (and (= (length s::*court-dilemmas*) 30) all-ok)))
+               (and (= (length s::*court-dilemmas*) 32) all-ok)))
 
       ;; 51. P60 Cartographic 48x32 Continent Scroll Map PPM Export
       (let* ((wcamp (s:make-campaign* :seed 20261224))
@@ -2532,5 +2532,35 @@
               (= (b:battle-tick b-watch) (b:battle-tick b-skip))
               (= (b:battle-att-morale b-watch) (b:battle-att-morale b-skip))
               (some (lambda (m) (search "HEROIC RALLY!" m)) (b:battle-log b-watch)))))
+
+;; 163. P256 Royal Siege Engineer Corps & Imperial Last-Stand War-Standard Dilemmas (32 Total!)
+(let* ((camp (s:make-campaign* :seed 25601 :player-culture :mountain-smiths))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (sdil (find :royal-siege-engineers s::*court-dilemmas* :key (lambda (x) (getf x :id))))
+       (hdil (find :heroic-war-standard s::*court-dilemmas* :key (lambda (x) (getf x :id)))))
+  (let* ((set (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+         (cap (s:found-city camp (s:army-id set)))
+         (ban (find :banner (s:house-armies camp pid) :key #'s:army-kind))
+         (top-cmd (car (sort (copy-list (s:house-officers camp pid)) #'> :key #'s:officer-cmd)))
+         (top-val (car (sort (copy-list (s:house-officers camp pid)) #'> :key #'s:officer-val))))
+    (declare (ignore cap))
+    (setf (s:house-coin ph) 250 (s:house-stone ph) 100 (s:house-lore ph) 10
+          (s:officer-cmd top-cmd) 80 (s:officer-sieges top-cmd) 1
+          (s:officer-val top-val) 84 (s:army-morale ban) 70)
+    (setf (s:camp-dilemma camp) sdil)
+    (let ((m1 (s:resolve-dilemma camp :a)))
+      (setf (s:camp-dilemma camp) hdil)
+      (let ((m2 (s:resolve-dilemma camp :a)))
+        (check "Royal Siege Engineers (+4 CMD/Siege Breaker/+35S) & Heroic War-Standard (+4 VAL/+14 Morale) work cleanly"
+               (and sdil hdil
+                    (search "SIEGE ENGINEER CORPS" m1)
+                    (= (s:officer-cmd top-cmd) 88) ; +4 dilemma +4 Siege Breaker awakening!
+                    (member :siege-breaker (s:officer-traits top-cmd))
+                    (= (s:house-stone ph) 135)
+                    (search "DRAGON WAR-STANDARD" m2)
+                    (>= (s:officer-val top-val) 88)
+                    (= (s:army-morale ban) 84)
+                    (= (s:house-lore ph) 55)))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
