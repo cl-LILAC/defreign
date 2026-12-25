@@ -1644,13 +1644,16 @@
                (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 3) (- bw 334) 22 #x243430ff))
                (push (list (+ bx 14) (- ry 3) (+ bx bw -320) (+ ry 19) i) rrects)
                (put c (+ bx 20) ry (cond (cap-p +bad+) ((< (s:officer-loyalty o) 55) +bad+) (is-sel +gold+) (t +ink+))
-                    (format nil "~a~a ~13a A~2d | C~2d V~2d G~2d S~2d | L~2d~a~a~a | ~a"
+                    (format nil "~a~a ~13a A~2d | C~2d V~2d G~2d S~2d | L~2d~a~a~a~a | ~a"
                             (if is-sel "> " "  ") role-tag
                             (s:officer-name o) (s:officer-age o)
                             (s:officer-cmd o) (s:officer-val o) (s:officer-gui o) (s:officer-stw o)
                             (s:officer-loyalty o)
                             (case (s:officer-rank o) (1 " [I]") (2 " [II]") (t ""))
                             (case vt (1 " [V1]") (2 " [V2]") (t ""))
+                            (if (some (lambda (tk) (member tk '(:peerless-duelist :siege-breaker :grand-steward)))
+                                      (s:officer-traits o))
+                                " [MST]" "")
                             (if (s:officer-oath-ids o) " [OATH]" "")
                             (if (s:officer-relic o) (d:relic-name (d:find-relic (s:officer-relic o))) "No Relic")))
                (incf ry 24)))
@@ -2653,6 +2656,13 @@
                (when (and (b:battle-ambush-p bat) (< (+ sx 88) mid))
                  (let ((sw (hanko-seal c sx (+ by 138) "AMBUSH +10%" #x1f593cff +gold+)))
                    (incf sx (+ sw 5))))
+               (when (and att-o (member :peerless-duelist (s:officer-traits att-o)) (< (+ sx 88) mid))
+                 (let ((sw (hanko-seal c sx (+ by 138) "DUELIST +5%" #x7c2020ff +gold+)))
+                   (incf sx (+ sw 5))))
+               (when (and att-o (eq (b:battle-arena bat) :siege)
+                          (member :siege-breaker (s:officer-traits att-o)) (< (+ sx 88) mid))
+                 (let ((sw (hanko-seal c sx (+ by 138) "BREAKER +8%" #x5c3614ff +gold+)))
+                   (incf sx (+ sw 5))))
                (when (and att-o (plusp (s:officer-rank att-o)) (< (+ sx 84) mid))
                  (let ((sw (hanko-seal c sx (+ by 138)
                                        (if (>= (s:officer-rank att-o) 2) "MARSHAL II" "VANGUARD I")
@@ -2681,21 +2691,24 @@
              (let ((sx (+ mid 14))
                    (dvt (s:officer-veteran-tier def-o))
                    (rmax (+ bx bw -126)))
-               (when (and def-o (plusp (s:officer-rank def-o)))
+               (when (and def-o (member :peerless-duelist (s:officer-traits def-o)) (< (+ sx 88) rmax))
+                 (let ((sw (hanko-seal c sx (+ by 138) "DUELIST +5%" #x7c2020ff +gold+)))
+                   (incf sx (+ sw 5))))
+               (when (and def-o (plusp (s:officer-rank def-o)) (< (+ sx 84) rmax))
                  (let ((sw (hanko-seal c sx (+ by 138)
-                                       (if (>= (s:officer-rank def-o) 2) "MARSHAL II +6%" "VANGUARD I")
+                                       (if (>= (s:officer-rank def-o) 2) "MARSHAL II" "VANGUARD I")
                                        (if (>= (s:officer-rank def-o) 2) #x6a4916ff #x343f58ff)
                                        +gold+)))
-                   (incf sx (+ sw 6))))
-               (when (and (plusp dvt) (< (+ sx 78) rmax))
+                   (incf sx (+ sw 5))))
+               (when (and (plusp dvt) (< (+ sx 72) rmax))
                  (let ((sw (hanko-seal c sx (+ by 138)
-                                       (if (= dvt 2) "VET II +8%" "VET I +4%")
+                                       (if (= dvt 2) "VET II" "VET I")
                                        (if (= dvt 2) #x6a4916ff #x215548ff)
                                        +gold+)))
-                   (incf sx (+ sw 6))))
+                   (incf sx (+ sw 5))))
                (when (and def-a (s:army-oath-bonus-p camp def-a) (< (+ sx 76) rmax))
                  (let ((sw (hanko-seal c sx (+ by 138) "OATH +10%" +rival+ +gold+)))
-                   (incf sx (+ sw 6))))
+                   (incf sx (+ sw 5))))
                (when (and def-a (s:army-entrenched-p def-a) (< (+ sx 94) rmax))
                  (hanko-seal c sx (+ by 138) "ENTRENCH +20%" #x1f4f3bff +ok+)))
              ;; Center Counter-Triangle Matchup Strip + Live Relative Combat Power Bar!
@@ -3027,10 +3040,10 @@
             (put c (+ bx 24) ry +muted+ "Wind-Fire (scorch) · Freeze-Ford (chill) · Soothe-Panic (rally morale) · Battle-Fog (shield arrows)"))
            (t
             (put-serif c (+ bx 20) ry +gold+ "Statecraft, Imperial Court, Highways & Frontier Command" :style :head) (incf ry 23)
-            (dolist (ll '("- Diplomacy (Tab 3): Archetypes · [P] Marriage/Reparations · Ransom Envoys · Rival Wonder Alerts."
-                          "- Court & Captives (Tab 2): [F] Sort · [B] Grand Banquet (+10 All Loy) · [U] Rank · [T] Oath/Release."
+            (dolist (ll '("- Diplomacy (Tab 3): Archetypes · [P] Marriage/Reparations · Ransom Envoys · [WND] Wonder Alerts."
+                          "- Court & Mastery (Tab 2): [F] Sort · [B] Banquet · [U] Rank · Trait Mastery (Duelist/Breaker/Steward)."
                           "- Field & Highways: Ambush (+10%/-12%) · Road Net [NET] (+3-5C +2G +1L) · [HWY +1] · Trade Winds."
-                          "- Dynastic Empire (Tab 4): Titles (Lord->Emperor) · [G] Census · [B/R] Rice Exchange · 28 Dilemmas."))
+                          "- Dynastic Empire (Tab 4): Metropolis [MTR] (+7C/+5P/+2L) · Titles · [G] Census · [B/R] Rice Exchange."))
               (put c (+ bx 24) ry +ink+ ll)
               (incf ry 21))
             (incf ry 6)
@@ -3038,7 +3051,7 @@
             (put-serif c (+ bx 20) ry +gold+ "4 Asymmetric Cultural Heritage Passives" :style :head) (incf ry 23)
             (dolist (cl '("- River Bureaucrats: +1 Grain Supply Tether Range & +10% Harvest across river valleys."
                           "- Steppe Horse-Lords: +10% Cavalry & Horse-Archer ATK + +50G/+20C Supply Raid loot."
-                          "- Mountain Iron-Smiths: +15% Stone Quarry & Citadel Fortification Production."
+                          "- Mountain Iron-Smiths: +15% Stone Quarry, +6% Banner HP & +12% Citadel Gate Armor."
                           "- Marsh Star-Seers:  Innate Celestial Omen Forecast (+1 turn early) & +15% Lore Generation."))
               (put c (+ bx 24) ry +jade+ cl)
               (incf ry 20))
