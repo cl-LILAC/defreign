@@ -1036,7 +1036,11 @@
       (when (and (null (army-ritual a)) (house-has-tech-p h :wind-calling))
         (setf (army-ritual a) (if (eq cid :marsh-starseers) :battle-fog :wind-fire)))
       (let* ((besieged-home (find-if (lambda (c) (plusp (city-besieged-turns c))) cities))
-             (wonder-threat (find-if (lambda (ec) (and (city-wonder-p ec) (not (eql (city-house-id ec) hid))))
+             (wonder-threat (find-if (lambda (ec)
+                                       (and (city-wonder-p ec)
+                                            (not (eql (city-house-id ec) hid))
+                                            (not (member (house-treaty-with camp hid (city-house-id ec))
+                                                         '(:vassal :alliance)))))
                                      (camp-cities camp)))
              (war-enemy-cities
               (remove-if-not (lambda (ec)
@@ -1049,7 +1053,11 @@
              (monolith (find-if (lambda (hx) (and (eq (w:hex-deposit hx) :monolith)
                                                   (eq (w:hex-ruin-state hx) :unexcavated)))
                                 (w:hex-ring-within wm (army-q a) (army-r a) 9))))
-        (when wonder-threat (set-treaty camp hid (city-house-id wonder-threat) :war))
+        (when (and wonder-threat (not (eq (house-treaty-with camp hid (city-house-id wonder-threat)) :war)))
+          (set-treaty camp hid (city-house-id wonder-threat) :war)
+          (push (format nil "ANTI-WONDER COALITION! ~a marches to contest ~a's Mandate Grand Wonder!"
+                        (house-name h) (city-name wonder-threat))
+                (camp-dispatch camp)))
         (cond
           (besieged-home
            (setf (army-target-q a) (city-q besieged-home) (army-target-r a) (city-r besieged-home)))
@@ -1322,7 +1330,22 @@
                        (format nil "WARNING! Rival ~a raised a Mandate Grand Wonder at ~a (~d,~d) — contest it!"
                                (house-name h) (city-name c) (city-q c) (city-r c)))))
          (push wmsg (camp-dispatch camp))
-         (record-chronicle camp :wonder (format nil "~a raised the Mandate Grand Wonder at ~a!" (house-name h) (city-name c)))))
+         (record-chronicle camp :wonder (format nil "~a raised the Mandate Grand Wonder at ~a!" (house-name h) (city-name c))))
+       ;; Continental Anti-Wonder Coalition: independent Rival Houses rally to contest the Mandate!
+       (let ((coalition-names nil))
+         (dolist (rh (camp-houses camp))
+           (let ((rhid (house-id rh)))
+             (when (and (not (house-player-p rh))
+                        (not (eql rhid (house-id h)))
+                        (house-cities camp rhid)
+                        (not (member (house-treaty-with camp rhid (house-id h)) '(:vassal :alliance :war))))
+               (set-treaty camp rhid (house-id h) :war)
+               (push (house-name rh) coalition-names))))
+         (when coalition-names
+           (let ((cmsg (format nil "ANTI-WONDER COALITION! ~{~a~^, ~} declared war to contest ~a!"
+                               (nreverse coalition-names) (city-name c))))
+             (push cmsg (camp-dispatch camp))
+             (record-chronicle camp :war cmsg)))))
       (:settler-expedition
        (push (make-army :id (fresh-id camp) :name "Settler Expedition" :house-id (house-id h) :kind :settler
                         :q (city-q c) :r (city-r c) :prev-q (city-q c) :prev-r (city-r c)
