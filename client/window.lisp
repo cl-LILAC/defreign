@@ -2277,11 +2277,18 @@
                                      (s:camp-houses camp)))
                   (ccd (s:camp-census-cd camp))
                   (jcd (s:camp-jubilee-cd camp))
+                  (fcd (s:camp-foundry-cd camp))
                   (jcost (if (s:house-has-tech-p ph :imperial-bureaucracy) 80 100))
+                  (fcost (if (or (eq (s:house-culture-id ph) :mountain-smiths)
+                                 (s:house-has-deposit-p camp pid :iron)
+                                 (s:house-has-tech-p ph :imperial-foundry))
+                             65 85))
                   (census-ok-p (and (plusp my-c) (zerop ccd)
                                     (>= (s:house-grain ph) 40) (>= (s:house-coin ph) 30)))
                   (jubilee-ok-p (and (plusp my-c) (zerop jcd)
                                      (>= (s:house-coin ph) jcost)))
+                  (foundry-ok-p (and (plusp my-c) (zerop fcd)
+                                     (>= (s:house-coin ph) fcost)))
                   (ty (+ cy-card 42)))
              (lacquer-box c cx-card cy-card cw-card ch-card #x131b19ff)
              (canvas-fill-rect c (+ cx-card 6) (+ cy-card 6) (- cw-card 12) 28 +vellum+)
@@ -2336,21 +2343,22 @@
                                   ((>= n 10) "Era II Iron")
                                   (t "Era I Bronze")))))
              (canvas-fill-rect c (+ cx-card 14) (+ cy-card 317) (- cw-card 28) 1 +inner+)
-             (lbtn (+ cx-card 14) (+ cy-card 325) 146 28
-                   (if (plusp ccd)
-                       (format nil "[G] Census (~dT)" ccd)
-                       "[G] Census (-40G-30C)")
+             (lbtn (+ cx-card 14) (+ cy-card 325) 98 28
+                   (if (plusp ccd) (format nil "[G] Cen ~dT" ccd) "[G] Census")
                    (if census-ok-p #x2d2416ee #x1a1f1eee)
                    (if census-ok-p +gold+ +muted+)
                    :gov)
-             (lbtn (+ cx-card 168) (+ cy-card 325) 148 28
-                   (if (plusp jcd)
-                       (format nil "[F] Jubilee (~dT)" jcd)
-                       (format nil "[F] Jubilee (-~dC)" jcost))
+             (lbtn (+ cx-card 116) (+ cy-card 325) 98 28
+                   (if (plusp jcd) (format nil "[F] Jub ~dT" jcd) (format nil "[F] Jub -~d" jcost))
                    (if jubilee-ok-p #x1a2d28ee #x1a1f1eee)
                    (if jubilee-ok-p +jade+ +muted+)
                    :lt)
-             (put c (+ cx-card 16) (+ cy-card 358) +muted+ "G:+25P/+15M · F:+1Pop/+8Loy/+30L")
+             (lbtn (+ cx-card 218) (+ cy-card 325) 98 28
+                   (if (plusp fcd) (format nil "[Z] Fnd ~dT" fcd) (format nil "[Z] Fnd -~d" fcost))
+                   (if foundry-ok-p #x302116ee #x1a1f1eee)
+                   (if foundry-ok-p +gold+ +muted+)
+                   :zoom-in)
+             (put c (+ cx-card 14) (+ cy-card 358) +muted+ "G:+25P/M · F:+Pop/Loy · Z:+S/Refit")
              (lbtn (+ cx-card 14)  (+ cy-card 382) 146 28 "[A] Glide City" #x1a2d28ee (if items +gold+ +muted+) :a)
              (lbtn (+ cx-card 168) (+ cy-card 382) 148 28 "[X] Build Queue" #x2d2416ee (if items +jade+ +muted+) :x))))
         (5 ;; BOLD EMERGENT ADDITION #3: DYNASTY CHRONICLE (FILTERABLE!) & ERA MAP REPLAY SCRUBBER!
@@ -4815,12 +4823,18 @@
                         (build-idx v) 0
                         (view-mode v) :city-build
                         (status-line v) (format nil "Opened City Build Queue for ~a." (s:city-name cur))))))))
-           (:zoom-in ;; [Z] Hold Imperial Keju Palace Examination (Tab 2)!
-            (when (= tab 2)
-              (multiple-value-bind (laur msg) (s:hold-imperial-exam camp pid)
-                (au:play-sfx (if laur :exam :click))
-                (when laur (setf (bust-for v) nil))
-                (setf (status-line v) msg))))
+           (:zoom-in ;; [Z] Hold Imperial Keju Palace Exam (Tab 2) OR Mobilize Imperial Foundry (Tab 4)!
+            (cond
+              ((= tab 2)
+               (multiple-value-bind (laur msg) (s:hold-imperial-exam camp pid)
+                 (au:play-sfx (if laur :exam :click))
+                 (when laur (setf (bust-for v) nil))
+                 (setf (status-line v) msg)))
+              ((= tab 4)
+               (multiple-value-bind (ok msg) (s:mobilize-imperial-foundry camp pid)
+                 (au:play-sfx (if ok :anvil :click))
+                 (when ok (setf (dirty-3d v) t))
+                 (setf (status-line v) msg)))))
            (:zoom-out ;; [C] Promote Court Officer to Banner General (Tab 2) OR Propose Alliance (Tab 3)!
             (cond
               ((and (= tab 2) cur (null (s:officer-captive-by cur)))
