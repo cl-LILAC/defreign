@@ -10,7 +10,7 @@
    :officer-cmd :officer-val :officer-gui :officer-stw :officer-loyalty :officer-ambition
    :officer-traits :officer-relic :officer-city-id :officer-army-id :officer-captive-by :officer-bust-seed
    :officer-wins :officer-duels :officer-sieges
-   :predict-governor-build :army-combat-power :house-has-tech-p
+   :predict-governor-build :army-combat-power :house-military-power :house-has-tech-p
    :city :city-id :city-name :city-house-id :city-q :city-r :city-pop :city-wall-level
    :city-granary-p :city-academy-p :city-port-p :city-wonder-p :city-wonder-turns
    :city-governor-id :city-mandate :city-queue :city-prod-bank :city-besieged-turns
@@ -219,6 +219,12 @@
         (incf raw (+ (d:unit-hp ud) (* 3 (d:unit-atk ud)) (* 2 (d:unit-def ud))))))
     (values (max 10 (round (* raw (/ (+ 70 val) 130f0) (/ (max 30 (army-morale a)) 100f0))))
             max-era)))
+
+(defun house-military-power (camp hid)
+  "Total Banner Army combat power fielded by House HID across the continent."
+  (loop for a in (house-armies camp hid)
+        when (eq (army-kind a) :banner)
+        sum (nth-value 0 (army-combat-power camp a))))
 
 (defun reveal-around (camp hid q r radius)
   (let ((bit (ash 1 (mod hid 30))))
