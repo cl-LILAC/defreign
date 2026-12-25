@@ -2036,9 +2036,19 @@
                    (when (or cap-p (>= era 3))
                      (r:sprite surf *tex-mist* ox oy (+ base-z 48f0) 24f0 136 244 218 :mode :add :alpha 190))
                    (when cap-p
-                     ;; Pulsing golden-jade War-Drum / Incense Aura Ring around Support/Ritualist Captain!
-                     (let ((rad (+ 22f0 (mod (* anim-phase 24f0) 18f0))))
-                       (r:sprite surf *tex-mist* ux uy (+ base-z 6f0) rad 142 234 196 :mode :add :alpha 95))))
+                     ;; Pulsing golden-jade War-Drum / Incense Aura Ring & expanding 8-segment acoustic wave!
+                     (let* ((prog (mod (* anim-phase 0.85f0) 1f0))
+                            (rad (+ 22f0 (* 26f0 prog)))
+                            (ring-z (+ base-z 6f0)))
+                       (r:sprite surf *tex-mist* ux uy ring-z (+ 22f0 (* 18f0 prog)) 142 234 196 :mode :add :alpha 95)
+                       (r:with-z-bias (surf 240f0)
+                         (dotimes (wi 8)
+                           (let* ((a0 (* wi (/ (* 2f0 (float pi 1f0)) 8f0)))
+                                  (a1 (* (1+ wi) (/ (* 2f0 (float pi 1f0)) 8f0))))
+                             (r:draw-line-3d surf *tex-cloth*
+                                             (+ ux (* rad (cos a0))) (+ uy (* rad (sin a0))) ring-z
+                                             (+ ux (* rad (cos a1))) (+ uy (* rad (sin a1))) ring-z
+                                             3.5f0 232 204 112)))))))
                   (:ranged
                    (r:draw-box surf *tex-cloth* ox oy base-z 12 12 22 cr cg cb)
                    (r:draw-box surf *tex-skin*  ox oy (+ base-z 22f0) 8 8 8 220 190 156)
@@ -2164,8 +2174,23 @@
         (r:streak surf *tex-mist* dx dy (+ duel-z 48f0) (- dx 22f0) (- dy 12f0) (+ duel-z 64f0) 4f0 2f0 255 194 82  :mode :add :alpha 140)
         (r:sprite surf *tex-mist* dx dy (+ duel-z 48f0) (+ 34f0 (* 12f0 (abs (sin (* anim-phase 16f0))))) 254 218 104 :mode :add :alpha 125)))
 
-    ;; Distinct 3D Visual Spectacles for all 4 Antiquity Battle Rituals (zero-alloc!)
+    ;; Distinct 3D Visual Spectacles + Rotating Antiquity Ground Sigil Ring for all 4 Battle Rituals (0 B/frame!)
     (flet ((draw-ritual-fx (rit side-sign)
+             (let ((rx (* side-sign 36f0))
+                   (r-z (+ base-z 5f0))
+                   (rr (case rit (:wind-fire 252) (:freeze-ford 154) (:soothe-panic 246) (t 132)))
+                   (rg (case rit (:wind-fire 146) (:freeze-ford 228) (:soothe-panic 206) (t 232)))
+                   (rb (case rit (:wind-fire 56)  (:freeze-ford 254) (:soothe-panic 96)  (t 208)))
+                   (rot (* anim-phase 0.9f0 side-sign)))
+               ;; 8-segment rotating 3D Antiquity Ground Ritual Sigil Ring cleanly seated on battlefield deck
+               (r:with-z-bias (surf 260f0)
+                 (dotimes (si 8)
+                   (let* ((a0 (+ rot (* si (/ (* 2f0 (float pi 1f0)) 8f0))))
+                          (a1 (+ rot (* (1+ si) (/ (* 2f0 (float pi 1f0)) 8f0)))))
+                     (r:draw-line-3d surf *tex-cloth*
+                                     (+ rx (* 94f0 (cos a0))) (* 94f0 (sin a0)) r-z
+                                     (+ rx (* 94f0 (cos a1))) (* 94f0 (sin a1)) r-z
+                                     5f0 rr rg rb)))))
              (case rit
                (:wind-fire
                 ;; Sweeping crimson-amber fire-wind gale streaks & ember clouds!
@@ -2246,6 +2271,17 @@
              (r:streak surf *tex-cloth* px py z0 tx ty z1 4.5f0 2f0 246 238 208)
              (r:streak surf *tex-cloth* (- px 4f0) (+ py 9f0) (- z0 4f0) (- tx 4f0) (+ ty 9f0) (- z1 4f0) 3.5f0 1.5f0 232 224 196)
              (r:streak surf *tex-cloth* (+ px 4f0) (- py 9f0) (+ z0 4f0) (+ tx 4f0) (- ty 9f0) (+ z1 4f0) 3.5f0 1.5f0 232 224 196))))))
+
+    ;; Post-Clash Victorious Kongming Sky-Lanterns rising over the victorious army (0 B/frame!)
+    (let ((winner (b:battle-winner bat)))
+      (when (or (eq winner :attacker) (eq winner :defender))
+        (let ((wx0 (if (eq winner :attacker) -140f0 20f0)))
+          (dotimes (li 6)
+            (let* ((lx (+ wx0 (* 26f0 li) (* 12f0 (sin (+ (* anim-phase 1.7f0) (* 1.1f0 li))))))
+                   (ly (+ -82f0 (* 32f0 li) (* 10f0 (cos (+ (* anim-phase 1.4f0) (* 0.9f0 li))))))
+                   (lz (+ base-z 42f0 (mod (+ (* anim-phase 22f0) (* 19f0 li)) 110f0))))
+              (r:draw-box surf *tex-cloth* lx ly lz 7f0 7f0 9f0 248 192 84)
+              (r:sprite surf *tex-mist* lx ly (+ lz 4f0) 26f0 255 206 98 :mode :add :alpha 185))))))
 
     ;; Live Seasonal Weather & Celestial Omen Particles over the 3D Battle Arena!
     (draw-seasonal-weather surf 0f0 0f0 season anim-phase (b:battle-omen bat)))))
