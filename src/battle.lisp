@@ -6,12 +6,15 @@
   (:local-nicknames (:d :defreign.data))
   (:export
    :bsquad :bsquad-side :bsquad-unit-id :bsquad-arm :bsquad-x :bsquad-y
-   :bsquad-hp :bsquad-max-hp :bsquad-atk :bsquad-def :bsquad-range :bsquad-speed :bsquad-cd
+   :bsquad-hp :bsquad-max-hp :bsquad-atk :bsquad-def :bsquad-range :bsquad-speed :bsquad-cd :bsquad-hit-flash
    :bproj :bproj-side :bproj-x :bproj-y :bproj-vx :bproj-vy :bproj-life :bproj-fire-p
    :battle :make-battle* :battle-seed :battle-arena :battle-season :battle-tick
    :battle-att-formation :battle-def-formation :battle-att-ritual :battle-def-ritual
    :battle-att-morale :battle-def-morale :battle-gate-hp :battle-gate-max-hp
    :battle-att-ritual-fired :battle-def-ritual-fired :battle-squads :battle-projectiles
+   :battle-att-gen-name :battle-def-gen-name :battle-att-val :battle-def-val
+   :battle-duel-state :battle-duel-timer :battle-duel-winner :battle-duel-x :battle-duel-y
+   :battle-duel-att-hp :battle-duel-def-hp :battle-breach-flash
    :battle-log :battle-done-p :battle-winner :battle-captured-p :battle-looted-relic-p
    :battle-att-name :battle-def-name :battle-att-color :battle-def-color
    :step-battle :resolve-battle-instant :battle-surviving-squads))
@@ -29,7 +32,8 @@
   (def 16f0 :type single-float)
   (range 1f0 :type single-float)
   (speed 1f0 :type single-float)
-  (cd 0 :type fixnum))
+  (cd 0 :type fixnum)
+  (hit-flash 0 :type fixnum))
 
 (defstruct bproj
   (side :att :type keyword)
@@ -48,6 +52,8 @@
   (tick 0 :type fixnum)
   (att-name "1st Banner" :type string)
   (def-name "Rival Host" :type string)
+  (att-gen-name "Lin Zhao" :type string)
+  (def-gen-name "Rival General" :type string)
   (att-color '(200 68 50))
   (def-color '(65 102 162))
   (att-formation :crane-wing :type keyword)
@@ -72,6 +78,15 @@
   (def-ritual-timer 0 :type fixnum)
   (att-ritual-shock 0f0 :type single-float)
   (def-ritual-shock 0f0 :type single-float)
+  ;; Mid-Battle 1v1 Officer Duel & Siege Gate Breach FX
+  (duel-state nil)                   ; nil, :active, or :done
+  (duel-timer 0 :type fixnum)
+  (duel-winner nil)                  ; :attacker or :defender
+  (duel-x 0f0 :type single-float)
+  (duel-y 0f0 :type single-float)
+  (duel-att-hp 100f0 :type single-float)
+  (duel-def-hp 100f0 :type single-float)
+  (breach-flash 0 :type fixnum)
   (squads nil :type list)
   (projectiles nil :type list)
   (log nil :type list)
@@ -106,6 +121,7 @@
 
 (defun make-battle* (&key (seed 1) (arena :ford) (season :autumn)
                           (att-name "1st Banner") (def-name "Rival Force")
+                          (att-gen-name "Lin Zhao") (def-gen-name "Wei Chong")
                           (att-color '(200 68 50)) (def-color '(65 102 162))
                           (att-formation :crane-wing) (def-formation :iron-wedge)
                           (att-squads '(:bronze-spear :bronze-spear :composite-bow :bronze-chariot :war-drummer))
@@ -128,7 +144,9 @@
          (d-mor (cond ((<= def-supply 0) 64f0) ((< def-supply 80) 84f0) (t 100f0))))
     (make-battle
      :seed seed :rng (d:make-rng* seed) :arena arena :season season
-     :att-name att-name :def-name def-name :att-color att-color :def-color def-color
+     :att-name att-name :def-name def-name
+     :att-gen-name att-gen-name :def-gen-name def-gen-name
+     :att-color att-color :def-color def-color
      :att-formation att-formation :def-formation def-formation
      :att-ritual att-ritual :def-ritual def-ritual
      :att-ritual-shock (float att-ritual-shock 1f0) :def-ritual-shock (float def-ritual-shock 1f0)
@@ -187,6 +205,56 @@
   (incf (battle-tick b))
   (when (plusp (battle-att-ritual-timer b)) (decf (battle-att-ritual-timer b)))
   (when (plusp (battle-def-ritual-timer b)) (decf (battle-def-ritual-timer b)))
+  (when (plusp (battle-breach-flash b)) (decf (battle-breach-flash b)))
+
+  ;; Mid-Battle 1v1 Officer Duel Trigger & Resolution (100% Deterministic for Watch == Skip!)
+  (when (and (null (battle-duel-state b))
+             (>= (battle-tick b) 34) (<= (battle-tick b) 80)
+             (or (not (eq (battle-arena b) :siege)) (<= (battle-gate-hp b) 0f0)))
+    (let ((att-v (find-if (lambda (u) (and (eq (bsquad-side u) :att) (> (bsquad-hp u) 0f0))) (battle-squads b)))
+          (def-v (find-if (lambda (u) (and (eq (bsquad-side u) :def) (> (bsquad-hp u) 0f0))) (battle-squads b))))
+      (when (and att-v def-v
+                 (< (abs (- (bsquad-x att-v) (bsquad-x def-v))) 135f0)
+                 (d:rng-chance (battle-rng b) (min 65 (+ 18 (floor (+ (battle-att-val b) (battle-def-val b)) 6)))))
+        (setf (battle-duel-state b) :active
+              (battle-duel-timer b) 42
+              (battle-duel-x b) (* 0.5f0 (+ (bsquad-x att-v) (bsquad-x def-v)))
+              (battle-duel-y b) (* 0.5f0 (+ (bsquad-y att-v) (bsquad-y def-v)))
+              (battle-duel-att-hp b) 100f0
+              (battle-duel-def-hp b) 100f0)
+        (push (format nil "OFFICER DUEL! ~a (VAL ~d) challenges ~a (VAL ~d)!"
+                      (battle-att-gen-name b) (battle-att-val b)
+                      (battle-def-gen-name b) (battle-def-val b))
+              (battle-log b)))))
+
+  (when (eq (battle-duel-state b) :active)
+    (decf (battle-duel-timer b))
+    ;; Deterministic Valor-driven blade strikes every 4 ticks
+    (when (zerop (mod (battle-duel-timer b) 4))
+      (let ((admg (+ 4f0 (* 0.08f0 (float (battle-att-val b) 1f0)) (float (d:rng-range (battle-rng b) 0 6) 1f0)))
+            (ddmg (+ 4f0 (* 0.08f0 (float (battle-def-val b) 1f0)) (float (d:rng-range (battle-rng b) 0 6) 1f0))))
+        (setf (battle-duel-def-hp b) (max 0f0 (- (battle-duel-def-hp b) admg))
+              (battle-duel-att-hp b) (max 0f0 (- (battle-duel-att-hp b) ddmg)))))
+    (when (or (<= (battle-duel-timer b) 0)
+              (<= (battle-duel-att-hp b) 0f0)
+              (<= (battle-duel-def-hp b) 0f0))
+      (let ((att-won (>= (battle-duel-att-hp b) (battle-duel-def-hp b))))
+        (setf (battle-duel-state b) :done
+              (battle-duel-timer b) 0
+              (battle-duel-winner b) (if att-won :attacker :defender))
+        (if att-won
+            (progn
+              (setf (battle-att-morale b) (min 100f0 (+ (battle-att-morale b) 14f0)))
+              (decf (battle-def-morale b) 18f0)
+              (push (format nil "DUEL VICTORY! ~a bests ~a! Rival morale shatters (-18%)!"
+                            (battle-att-gen-name b) (battle-def-gen-name b))
+                    (battle-log b)))
+            (progn
+              (setf (battle-def-morale b) (min 100f0 (+ (battle-def-morale b) 14f0)))
+              (decf (battle-att-morale b) 18f0)
+              (push (format nil "DUEL DEFEAT! ~a bests ~a! Vanguard morale reels (-18%)!"
+                            (battle-def-gen-name b) (battle-att-gen-name b))
+                    (battle-log b)))))))
   (let* ((fa (d:find-formation (battle-att-formation b)))
          (fd (d:find-formation (battle-def-formation b)))
          (att-ctr (if (eq (d:formation-counters fa) (d:formation-id fd)) 1.18f0 1.0f0))
@@ -206,6 +274,7 @@
 
     ;; Step each live squad
     (dolist (u (battle-squads b))
+      (when (plusp (bsquad-hit-flash u)) (decf (bsquad-hit-flash u)))
       (when (> (bsquad-hp u) 0f0)
         (when (plusp (bsquad-cd u)) (decf (bsquad-cd u)))
         (let* ((is-att (eq (bsquad-side u) :att))
@@ -231,7 +300,7 @@
                    (let ((dmg (* (bsquad-atk u) (if (eq (bsquad-arm u) :siege) 2.4f0 0.85f0))))
                      (decf (battle-gate-hp b) dmg)
                      (when (<= (battle-gate-hp b) 0f0)
-                       (setf (battle-gate-hp b) 0f0)
+                       (setf (battle-gate-hp b) 0f0 (battle-breach-flash b) 28)
                        (push "The city gatehouse shatters! Defenders reel!" (battle-log b))
                        (decf (battle-def-morale b) 15f0)))))
                 ;; Defenders hold behind intact gate during siege
@@ -260,6 +329,7 @@
                         (mit (* (bsquad-def tgt) (d:formation-def-mult f-foe) 0.45f0))
                         (dmg (max 3.5f0 (- raw mit))))
                    (decf (bsquad-hp tgt) dmg)
+                   (setf (bsquad-hit-flash tgt) 5)
                    (when (member (bsquad-arm u) '(:ranged :siege :ritualist))
                      (push (make-bproj :side (bsquad-side u) :x (bsquad-x u) :y (bsquad-y u)
                                        :vx (* (/ dx dist) 8.5f0) :vy (* (/ dy dist) 8.5f0)
@@ -290,7 +360,8 @@
         (setf (battle-done-p b) t
               (battle-winner b) (if (>= (battle-att-morale b) (battle-def-morale b)) :attacker :defender))
         (let* ((win-gui (if (eq (battle-winner b) :attacker) (battle-att-gui b) (battle-def-gui b)))
-               (cap-chance (min 75 (+ 28 (floor win-gui 3)))))
+               (duel-bonus (if (eq (battle-duel-winner b) (battle-winner b)) 22 0))
+               (cap-chance (min 85 (+ 28 (floor win-gui 3) duel-bonus))))
           (setf (battle-captured-p b) (d:rng-chance (battle-rng b) cap-chance)
                 (battle-looted-relic-p b) (and (battle-captured-p b) (d:rng-chance (battle-rng b) 50))))
         (push (format nil "~a wins! (Morale ~d% vs ~d%)"

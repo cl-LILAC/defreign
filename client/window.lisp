@@ -730,7 +730,7 @@
          (format nil "GRN ~d  STN ~d  COIN ~d  LORE ~d"
                  (s:house-grain ph) (s:house-stone ph) (s:house-coin ph) (s:house-lore ph)))
 
-    ;; Live Side-Drawer or Battle Morale Strip
+    ;; Live Side-Drawer or Battle Morale Strip + 1v1 Officer Duel Banner + Event Ticker
     (if (and (eq (view-mode v) :battle) (active-clash v))
         (let ((bat (s:clash-battle (active-clash v))))
           (lacquer-box c (+ x 12) (+ y 52) (- w 24) 52 +bg+)
@@ -739,7 +739,26 @@
                                                   (b:battle-def-name bat) (round (b:battle-def-morale bat))
                                                   (battle-speed v)))
           (paint-bar c (+ x 24) (+ y 84) (floor (- w 80) 2) 10 (round (b:battle-att-morale bat)) +ok+)
-          (paint-bar c (+ x 44 (floor (- w 80) 2)) (+ y 84) (floor (- w 80) 2) 10 (round (b:battle-def-morale bat)) +rival+))
+          (paint-bar c (+ x 44 (floor (- w 80) 2)) (+ y 84) (floor (- w 80) 2) 10 (round (b:battle-def-morale bat)) +rival+)
+          ;; 1v1 Officer Duel Spotlight Banner!
+          (when (eq (b:battle-duel-state bat) :active)
+            (let* ((dw (min 640 (- w 48))) (dx (+ x (floor (- w dw) 2))) (dy (+ y 112)))
+              (lacquer-box c dx dy dw 54 #x221412f0)
+              (canvas-fill-rect c (+ dx 4) (+ dy 4) (- dw 8) 2 +gold+)
+              (put c (+ dx 18) (+ dy 10) +gold+
+                   (format nil "1v1 OFFICER DUEL!  ~a (VAL ~d)  vs  ~a (VAL ~d)"
+                           (b:battle-att-gen-name bat) (b:battle-att-val bat)
+                           (b:battle-def-gen-name bat) (b:battle-def-val bat)))
+              (paint-bar c (+ dx 18) (+ dy 34) (floor (- dw 56) 2) 10 (round (b:battle-duel-att-hp bat)) +lacquer+)
+              (paint-bar c (+ dx 38 (floor (- dw 56) 2)) (+ dy 34) (floor (- dw 56) 2) 10 (round (b:battle-duel-def-hp bat)) +rival+)))
+          ;; Live Combat Event Ticker (last 2 dramatic battle beats)
+          (when (b:battle-log bat)
+            (let* ((tw (min 760 (- w 40))) (tx (+ x (floor (- w tw) 2))) (ty (- (+ y h) 102)))
+              (lacquer-box c tx ty tw 50 #x0e1413ec)
+              (loop for ln in (subseq (b:battle-log bat) 0 (min 2 (length (b:battle-log bat))))
+                    for idx from 0
+                    do (put c (+ tx 16) (+ ty 8 (* idx 20))
+                            (if (or (search "DUEL" ln) (search "shatters" ln)) +gold+ +jade+) ln)))))
         (let ((dw (min 340 (floor (* w 34) 100))))
           (paint-side-drawer v c (- (+ x w) dw 10) (+ y 52) dw (- h 106))))
 
@@ -1195,14 +1214,22 @@
       (ui-invalidate v)
       (live-state))))
 
-(defun load-demo-battle (&key (arena :ford) (steps 72))
+(defun load-demo-battle (&key (arena :ford) (steps 72) (force-duel nil))
   (let ((v (active-reign-view)))
     (when v
       (let* ((bat (b:make-battle* :seed 777 :arena arena :att-formation :crane-wing
                                   :def-formation :iron-wedge :att-ritual :wind-fire
+                                  :att-gen-name "Lin Zhao" :def-gen-name "Wei Chong"
+                                  :att-val 86 :def-val 82
                                   :wall-level (if (eq arena :siege) 2 0)))
              (cl (s::make-pending-clash :att-army-id 0 :def-army-id 0 :q (cur-q v) :r (cur-r v) :battle bat)))
         (dotimes (i steps) (b:step-battle bat))
+        (when force-duel
+          (setf (b:battle-duel-state bat) :active
+                (b:battle-duel-timer bat) 36
+                (b:battle-duel-x bat) 0f0 (b:battle-duel-y bat) 0f0
+                (b:battle-duel-att-hp bat) 78f0 (b:battle-duel-def-hp bat) 64f0)
+          (push "OFFICER DUEL! Lin Zhao (VAL 86) challenges Wei Chong (VAL 82)!" (b:battle-log bat)))
         (setf (active-clash v) cl (view-mode v) :battle (dirty-3d v) t)
         (ui-invalidate v)
         (live-state)))))

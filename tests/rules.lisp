@@ -151,6 +151,22 @@
          (> (s:house-score camp ph) 100))
   (let ((rep40 (defreign.harness:run-bot-campaign :seed 4242 :max-turns 45)))
     (check "Cultural Rival AI settles continent beyond starter cities (>= 10 total cities by Turn 45)"
-           (>= (getf rep40 :total-cities) 10))))
+           (>= (getf rep40 :total-cities) 10)))
+
+  ;; 13. M5 Deterministic 1v1 Officer Duels & Bit-Identical Watch vs Skip
+  (let ((duel-seen nil))
+    (loop for sd in '(101 202 303 404 505 606 707 808) do
+      (let ((bw (b:make-battle* :seed sd :arena :field :att-val 88 :def-val 86))
+            (bs (b:make-battle* :seed sd :arena :field :att-val 88 :def-val 86)))
+        (loop until (b:battle-done-p bw) do (b:step-battle bw))
+        (b:resolve-battle-instant bs)
+        (when (eq (b:battle-duel-state bw) :done)
+          (setf duel-seen t)
+          (check "1v1 Officer Duel outcome is bit-identical between Watch and Skip"
+                 (and (eq (b:battle-duel-winner bw) (b:battle-duel-winner bs))
+                      (eq (b:battle-winner bw) (b:battle-winner bs))
+                      (= (b:battle-att-morale bw) (b:battle-att-morale bs))))
+          (return))))
+    (check "Mid-battle 1v1 Officer Duel triggers organically across clashes" duel-seen)))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

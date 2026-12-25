@@ -442,10 +442,23 @@
           (r:draw-quad surf (if on-road *tex-stone* tex) ax ay z bx ay z bx by z ax by z tr tg tb))))))
 
 (defun render-battle-3d (surf bat anim-phase)
-  "Render early-PS2 3D tactical battle arena framed by terraced valley banks & distant hills."
+  "Render early-PS2 3D tactical battle arena with dynamic clash framing, hit-flash,
+   gate-breach rubble, and dramatic mid-battle 1v1 Officer Duels!"
   (r:clear-surface surf 206 196 170)
   (r:set-fog surf 206 196 170 760f0 1400f0)
-  (r:look-at surf -30f0 560f0 360f0 0f0 -10f0 24f0 :width 1.12f0)
+  ;; Dynamic tactical camera: tracks battle center of gravity and zooms in for 1v1 Officer Duels!
+  (let* ((duel-p (eq (b:battle-duel-state bat) :active))
+         (fx 0f0) (fy -10f0) (cnt 0))
+    (dolist (u (b:battle-squads bat))
+      (when (> (b:bsquad-hp u) 0f0)
+        (incf fx (b:bsquad-x u)) (incf fy (b:bsquad-y u)) (incf cnt)))
+    (let* ((cx (if duel-p (b:battle-duel-x bat) (* 0.45f0 (/ fx (float (max 1 cnt) 1f0)))))
+           (cy (if duel-p (b:battle-duel-y bat) (* 0.35f0 (/ fy (float (max 1 cnt) 1f0)))))
+           (sway (* (if duel-p 48f0 24f0) (sin (* anim-phase 0.55f0))))
+           (ex (+ cx -24f0 sway))
+           (ey (+ cy (if duel-p 350f0 535f0)))
+           (ez (if duel-p 220f0 345f0)))
+      (r:look-at surf ex ey ez cx cy (if duel-p 28f0 24f0) :width (if duel-p 0.96f0 1.12f0))))
   (let ((arena (b:battle-arena bat)) (season (b:battle-season bat)))
     ;; Distant horizon hills & pines (always behind arena ground)
     (r:with-z-bias (surf 2600f0)
@@ -495,17 +508,29 @@
          (r:draw-cone surf *tex-roof* 42 -58 94 38 26 62 68 74)
          (r:draw-cone surf *tex-roof* 42  58 94 38 26 62 68 74)
          (r:draw-cone surf *tex-roof* 42 0 92 58 34 58 64 70))
-       (when (> (b:battle-gate-hp bat) 0f0)
-         (r:draw-box surf *tex-wood* 42 0 0 28 84 62 118 82 52)))
+       (if (> (b:battle-gate-hp bat) 0f0)
+           (r:draw-box surf *tex-wood* 42 0 0 28 84 62 118 82 52)
+           ;; Shattered charred timber & stone gatehouse rubble!
+           (progn
+             (r:with-z-bias (surf 200f0)
+               (r:draw-box surf *tex-wood*  26 -24 0 22 14 10 88 60 40)
+               (r:draw-box surf *tex-stone* 52  18 0 18 18 12 148 142 128)
+               (r:draw-box surf *tex-wood*  38  30 0 26 10  8 76 52 36)
+               (r:draw-box surf *tex-stone* 18  10 0 16 14  9 138 132 118))
+             (when (plusp (b:battle-breach-flash bat))
+               (r:sprite surf *tex-mist* 38f0 0f0 38f0 140f0 248 184 96 :mode :add :alpha 210)))))
       (t
        (r:with-z-bias (surf 1400f0)
          (draw-tiled-quad surf *tex-grass* -480 -300 480 300 0 8 6 158 152 104 :road-band t))))
 
-    ;; Sculpted 3D Squad Blocks
+    ;; Sculpted 3D Squad Blocks (with crisp white-gold hit-flash on impact!)
     (dolist (u (b:battle-squads bat))
       (when (> (b:bsquad-hp u) 0f0)
         (let* ((col (if (eq (b:bsquad-side u) :att) (b:battle-att-color bat) (b:battle-def-color bat)))
-               (cr (first col)) (cg (second col)) (cb (third col))
+               (fl (> (b:bsquad-hit-flash u) 0))
+               (cr (if fl 252 (first col)))
+               (cg (if fl 240 (second col)))
+               (cb (if fl 198 (third col)))
                (ux (b:bsquad-x u)) (uy (b:bsquad-y u))
                (cnt (max 1 (min 4 (ceiling (* 4f0 (/ (b:bsquad-hp u) (b:bsquad-max-hp u))))))))
           (dotimes (i cnt)
@@ -528,6 +553,38 @@
                  (r:draw-box surf *tex-stone* (+ ox 7f0) oy 5 4 10 14 176 154 112)))))
           (r:draw-box surf *tex-wood* ux uy 0 3 3 52 110 86 62)
           (r:draw-box surf *tex-cloth* (+ ux 11f0) uy 34 20 3 15 cr cg cb))))
+
+    ;; Dramatic 1v1 Officer Duel Arena Circle, Hero Generals & Golden Clash Sparks!
+    (when (eq (b:battle-duel-state bat) :active)
+      (let* ((dx (b:battle-duel-x bat))
+             (dy (b:battle-duel-y bat))
+             (ac (b:battle-att-color bat))
+             (dc (b:battle-def-color bat))
+             (lunge (* 10f0 (sin (* anim-phase 14f0))))
+             (ax (- dx 22f0 (* -0.5f0 lunge)))
+             (bx (+ dx 22f0 (* 0.5f0 lunge))))
+        ;; Golden honor ring on battleground
+        (r:with-z-bias (surf 220f0)
+          (dotimes (i 12)
+            (let* ((a0 (* i (/ (* 2f0 (float pi 1f0)) 12f0)))
+                   (a1 (* (1+ i) (/ (* 2f0 (float pi 1f0)) 12f0))))
+              (r:draw-line-3d surf *tex-cloth*
+                              (+ dx (* 64f0 (cos a0))) (+ dy (* 64f0 (sin a0))) 4f0
+                              (+ dx (* 64f0 (cos a1))) (+ dy (* 64f0 (sin a1))) 4f0
+                              7f0 246 204 94))))
+        ;; Hero-scale Attacker General (mounted/armored with flowing crimson plume)
+        (r:draw-box surf *tex-cloth* ax dy 0 20 18 34 (first ac) (second ac) (third ac))
+        (r:draw-box surf *tex-skin*  ax dy 34 12 12 12 226 196 162)
+        (r:draw-cone surf *tex-rock* ax dy 46 11 10 156 160 166)
+        (r:draw-box surf *tex-cloth* (- ax 6f0) dy 52 14 4 10 226 62 46)
+        ;; Hero-scale Defender General
+        (r:draw-box surf *tex-cloth* bx dy 0 20 18 34 (first dc) (second dc) (third dc))
+        (r:draw-box surf *tex-skin*  bx dy 34 12 12 12 222 192 158)
+        (r:draw-cone surf *tex-rock* bx dy 46 11 10 144 152 166)
+        ;; Crossed steel blade streaks + golden clash sparks!
+        (r:streak surf *tex-ice* (+ ax 10f0) dy 26f0 (+ dx 14f0) dy 44f0 5f0 2f0 248 244 228)
+        (r:streak surf *tex-ice* (- bx 10f0) dy 26f0 (- dx 14f0) dy 44f0 5f0 2f0 232 242 252)
+        (r:sprite surf *tex-mist* dx dy 36f0 (+ 54f0 (* 18f0 (abs (sin (* anim-phase 16f0))))) 254 218 104 :mode :add :alpha 230)))
 
     ;; Ritual mist ribbons when triggered
     (when (or (b:battle-att-ritual-fired bat) (b:battle-def-ritual-fired bat))
