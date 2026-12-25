@@ -1683,4 +1683,24 @@
                         (= (s:army-supply ban) 100) ; re-tethered near capital after move, or >=60 before turn
                         (or (null far) (>= (w:hex-distance sq0 sr0 (s:army-q ban) (s:army-r ban)) 2))))))))))
 
+(let* ((camp (s:make-campaign* :seed 17101))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (cap (s:found-city camp (s:army-id (find :settler (s:house-armies camp pid) :key #'s:army-kind))))
+       (gov (s:find-officer camp (s:city-governor-id cap))))
+  (setf (s:house-grain ph) 200
+        (s:officer-loyalty gov) 52)
+  (let ((p0 (s:city-pop cap)))
+    (multiple-value-bind (ok1 msg1) (s:open-granary-relief camp (s:city-id cap))
+      (setf (s:city-pop cap) 9)
+      (let ((pb0 (s:city-prod-bank cap)))
+        (multiple-value-bind (ok2 msg2) (s:open-granary-relief camp (s:city-id cap))
+          (check "Imperial Granary Relief (-65G) boosts Pop (+1) or Prod (+28 at Pop 9), Gov Loyalty (+14) & Chronicle"
+                 (and ok1 (stringp msg1) ok2 (stringp msg2)
+                      (= (s:house-grain ph) 70)
+                      (= p0 5)
+                      (= (s:officer-loyalty gov) 80)
+                      (= (s:city-prod-bank cap) (+ pb0 28))
+                      (some (lambda (e) (search "GRANARY RELIEF!" (fourth e))) (s:camp-chronicle camp)))))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

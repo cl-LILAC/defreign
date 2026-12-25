@@ -35,7 +35,7 @@
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :choose-tactical-formation
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
-   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :assign-lieutenant
+   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
    :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :toggle-army-forced-march :requisition-field-rations :banner-pave-hex :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :call-ally-to-war :integrate-vassal :demand-tribute :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
@@ -1228,6 +1228,33 @@
       (decf (house-coin h) 60)
       (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 16)))
       t)))
+
+(defun open-granary-relief (camp city-id)
+  "RotK X Imperial Granary Relief Edict: distribute 65 Grain to a Commandery for +1 Pop (or +28 Prod at Pop>=9) & +14 Gov Loyalty."
+  (let* ((c (find-city camp city-id))
+         (h (and c (find-house camp (city-house-id c))))
+         (gov (and c (city-governor-id c) (find-officer camp (city-governor-id c)))))
+    (cond
+      ((or (null c) (null h))
+       (values nil "Select a friendly Commandery City to open the Imperial Granary."))
+      ((< (house-grain h) 65)
+       (values nil "Imperial Granary Relief requires 65 Grain."))
+      (t
+       (decf (house-grain h) 65)
+       (let ((grew-p (< (city-pop c) 9)))
+         (if grew-p
+             (progn (incf (city-pop c)) (incf (city-prod-bank c) 12))
+             (incf (city-prod-bank c) 28))
+         (when gov
+           (setf (officer-loyalty gov) (min 100 (+ (officer-loyalty gov) 14))))
+         (let ((msg (format nil "GRANARY RELIEF! Opened storehouses at ~a (-65G -> ~a~a)!"
+                            (city-name c)
+                            (if grew-p (format nil "Pop ~d" (city-pop c)) "+28 Prod")
+                            (if gov (format nil ", Gov. ~a +14 Loy" (officer-name gov)) ""))))
+           (when (house-player-p h)
+             (push msg (camp-dispatch camp))
+             (record-chronicle camp :city msg))
+           (values t msg)))))))
 
 (defun order-army-march (camp army-id tq tr)
   (let ((a (find-army camp army-id)))
