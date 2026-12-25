@@ -817,6 +817,12 @@
          (omen (s:camp-omen camp))
          (ph (s:player-house camp))
          (pbit (ash 1 (mod (s:house-id ph) 30)))
+         (war-mask (let ((m 0))
+                     (declare (type fixnum m))
+                     (dolist (h (s:camp-houses camp) m)
+                       (when (dolist (tr (s:house-treaties h) nil)
+                               (when (eq (cdr tr) :war) (return t)))
+                         (setf m (logior m (ash 1 (mod (s:house-id h) 30))))))))
          (gpu-p (r:surface-gpu-mode-p surf)))
     (multiple-value-bind (fr fg fb)
         (ecase season
@@ -941,13 +947,19 @@
                                 (r:draw-box surf *tex-cloth* (+ wx 52f0) (+ wy 15f0) (+ z1 12f0) 6f0 6f0 18f0 186 62 46)
                                 (r:sprite surf *tex-mist* (- wx 52f0) wy (+ z1 32f0) 20f0 250 196 92 :mode :add :alpha 165)
                                 (r:sprite surf *tex-mist* (+ wx 52f0) wy (+ z1 32f0) 20f0 250 196 92 :mode :add :alpha 165))
-                              ;; Cobbled Imperial Roadway + carved stone milestone & wayside lantern post!
+                              ;; Cobbled Imperial Roadway + carved stone milestone & dusk-reactive wayside lantern post!
                               (progn
                                 (r:draw-box surf *tex-stone* wx wy (+ z1 1f0) 118f0 22f0 3f0 172 162 138)
                                 (when (null (s:city-at camp hq hr))
-                                  (r:draw-box surf *tex-stone* (+ wx 24f0) (+ wy 17f0) (+ z1 2f0) 8f0 8f0 16f0 184 176 158)
-                                  (r:draw-cone surf *tex-roof* (+ wx 24f0) (+ wy 17f0) (+ z1 18f0) 8f0 6f0 74 78 82)
-                                  (r:sprite surf *tex-mist* (+ wx 24f0) (+ wy 17f0) (+ z1 25f0) 14f0 250 194 92 :mode :add :alpha 135))))))
+                                  (let ((dusk-p (or (eq season :autumn) (eq season :winter))))
+                                    (r:draw-box surf *tex-stone* (+ wx 24f0) (+ wy 17f0) (+ z1 2f0) 8f0 8f0 16f0 184 176 158)
+                                    (r:draw-cone surf *tex-roof* (+ wx 24f0) (+ wy 17f0) (+ z1 18f0) 8f0 6f0 74 78 82)
+                                    (r:sprite surf *tex-mist* (+ wx 24f0) (+ wy 17f0) (+ z1 25f0)
+                                              (if dusk-p 22f0 14f0) 252 (if dusk-p 184 194) (if dusk-p 76 92)
+                                              :mode :add :alpha (if dusk-p 195 135))
+                                    (when dusk-p
+                                      (r:draw-box surf *tex-wood* (- wx 24f0) (- wy 17f0) (+ z1 2f0) 4f0 4f0 18f0 112 84 56)
+                                      (r:sprite surf *tex-mist* (- wx 24f0) (- wy 17f0) (+ z1 22f0) 20f0 252 178 72 :mode :add :alpha 185))))))))
 
                       ;; Multi-tier pine groves (+ blooming Spring peach-blossom trees & forest wayside shrines!)
                       (when (and (eq (w:hex-terrain hx) :forest) (null (s:city-at camp hq hr)))
@@ -1118,7 +1130,17 @@
                              (r:draw-cone surf *tex-roof* wx wy (+ z1 58f0) 26f0 20f0 64 70 76)
                              (r:draw-box surf *tex-wood* (+ wx 12f0) wy (+ z1 50f0) 4f0 4f0 32f0 112 86 60)
                              (r:draw-box surf *tex-cloth* (+ wx 19f0) wy (+ z1 68f0) 16f0 4f0 11f0 fr fg fb)
-                             (r:sprite surf *tex-mist* wx wy (+ z1 82f0) 26f0 250 178 72 :mode :add :alpha 180))
+                             (let ((at-war-p (and (w:hex-owner hx)
+                                                  (logtest war-mask (ash 1 (mod (the fixnum (w:hex-owner hx)) 30))))))
+                               (if at-war-p
+                                   ;; Three-Kingdoms Wolf-Dung Signal Fire & rising dark-ochre war-smoke plume!
+                                   (let ((s1 (mod (+ (* anim-phase 24f0) (* 0.3f0 wx)) 46f0))
+                                         (s2 (mod (+ 23f0 (* anim-phase 24f0) (* 0.3f0 wx)) 46f0)))
+                                     (r:sprite surf *tex-mist* wx wy (+ z1 84f0) (+ 34f0 (* 4f0 (sin (* anim-phase 9f0))))
+                                               255 122 44 :mode :add :alpha 230)
+                                     (r:sprite surf *tex-mist* (+ wx (* 0.25f0 s1)) wy (+ z1 92f0 s1) 26f0 94 82 74 :mode :mix :alpha 155)
+                                     (r:sprite surf *tex-mist* (+ wx (* 0.25f0 s2)) wy (+ z1 96f0 s2) 30f0 84 74 68 :mode :mix :alpha 135))
+                                   (r:sprite surf *tex-mist* wx wy (+ z1 82f0) 26f0 250 178 72 :mode :add :alpha 180))))
                             (:frontier-fort
                              (r:draw-box surf *tex-stone* wx wy z1 76f0 76f0 28f0 182 174 156)
                              (r:draw-box surf *tex-wood* wx (+ wy 38f0) z1 22f0 6f0 20f0 108 78 48)
@@ -1127,7 +1149,15 @@
                              (r:draw-cone surf *tex-roof* wx wy (+ z1 28f0) 32f0 22f0 64 70 76)
                              (r:draw-box surf *tex-wood* (+ wx 20f0) wy (+ z1 28f0) 4f0 4f0 38f0 112 86 60)
                              (r:draw-box surf *tex-cloth* (+ wx 28f0) wy (+ z1 50f0) 20f0 4f0 13f0 fr fg fb)
-                             (r:sprite surf *tex-mist* (- wx 22f0) (+ wy 22f0) (+ z1 38f0) 22f0 250 178 72 :mode :add :alpha 165))
+                             (let ((at-war-p (and (w:hex-owner hx)
+                                                  (logtest war-mask (ash 1 (mod (the fixnum (w:hex-owner hx)) 30))))))
+                               (r:sprite surf *tex-mist* (- wx 22f0) (+ wy 22f0) (+ z1 38f0)
+                                         (if at-war-p 30f0 22f0) 254 (if at-war-p 126 178) (if at-war-p 48 72)
+                                         :mode :add :alpha (if at-war-p 220 165))
+                               (when at-war-p
+                                 (let ((s1 (mod (+ (* anim-phase 22f0) (* 0.25f0 wy)) 40f0)))
+                                   (r:sprite surf *tex-mist* (+ wx 22f0) (+ wy 22f0) (+ z1 42f0) 28f0 254 128 48 :mode :add :alpha 210)
+                                   (r:sprite surf *tex-mist* (- wx 22f0 (* -0.2f0 s1)) (+ wy 22f0) (+ z1 48f0 s1) 24f0 96 84 76 :mode :mix :alpha 140)))))
                             (:river-port
                              (r:draw-box surf *tex-wood* wx wy (+ z1 4f0) 70f0 40f0 10f0 136 104 72)
                              (r:draw-box surf *tex-wood* (+ wx 18f0) wy (+ z1 14f0) 26f0 20f0 18f0 156 126 92)
@@ -1182,11 +1212,13 @@
                              ;; Mysterious cyan Lost Archive aura over unexcavated monolith!
                              (r:sprite surf *tex-mist* (+ wx (* 20f0 (sin (* anim-phase 2f0))))
                                        (+ wy (* 20f0 (cos (* anim-phase 2f0)))) (+ z1 54f0) 94f0 158 228 214 :mode :mix :alpha 185)
-                             ;; Studied Jade-Gold Scholar Pavilion Shrine beside excavated monolith!
-                             (progn
+                             ;; Studied Jade-Gold Scholar Pavilion Shrine + hovering celadon lantern orb beside excavated monolith!
+                             (let ((orb-z (+ z1 48f0 (* 5f0 (sin (* anim-phase 2.6f0))))))
                                (r:draw-box surf *tex-wood* (+ wx 28f0) (+ wy 16f0) z1 22f0 22f0 18f0 146 112 76)
                                (r:draw-cone surf *tex-roof* (+ wx 28f0) (+ wy 16f0) (+ z1 18f0) 20f0 14f0 64 114 102)
-                               (r:sprite surf *tex-mist* (+ wx 28f0) (+ wy 16f0) (+ z1 36f0) 26f0 250 206 96 :mode :add :alpha 185))))
+                               (r:sprite surf *tex-mist* (+ wx 28f0) (+ wy 16f0) (+ z1 36f0) 26f0 250 206 96 :mode :add :alpha 185)
+                               (r:sprite surf *tex-mist* (+ wx (* 14f0 (cos (* anim-phase 1.8f0))))
+                                         (+ wy (* 14f0 (sin (* anim-phase 1.8f0)))) orb-z 22f0 124 240 204 :mode :add :alpha 195))))
                         (:iron
                          (r:draw-cone surf *tex-rock* (+ wx 16f0) (- wy 6f0) z1 24f0 34f0 104 114 128)
                          (r:draw-cone surf *tex-rock* (- wx 14f0) (+ wy 10f0) z1 18f0 22f0 86 92 106))
