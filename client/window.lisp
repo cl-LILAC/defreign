@@ -1076,19 +1076,32 @@
               (pi-idx (mod (inspect-idx v) np))
               (pg (nth pi-idx pages))
               (title (car pg)) (sexpr (cdr pg))
-              (bw (min (- w 52) 820)) (bh (min (- h 110) 440))
+              (bw (min (- w 52) 860)) (bh (min (- h 104) 456))
               (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2))))
          (lacquer-box c bx by bw bh #x0c1110f5)
+         (canvas-fill-rect c (+ bx 4) (+ by 4) (- bw 8) 3 +gold+)
          (put c (+ bx 18) (+ by 14) +gold+
               (format nil "INSPECT (X) [~d/~d] · ~a" (1+ pi-idx) np title))
+         (multiple-value-bind (mc fc) (doc:active-doctrine-counts)
+           (let* ((cw (max 8 (measure-text "M" :font :mono)))
+                  (badge (format nil "CUSTOM DOCTRINES: ~dM / ~dF" mc fc))
+                  (col (cond ((plusp doc:*last-reload-errors*) +lacquer+)
+                             ((plusp (+ mc fc)) +jade+)
+                             (t +muted+))))
+             (put c (- (+ bx bw -18) (* (length badge) cw)) (+ by 14) col badge)))
          (canvas-fill-rect c (+ bx 16) (+ by 38) (- bw 32) 1 +inner+)
          (loop for line in (d:format-sexpr-pretty sexpr) for ry from (+ by 48) by 21
-               while (< ry (+ by bh -62))
+               while (< ry (+ by bh -76))
                do (paint-sexpr-line c (+ bx 20) ry line))
-         (canvas-fill-rect c (+ bx 16) (+ by bh -54) (- bw 32) 1 +inner+)
-         (put c (+ bx 18) (+ by bh -46) +jade+
-              "[Q/E] Cycle S-Expr Page · [A] Export Editable Template · [R] Hot-Reload Doctrines · [B/X] Close")
-         (put c (+ bx 18) (+ by bh -24) +muted+
+         (canvas-fill-rect c (+ bx 16) (+ by bh -72) (- bw 32) 1 +inner+)
+         (let* ((last-msg (or (car (last doc:*last-reload-log*))
+                              "Stock Canon & Mandate Presets active (*read-eval* NIL sandbox)"))
+                (msg-col (if (plusp doc:*last-reload-errors*) +lacquer+ +jade+)))
+           (put c (+ bx 18) (+ by bh -64) msg-col
+                (if (> (length last-msg) 88) (subseq last-msg 0 88) last-msg)))
+         (put c (+ bx 18) (+ by bh -44) +gold+
+              "[Q/E] Page · [A] Export 3-File Kit · [R] Hot-Reload · [Y] Revert Stock · [B/X] Close")
+         (put c (+ bx 18) (+ by bh -23) +muted+
               (format nil "Doctrines Dir: ~a" (namestring (doc:doctrines-dir))))))
       (:ledger (paint-ledger v c x y w h))
       (:clash-prompt
@@ -1755,10 +1768,15 @@
            ((:b :x) (setf (view-mode v) :overland))
            ((:lb :left) (setf (inspect-idx v) (mod (+ (inspect-idx v) (1- np)) np)))
            ((:rb :right) (setf (inspect-idx v) (mod (1+ (inspect-idx v)) np)))
-           (:a (let ((p (doc:export-doctrine-template)))
-                 (setf (status-line v) (format nil "Exported editable Lisp doctrine template: ~a" (namestring p)))))
+           (:a (let ((dir (doc:export-doctrine-library)))
+                 (setf (status-line v) (format nil "Exported 3-file Lisp doctrine starter kit to ~a" (namestring dir)))))
            (:rt (let ((n (doc:reload-custom-doctrines)))
-                  (setf (status-line v) (format nil "Hot-reloaded ~d custom Lisp doctrine(s) safely!" n)))))))
+                  (setf (status-line v)
+                        (if (plusp doc:*last-reload-errors*)
+                            (format nil "Hot-reloaded ~d doctrine(s) with ~d warning(s) — check Inspect!" n doc:*last-reload-errors*)
+                            (format nil "Hot-reloaded ~d custom Lisp doctrine(s) safely!" n)))))
+           (:y (doc:reset-custom-doctrines)
+               (setf (status-line v) "Reverted custom Lisp doctrines to stock Canon presets.")))))
       (:ledger
        (let* ((ph (s:player-house camp)) (pid (s:house-id ph))
               (tab (ledger-tab v))

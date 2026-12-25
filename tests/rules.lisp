@@ -411,6 +411,23 @@
           (s:end-turn-wego scamp)
           (check "Banner standing on enemy supply route plunders Grain & disrupts enemy Morale"
                  (and (> (s:house-grain ph) g0)
-                      (some (lambda (line) (search "SUPPLY RAID" line)) (s:camp-dispatch scamp))))))))))
+                      (some (lambda (line) (search "SUPPLY RAID" line)) (s:camp-dispatch scamp)))))))
+
+  ;; 30. P27 3-File Starter Doctrine Library Export, Hot-Reload & Stock Revert Roundtrip
+  (let ((tdir (merge-pathnames "build/test-doctrines/" (uiop:getcwd))))
+    (defreign.doctrines:reset-custom-doctrines)
+    (multiple-value-bind (dir files) (defreign.doctrines:export-doctrine-library tdir)
+      (declare (ignore dir))
+      (let ((loaded (defreign.doctrines:reload-custom-doctrines tdir)))
+        (multiple-value-bind (mc fc) (defreign.doctrines:active-doctrine-counts)
+          (check "3-file starter doctrine library exports, hot-reloads 2M/2F & evaluates live"
+                 (and (= (length files) 3) (= loaded 4) (= mc 2) (= fc 2)
+                      (eq (defreign.doctrines:eval-mandate-rules (defreign.doctrines:find-custom-mandate-rules :fortify)
+                                                                 :grain 120 :granary-p t :academy-p t :port-p t :wall-level 2 :season :spring)
+                          :terraced-farm))))
+        (defreign.doctrines:reset-custom-doctrines)
+        (multiple-value-bind (mc0 fc0) (defreign.doctrines:active-doctrine-counts)
+          (check "reset-custom-doctrines cleanly reverts back to stock Canon defaults (0M/0F)"
+                 (and (= mc0 0) (= fc0 0))))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
