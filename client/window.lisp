@@ -71,6 +71,7 @@
    (replay-ticks :initform 0 :accessor replay-ticks)
    (chronicle-filter :initform 0 :accessor chronicle-filter) ; 0=All 1=Wars/Duels 2=Cities/Wonders 3=Decrees/Archives
    (canon-lane-filter :initform 0 :accessor canon-lane-filter) ; 0=All 1=Martial 2=Civic 3=Statecraft 4=Omen
+   (court-sort  :initform 0 :accessor court-sort) ; 0=Role 1=CMD 2=VAL 3=GUI 4=STW 5=LOY asc 6=VET wins
    (help-page   :initform 0 :accessor help-page)
    (inspect-idx :initform 0 :accessor inspect-idx)
    (queue-idx   :initform 0 :accessor queue-idx)
@@ -1197,7 +1198,7 @@
             (push (list px py (+ px pw) (+ py ph-w) :radial i) rects)))
         (setf (modal-rects v) rects)))))
 
-(defun ledger-entries (camp tab &optional (canon-lane 0))
+(defun ledger-entries (camp tab &optional (canon-lane 0) (court-sort 0))
   "Return the interactive list of entries for Ledger TAB (0..5)."
   (let* ((ph (s:player-house camp)) (pid (s:house-id ph)))
     (case tab
@@ -1208,7 +1209,24 @@
            (4 (d:canon-techs-by-lane :omen))
            (t d:*canon-techs*)))
       (1 d:*archive-techs*)
-      (2 (append (s:house-officers camp pid) (s:house-captives camp pid)))
+      (2 (let* ((free (copy-list (s:house-officers camp pid)))
+                (caps (copy-list (s:house-captives camp pid)))
+                (sm (mod court-sort 7)))
+           (when (plusp sm)
+             (setf free
+                   (stable-sort free
+                                (case sm
+                                  (1 (lambda (a b) (> (s:officer-cmd a) (s:officer-cmd b))))
+                                  (2 (lambda (a b) (> (s:officer-val a) (s:officer-val b))))
+                                  (3 (lambda (a b) (> (s:officer-gui a) (s:officer-gui b))))
+                                  (4 (lambda (a b) (> (s:officer-stw a) (s:officer-stw b))))
+                                  (5 (lambda (a b) (< (s:officer-loyalty a) (s:officer-loyalty b))))
+                                  (t (lambda (a b)
+                                       (let ((wa (s:officer-wins a)) (wb (s:officer-wins b)))
+                                         (if (= wa wb)
+                                             (> (s:officer-rank a) (s:officer-rank b))
+                                             (> wa wb)))))))))
+           (append free caps)))
       (3 (remove-if (lambda (h) (eql (s:house-id h) pid)) (s:camp-houses camp)))
       (4 (s:house-cities camp pid))
       (5 (s:camp-chronicle camp))
@@ -1219,7 +1237,7 @@
   (let* ((camp (camp v)) (ph (s:player-house camp)) (pid (s:house-id ph))
          (bw (- w 44)) (bh (- h 108)) (bx (+ x 22)) (by (+ y 54))
          (tab (ledger-tab v))
-         (items (ledger-entries camp tab (canon-lane-filter v)))
+         (items (ledger-entries camp tab (canon-lane-filter v) (court-sort v)))
          (cnt (length items))
          (sel (if (plusp cnt) (max 0 (min (1- cnt) (ledger-idx v))) 0))
          (tabs '("CANON (56)" "ARCHIVES" "COURT" "DIPLOMACY" "VICTORY" "CHRONICLE & REPLAY")))
@@ -1465,13 +1483,31 @@
                  (lbtn (+ cx-card 168) (+ cy-card 354) 148 26 "[X] Court Relics" #x1b2624ee +jade+ :x)
                  (lbtn (+ cx-card 14)  (+ cy-card 386) 302 26 "[G] Locate Nearest Ancient Monolith" #x2d2416ee +gold+ :gov))))))
         (2 ;; MORTAL COURT & CAPTIVES
-         (put c (+ bx 18) ry +jade+ "Court · [A] Stipend · [C] Gen · [G] Gov · [L] Lt · [T] Oath (-60C) · [R] Mentor (-45C) · [X] Relic")
+         (put c (+ bx 18) ry +jade+ "Court · [A] Stipend · [C] Gen · [G] Gov · [L] Lt · [T] Oath · [R] Mentor · [X] Relic · [F] Sort")
+         (incf ry 22)
+         ;; RotK X Clickable Mortal Court Sort Ribbon (ROLE / CMD / VAL / GUI / STW / LOY / VET)!
+         (let ((sm (mod (court-sort v) 7))
+               (px (+ bx 18)))
+           (put c px (+ ry 4) +muted+ "Sort [F]:")
+           (incf px 76)
+           (loop for (slbl sidx) in '(("ROLE" 0) ("CMD" 1) ("VAL" 2) ("GUI" 3) ("STW" 4) ("LOY" 5) ("VET" 6)) do
+             (let* ((act-p (= sm sidx))
+                    (pw (+ 18 (* 8 (length slbl)))))
+               (canvas-fill-rect c px ry pw 20 (if act-p +lacquer+ #x18201eee))
+               (canvas-fill-rect c px ry pw 1 (if act-p +gold+ +bronze-hi+))
+               (canvas-fill-rect c px (+ ry 19) pw 1 (if act-p +gold+ +bronze-lo+))
+               (canvas-fill-rect c px ry 1 20 (if act-p +gold+ +bronze-hi+))
+               (canvas-fill-rect c (+ px pw -1) ry 1 20 (if act-p +gold+ +bronze-lo+))
+               (put c (+ px 9) (+ ry 3) (if act-p +gold+ +muted+) slbl)
+               (push (list px ry (+ px pw) (+ ry 20) (cons :court-sort sidx)) rrects)
+               (incf px (+ pw 6)))))
          (incf ry 28)
          (if (null items)
              (put c (+ bx 22) ry +muted+ "No officers in court.")
              (loop for o in items for i from 0
                    for cap-p = (not (null (s:officer-captive-by o)))
                    for is-sel = (= i sel)
+                   for vt = (s:officer-veteran-tier o)
                    for role-tag = (cond
                                     (cap-p "[CAPTIVE]")
                                     ((s:officer-city-id o) "[GOV]    ")
@@ -1483,12 +1519,13 @@
                (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 3) (- bw 334) 22 #x243430ff))
                (push (list (+ bx 14) (- ry 3) (+ bx bw -320) (+ ry 19) i) rrects)
                (put c (+ bx 20) ry (cond (cap-p +bad+) ((< (s:officer-loyalty o) 55) +bad+) (is-sel +gold+) (t +ink+))
-                    (format nil "~a~a ~13a A~2d | C~2d V~2d G~2d S~2d | L~2d~a~a | ~a"
+                    (format nil "~a~a ~13a A~2d | C~2d V~2d G~2d S~2d | L~2d~a~a~a | ~a"
                             (if is-sel "> " "  ") role-tag
                             (s:officer-name o) (s:officer-age o)
                             (s:officer-cmd o) (s:officer-val o) (s:officer-gui o) (s:officer-stw o)
                             (s:officer-loyalty o)
                             (case (s:officer-rank o) (1 " [I]") (2 " [II]") (t ""))
+                            (case vt (1 " [V1]") (2 " [V2]") (t ""))
                             (if (s:officer-oath-ids o) " [OATH]" "")
                             (if (s:officer-relic o) (d:relic-name (d:find-relic (s:officer-relic o))) "No Relic")))
                (incf ry 24)))
@@ -3967,7 +4004,7 @@
       (:ledger
        (let* ((ph (s:player-house camp)) (pid (s:house-id ph))
               (tab (ledger-tab v))
-              (items (ledger-entries camp tab (canon-lane-filter v)))
+              (items (ledger-entries camp tab (canon-lane-filter v) (court-sort v)))
               (cnt (length items))
               (sel (if (plusp cnt) (max 0 (min (1- cnt) (ledger-idx v))) 0))
               (cur (and (plusp cnt) (nth sel items))))
@@ -4091,6 +4128,13 @@
                 (au:play-sfx (if rk :seal :click))
                 (when rk (setf (bust-for v) nil))
                 (setf (status-line v) msg))))
+           (:toggle-focus
+            (when (= tab 2)
+              (let* ((nxt (mod (1+ (court-sort v)) 7))
+                     (lbl (nth nxt '("Role" "Command" "Valor" "Guile" "Stewardship" "Loyalty (Lowest First)" "Veteran Honors"))))
+                (setf (court-sort v) nxt (ledger-idx v) 0 (bust-for v) nil
+                      (status-line v) (format nil "Mortal Court sorted by ~a." lbl))
+                (au:play-sfx :scroll))))
            (:refit-arms
             (cond
               ((and (= tab 2) cur)
@@ -4606,11 +4650,20 @@
             t)
            (rhit
             (let ((idx (fifth rhit)))
-              (if (keywordp idx)
-                  (handle-action v idx)
-                  (if (= (ledger-idx v) idx)
-                      (handle-action v :a)
-                      (progn (setf (ledger-idx v) idx) (au:play-sfx :click) (ui-invalidate v)))))
+              (cond
+                ((keywordp idx)
+                 (handle-action v idx))
+                ((and (consp idx) (eq (car idx) :court-sort))
+                 (let* ((nxt (mod (cdr idx) 7))
+                        (lbl (nth nxt '("Role" "Command" "Valor" "Guile" "Stewardship" "Loyalty (Lowest First)" "Veteran Honors"))))
+                   (setf (court-sort v) nxt (ledger-idx v) 0 (bust-for v) nil
+                         (status-line v) (format nil "Mortal Court sorted by ~a." lbl))
+                   (au:play-sfx :scroll)
+                   (ui-invalidate v)))
+                (t
+                 (if (= (ledger-idx v) idx)
+                     (handle-action v :a)
+                     (progn (setf (ledger-idx v) idx) (au:play-sfx :click) (ui-invalidate v))))))
             t)
            (t (call-next-method)))))
       ;; Left click on Right Drawer Garrisoned Banner / City Toggle Bar!
