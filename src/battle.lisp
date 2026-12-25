@@ -10,7 +10,7 @@
    :bproj :bproj-side :bproj-x :bproj-y :bproj-vx :bproj-vy :bproj-life :bproj-max-life :bproj-fire-p :bproj-powder-p
    :battle :make-battle* :battle-seed :battle-arena :battle-terrain :battle-season :battle-omen :battle-tick
    :battle-att-formation :battle-def-formation :battle-att-ritual :battle-def-ritual
-   :battle-att-morale :battle-def-morale :battle-gate-hp :battle-gate-max-hp :battle-ambush-p :battle-nemesis-p :battle-att-guard-p :battle-def-guard-p
+   :battle-att-morale :battle-def-morale :battle-gate-hp :battle-gate-max-hp :battle-ambush-p :battle-nemesis-p :battle-att-guard-p :battle-def-guard-p :battle-att-scorched-p :battle-def-scorched-p
    :battle-att-ritual-fired :battle-def-ritual-fired :battle-att-ritual-timer :battle-def-ritual-timer
    :battle-att-rally-fired :battle-def-rally-fired :battle-att-rally-timer :battle-def-rally-timer
    :battle-squads :battle-projectiles
@@ -85,6 +85,8 @@
   (nemesis-p nil :type boolean)
   (att-guard-p nil :type boolean)
   (def-guard-p nil :type boolean)
+  (att-scorched-p nil :type boolean)
+  (def-scorched-p nil :type boolean)
   (att-ritual-fired nil :type boolean)
   (def-ritual-fired nil :type boolean)
   (att-ritual-timer 0 :type fixnum)
@@ -169,7 +171,8 @@
                           (att-ritual-shock 0f0) (def-ritual-shock 0f0)
                           (gate-hp-mult 1f0)
                           (wall-level 0)
-                          (ambush-p nil) (nemesis-p nil) (att-guard-p nil) (def-guard-p nil))
+                          (ambush-p nil) (nemesis-p nil) (att-guard-p nil) (def-guard-p nil)
+                          (att-scorched-p nil) (def-scorched-p nil))
   (let* ((omen-shock (if (member omen '(:amber-comet :blood-eclipse)) 6f0 0f0))
          ;; Overland Tactical Geography in :field battles (Forest Cover +15% Def HP, High Ground +12% Def ATK)!
          (terr-def-hp (if (and (eq arena :field) (eq terrain :forest)) 1.15f0 1.0f0))
@@ -201,6 +204,7 @@
      :att-morale a-mor :def-morale d-mor :att-init-hp a-hp :def-init-hp d-hp
      :gate-hp gate :gate-max-hp gate :ambush-p (and ambush-p t) :nemesis-p (and nemesis-p t)
      :att-guard-p (and att-guard-p t) :def-guard-p (and def-guard-p t)
+     :att-scorched-p (and att-scorched-p t) :def-scorched-p (and def-scorched-p t)
      :squads all
      :log (list (if ambush-p
                     (format nil "AMBUSH! ~a (~a) strikes ~a (~a) from hidden cover (-12% foe morale)!"
