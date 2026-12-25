@@ -10,7 +10,7 @@
    :bproj :bproj-side :bproj-x :bproj-y :bproj-vx :bproj-vy :bproj-life :bproj-max-life :bproj-fire-p :bproj-powder-p
    :battle :make-battle* :battle-seed :battle-arena :battle-terrain :battle-season :battle-omen :battle-tick
    :battle-att-formation :battle-def-formation :battle-att-ritual :battle-def-ritual
-   :battle-att-morale :battle-def-morale :battle-gate-hp :battle-gate-max-hp :battle-ambush-p
+   :battle-att-morale :battle-def-morale :battle-gate-hp :battle-gate-max-hp :battle-ambush-p :battle-nemesis-p
    :battle-att-ritual-fired :battle-def-ritual-fired :battle-att-ritual-timer :battle-def-ritual-timer
    :battle-att-rally-fired :battle-def-rally-fired :battle-att-rally-timer :battle-def-rally-timer
    :battle-squads :battle-projectiles
@@ -82,6 +82,7 @@
   (gate-hp 0f0 :type single-float)
   (gate-max-hp 0f0 :type single-float)
   (ambush-p nil :type boolean)
+  (nemesis-p nil :type boolean)
   (att-ritual-fired nil :type boolean)
   (def-ritual-fired nil :type boolean)
   (att-ritual-timer 0 :type fixnum)
@@ -166,7 +167,7 @@
                           (att-ritual-shock 0f0) (def-ritual-shock 0f0)
                           (gate-hp-mult 1f0)
                           (wall-level 0)
-                          (ambush-p nil))
+                          (ambush-p nil) (nemesis-p nil))
   (let* ((omen-shock (if (member omen '(:amber-comet :blood-eclipse)) 6f0 0f0))
          ;; Overland Tactical Geography in :field battles (Forest Cover +15% Def HP, High Ground +12% Def ATK)!
          (terr-def-hp (if (and (eq arena :field) (eq terrain :forest)) 1.15f0 1.0f0))
@@ -196,7 +197,7 @@
      :def-ritual-shock (+ (float def-ritual-shock 1f0) omen-shock)
      :att-cmd att-cmd :def-cmd def-cmd :att-val att-val :def-val def-val :att-gui att-gui :def-gui def-gui
      :att-morale a-mor :def-morale d-mor :att-init-hp a-hp :def-init-hp d-hp
-     :gate-hp gate :gate-max-hp gate :ambush-p (and ambush-p t)
+     :gate-hp gate :gate-max-hp gate :ambush-p (and ambush-p t) :nemesis-p (and nemesis-p t)
      :squads all
      :log (list (if ambush-p
                     (format nil "AMBUSH! ~a (~a) strikes ~a (~a) from hidden cover (-12% foe morale)!"
