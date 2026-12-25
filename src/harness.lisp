@@ -352,6 +352,12 @@
                 ((eq tr :vassal) (s:demand-tribute camp rid))
                 ((and (eq tr :alliance) (>= (s:house-coin ph) 180))
                  (s:call-ally-to-war camp rid))
+                ((and (member tr '(:peace :trade))
+                      (>= (s:house-coin ph) 260)
+                      (< (length (s:house-kinship-ids ph)) 2)
+                      (plusp rc)
+                      (not (member rid (s:house-kinship-ids ph))))
+                 (s:royal-marriage-pact camp rid))
                 ((and (eq tr :trade) (>= (s:house-coin ph) 240))
                  (s:propose-alliance camp rid))
                 ((and (eq tr :war) (>= active-wars 2) (<= rc 1) (>= (length cities) 2))
@@ -525,6 +531,7 @@
                     :oaths oaths
                     :market-trades market-trades
                     :veterans veterans
+                    :kinships (length (s:house-kinship-ids (s:player-house camp)))
                     :ms-total (round elapsed-ms)
                     :ms-per-turn (/ elapsed-ms turns-run))))))
 
@@ -548,7 +555,7 @@
         (tot-turns 0) (tot-battles 0) (rows nil))
     (format t "~&=== DEFREIGN 4-Culture Matrix (~d seeds x 4 cultures, max ~d turns) ===~%" count max-turns)
     (dolist (cul '(:river-bureaucrats :steppe-horselords :mountain-smiths :marsh-starseers))
-      (let ((m 0) (h 0) (a 0) (sc 0) (df 0) (tsum 0) (bsum 0) (osum 0) (msum 0) (vsum 0))
+      (let ((m 0) (h 0) (a 0) (sc 0) (df 0) (tsum 0) (bsum 0) (osum 0) (msum 0) (vsum 0) (ksum 0))
         (dotimes (i count)
           (let* ((seed (+ 7000 (* i 37)))
                  (res (run-bot-campaign :seed seed :player-culture cul :max-turns max-turns)))
@@ -557,6 +564,7 @@
             (incf osum (or (getf res :oaths) 0))
             (incf msum (or (getf res :market-trades) 0))
             (incf vsum (or (getf res :veterans) 0))
+            (incf ksum (or (getf res :kinships) 0))
             (incf tot-turns (getf res :turn))
             (incf tot-battles (getf res :battles))
             (case (getf res :victory)
@@ -567,10 +575,10 @@
               (t (incf df)))))
         (let ((win-pct (floor (* 100 (+ m h a sc)) (max 1 count)))
               (avg-t (/ (float tsum 1.0) (float (max 1 count) 1.0))))
-          (format t "  ~18a | Win=~3d% (~2dM ~2dH ~2dA ~2dS ~2dD) | AvgT=~5,1f | Battles=~5d | Oaths=~3d | Mkt=~3d | Vets=~3d~%"
-                  cul win-pct m h a sc df avg-t bsum osum msum vsum)
+          (format t "  ~18a | Win=~3d% (~2dM ~2dH ~2dA ~2dS ~2dD) | AvgT=~5,1f | B=~5d | Oath=~3d | Mkt=~3d | Vet=~3d | Kin=~2d~%"
+                  cul win-pct m h a sc df avg-t bsum osum msum vsum ksum)
           (push (list :culture cul :win-pct win-pct :mandate m :hegemony h :ascendancy a :score sc :defeat df
-                      :avg-turns avg-t :battles bsum :oaths osum :market-trades msum :veterans vsum)
+                      :avg-turns avg-t :battles bsum :oaths osum :market-trades msum :veterans vsum :kinships ksum)
                 rows))))
     (let* ((el (/ (float (- (get-internal-real-time) t0) 1.0d0)
                   (float internal-time-units-per-second 1.0d0)))
