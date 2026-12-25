@@ -397,6 +397,21 @@
               (r:draw-box surf *tex-wood*  (- sx 7f0) sy (+ z0 4f0) 2f0 2f0 42f0 146 120 84)))))
        ;; Tall command standard + gilded bronze finial + gold trim stripe + warm flickering torch sprite
        (let ((oath-p (s:army-oath-bonus-p camp a)))
+         ;; Entrenched Field Camp: 3D octagonal timber log palisade ring + sharpened corner stakes + glowing camp watch-fire!
+         (when (s:army-entrenched-p a)
+           (let ((prad 48f0))
+             (dotimes (pi-i 6)
+               (let* ((pi-j (if (= pi-i 5) 0 (1+ pi-i)))
+                      (x0 (+ wx (* prad (aref r:*hex-cos* pi-i))))
+                      (y0 (+ wy (* prad (aref r:*hex-sin* pi-i))))
+                      (x1 (+ wx (* prad (aref r:*hex-cos* pi-j))))
+                      (y1 (+ wy (* prad (aref r:*hex-sin* pi-j)))))
+                 (r:draw-line-3d surf *tex-wood* x0 y0 (+ z0 9f0) x1 y1 (+ z0 9f0) 8f0 134 98 62)
+                 (r:draw-box surf *tex-wood* x0 y0 z0 6f0 6f0 18f0 112 80 50)))
+             ;; Glowing camp watch-fire brazier & flickering amber flame at the south gate!
+             (r:draw-box surf *tex-stone* wx (+ wy 34f0) z0 11f0 11f0 6f0 96 92 86)
+             (r:sprite surf *tex-mist* wx (+ wy 34f0) (+ z0 14f0 (* 2.5f0 (sin (* anim-phase 7f0))))
+                       26f0 255 164 62 :mode :add :alpha 210)))
          (r:draw-box surf *tex-wood* wx wy z0 5f0 5f0 82f0 118 92 66)
          (r:draw-cone surf *tex-rock* wx wy (+ z0 82f0) 7f0 10f0 238 198 94)
          (r:draw-box surf *tex-cloth* (+ wx 18f0) wy (+ z0 52f0 bob) 32f0 5f0 24f0 cr cg cb)
