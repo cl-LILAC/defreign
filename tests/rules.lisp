@@ -1013,6 +1013,56 @@
                         (or (< (s:house-coin rival) 300) (> (length (s:house-armies rcamp rid)) a0))
                         (eq f-water :river-barge)
                         (eq f-cnt :crane-wing))))))
+
+      ;; 64. P88 Deep Save/Load v2 Completeness, Bit-Exact Continuation & *READ-EVAL* NIL Safety
+      (let* ((sc1 (s:make-campaign* :seed 424242))
+             (ph1 (s:player-house sc1))
+             (pid (s:house-id ph1))
+             (st  (find :settler (s:house-armies sc1 pid) :key #'s:army-kind))
+             (cap (s:found-city sc1 (s:army-id st)))
+             (ban (find :banner (s:house-armies sc1 pid) :key #'s:army-kind))
+             (spath "build/test-deep-save.lisp")
+             (bad-path "build/test-malicious-save.lisp"))
+        ;; Run 12 turns to populate treaties, chronicle, snapshots, omens & AI expansion
+        (dotimes (i 12) (s:end-turn-wego sc1))
+        ;; Put banner far from city with custom raided supply=42 & claim a remote Frontier Fort hex
+        (let* ((wm1 (s:camp-map sc1))
+               (fhx (w:hex-at wm1 2 2)))
+          (setf (w:hex-owner fhx) pid
+                (w:hex-improvement fhx) :frontier-fort
+                (w:hex-battle-memorial fhx) "Y4 Autumn: Deep Audit Stele"
+                (s:city-besieged-turns cap) 2
+                (s:army-q ban) 45 (s:army-r ban) 29 (s:army-supply ban) 42
+                (s:camp-dispatch sc1) (list "Saved Dispatch Notice")))
+        (s:save-campaign sc1 spath)
+        (let* ((sc2 (s:load-campaign spath))
+               (fhx2 (w:hex-at (s:camp-map sc2) 2 2))
+               (ban2 (s:find-army sc2 (s:army-id ban)))
+               (cap2 (s:find-city sc2 (s:city-id cap)))
+               (bes2 (s:city-besieged-turns cap2))
+               (sup2 (s:army-supply ban2))
+               (dsp2 (first (s:camp-dispatch sc2))))
+          ;; Advance both original and reloaded campaigns 8 more WeGo turns -> bit-identical RNG & state!
+          (dotimes (i 8)
+            (s:end-turn-wego sc1)
+            (s:end-turn-wego sc2))
+          ;; Verify *read-eval* NIL rejects #. in save files
+          (with-open-file (out bad-path :direction :output :if-exists :supersede)
+            (write-string "(:defreign-save 2 :seed #.(error \"eval-executed\"))" out))
+          (let ((rejected-p (handler-case (progn (s:load-campaign bad-path) nil)
+                              (reader-error () t)
+                              (error () nil))))
+            (check "Deep Save/Load v2 preserves fort ownership, raided supply, dispatch, 8-turn bit-exact continuation & rejects #."
+                   (and (eql (w:hex-owner fhx2) pid)
+                        (eq (w:hex-improvement fhx2) :frontier-fort)
+                        (string= (w:hex-battle-memorial fhx2) "Y4 Autumn: Deep Audit Stele")
+                        (= bes2 2)
+                        (= sup2 42)
+                        (string= dsp2 "Saved Dispatch Notice")
+                        (= (d:rng-state (s::camp-rng sc1)) (d:rng-state (s::camp-rng sc2)))
+                        (= (s:house-score sc1 (s:player-house sc1)) (s:house-score sc2 (s:player-house sc2)))
+                        (= (length (s:camp-cities sc1)) (length (s:camp-cities sc2)))
+                        rejected-p)))))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
