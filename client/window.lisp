@@ -640,11 +640,15 @@
          (incf ry 22)
          (if (s:house-relics ph)
              (dolist (rid (s:house-relics ph))
-               (let ((rd (d:find-relic rid)))
+               (let* ((rd (d:find-relic rid))
+                      (bearer (find rid (s:house-officers camp pid) :key #'s:officer-relic)))
                  (when (and rd (< ry (+ by bh -38)))
-                   (put c (+ bx 24) ry +jade+ (format nil "- ~a (C+~d V+~d G+~d S+~d): ~a"
-                                                     (d:relic-name rd) (d:relic-cmd rd) (d:relic-val rd)
-                                                     (d:relic-gui rd) (d:relic-stw rd) (d:relic-lore rd)))
+                   (put c (+ bx 24) ry (if bearer +gold+ +jade+)
+                        (format nil "- ~a [~a] (C+~d V+~d G+~d S+~d): ~a"
+                                (d:relic-name rd)
+                                (if bearer (format nil "Equipped: ~a" (s:officer-name bearer)) "Vault")
+                                (d:relic-cmd rd) (d:relic-val rd)
+                                (d:relic-gui rd) (d:relic-stw rd) (d:relic-lore rd)))
                    (incf ry 20))))
              (put c (+ bx 24) ry +muted+ "No relics recovered yet. Send Banner Armies to glowing Ancient Monoliths.")))
         (2 ;; MORTAL COURT & CAPTIVES
@@ -1461,7 +1465,7 @@
              (rw (+ 26 (* (length res-txt) cw))))
         (put c (- (+ x w) rw) (+ y 18) +ink+ res-txt))
       ;; Compact Active Research Progress Pill + Clickable Actionable Queue Pill on top-left of 3D viewport
-      (when (eq (view-mode v) :overland)
+      (when (and (eq (view-mode v) :overland) (zerop (wego-anim v)))
         (when (s:house-active-tech ph)
           (let* ((td (d:find-tech (s:house-active-tech ph)))
                  (pct (if td (min 100 (floor (* 100 (s:house-tech-progress ph)) (max 1 (d:tech-cost td)))) 0)))
@@ -1515,6 +1519,17 @@
         (unless (member (view-mode v) '(:clash-prompt :battle-result :dilemma :dispatch :inspect :help :victory :ledger :city-build :new-campaign :save-slots))
           (let ((dw (min 340 (floor (* w 34) 100))))
             (paint-side-drawer v c (- (+ x w) dw 10) (+ y 52) dw (- h 106)))))
+
+    ;; Floating WeGo Simultaneous Season Resolution Ribbon (when armies are marching!)
+    (when (plusp (wego-anim v))
+      (let* ((rw 440) (rx (+ x (floor (- w 340 rw) 2))) (ry (+ y 54))
+             (pct (min 100 (round (* 100f0 (wego-anim v))))))
+        (lacquer-box c rx ry rw 44 #x181410f2)
+        (canvas-fill-rect c (+ rx 4) (+ ry 4) (- rw 8) 2 +gold+)
+        (put c (+ rx 16) (+ ry 10) +gold+
+             (format nil "WEGO RESOLUTION · YEAR ~d ~a · MARCHING..."
+                     (s:camp-year camp) (string-upcase (d:season-label (s:camp-season camp)))))
+        (paint-bar c (+ rx 16) (+ ry 30) (- rw 32) 8 pct +gold+)))
 
     ;; Direct Tile Placement HUD Banner
     (when (and (eq (view-mode v) :place-tile) (place-city-id v))
@@ -1790,31 +1805,36 @@
                  (setf (view-mode v) :overland
                        (status-line v) (format nil "Gliding camera to ~a." (s:city-name cur))))))))
            (:x
-            (when cur
-              (case tab
-                (2
-                 (if (s:officer-captive-by cur)
-                     (progn (s:resolve-captive camp (s:officer-id cur) :ransom)
-                            (setf (status-line v) (format nil "Ransomed ~a for +180 Coin!" (s:officer-name cur))))
-                     (let ((rels (s:house-relics ph)))
-                       (if rels
-                           (let* ((pos (position (s:officer-relic cur) rels))
-                                  (nxt (if (null pos) (first rels)
-                                           (if (< (1+ pos) (length rels)) (nth (1+ pos) rels) nil))))
-                             (s:equip-relic camp (s:officer-id cur) nxt)
-                             (setf (status-line v) (format nil "~a equipped Relic: ~a." (s:officer-name cur)
-                                                           (if nxt (d:relic-name (d:find-relic nxt)) "None"))))
-                           (setf (status-line v) "No recovered Relics in vault yet.")))))
-                (3
-                 (let* ((cur-tr (s:house-treaty-with camp pid (s:house-id cur)))
-                        (nxt (if (eq cur-tr :war) :peace :war)))
-                   (s:set-treaty camp pid (s:house-id cur) nxt)
-                   (setf (status-line v) (format nil "~a with ~a!" (if (eq nxt :war) "Declared WAR" "Signed PEACE") (s:house-name cur)))))
-                (4
-                 (setf (build-city-id v) (s:city-id cur)
-                       (build-idx v) 0
-                       (view-mode v) :city-build
-                       (status-line v) (format nil "Opened City Build Queue for ~a." (s:city-name cur)))))))
+            (cond
+              ((= tab 1)
+               ;; [X] on Archives jumps straight to Mortal Court to equip recovered Relics!
+               (setf (ledger-tab v) 2 (ledger-idx v) 0)
+               (au:play-sfx :click))
+              (cur
+               (case tab
+                 (2
+                  (if (s:officer-captive-by cur)
+                      (progn (s:resolve-captive camp (s:officer-id cur) :ransom)
+                             (setf (status-line v) (format nil "Ransomed ~a for +180 Coin!" (s:officer-name cur))))
+                      (let ((rels (s:house-relics ph)))
+                        (if rels
+                            (let* ((pos (position (s:officer-relic cur) rels))
+                                   (nxt (if (null pos) (first rels)
+                                            (if (< (1+ pos) (length rels)) (nth (1+ pos) rels) nil))))
+                              (s:equip-relic camp (s:officer-id cur) nxt)
+                              (setf (status-line v) (format nil "~a equipped Relic: ~a." (s:officer-name cur)
+                                                            (if nxt (d:relic-name (d:find-relic nxt)) "None"))))
+                            (setf (status-line v) "No recovered Relics in vault yet.")))))
+                 (3
+                  (let* ((cur-tr (s:house-treaty-with camp pid (s:house-id cur)))
+                         (nxt (if (eq cur-tr :war) :peace :war)))
+                    (s:set-treaty camp pid (s:house-id cur) nxt)
+                    (setf (status-line v) (format nil "~a with ~a!" (if (eq nxt :war) "Declared WAR" "Signed PEACE") (s:house-name cur)))))
+                 (4
+                  (setf (build-city-id v) (s:city-id cur)
+                        (build-idx v) 0
+                        (view-mode v) :city-build
+                        (status-line v) (format nil "Opened City Build Queue for ~a." (s:city-name cur))))))))
            (:zoom-out ;; [C] Promote Court Officer to Banner General on Tab 2!
             (when (and (= tab 2) cur (null (s:officer-captive-by cur)))
               (let* ((cur-a (s:army-at camp (cur-q v) (cur-r v)))
