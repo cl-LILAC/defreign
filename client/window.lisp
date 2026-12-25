@@ -424,6 +424,10 @@
        (when (and off (s:officer-relic off) (s:house-has-tech-p (s:player-house camp) :relic-sanctuaries))
          (put c (+ x 14) row +gold+ "Sanctuary Aura: +5G +5C +4L +1Loy")
          (incf row 20))
+       (let ((gperk (s:governor-trait-perk-summary camp ct)))
+         (when gperk
+           (put c (+ x 14) row +jade+ (format nil "Gov Perks: ~a" gperk))
+           (incf row 20)))
        (put c (+ x 14) row +muted+ "City & Commandery Queue:") (incf row 20)
        (if (s:city-queue ct)
            (dolist (qi (subseq (s:city-queue ct) 0 (min 3 (length (s:city-queue ct)))))
