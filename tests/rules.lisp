@@ -906,6 +906,30 @@
                     (eq (b:battle-winner bw) (b:battle-winner bs))
                     (= (b:battle-tick bw) (b:battle-tick bs))
                     (= (b:battle-att-morale bw) (b:battle-att-morale bs)))))
+
+      ;; 58. P75 Battlefield Loyalty Coupling & Emergency Garrison Levy (-140C)
+      (let* ((lcamp (s:make-campaign* :seed 20261224))
+             (ph (s:player-house lcamp))
+             (pid (s:house-id ph))
+             (st (find :settler (s:house-armies lcamp pid) :key #'s:army-kind))
+             (cap (s:found-city lcamp (s:army-id st)))
+             (ban (find :banner (s:house-armies lcamp pid) :key #'s:army-kind))
+             (gen (s:find-officer lcamp (s:army-general-id ban))))
+        (setf (s:house-coin ph) 300
+              (s:army-q ban) (s:city-q cap) (s:army-r ban) (s:city-r cap)
+              (s:officer-loyalty gen) 70)
+        (let* ((sq0 (length (s:army-squads ban)))
+               (lev (s:levy-emergency-squad lcamp (s:city-id cap)))
+               (sq1 (length (s:army-squads ban)))
+               (c1 (s:house-coin ph))
+               ;; Simulate a victorious clash -> General loyalty rises +4..+6!
+               (bat (b:make-battle* :seed 77 :arena :field :att-squads '(:bastion-pike :bastion-pike :bastion-pike) :def-squads '(:bronze-spear)))
+               (cl (s::make-pending-clash :att-army-id (s:army-id ban) :def-army-id nil :city-id nil
+                                          :q (s:city-q cap) :r (s:city-r cap) :battle bat)))
+          (push cl (s:camp-pending-clashes lcamp))
+          (s:apply-battle-outcome lcamp cl)
+          (check "Emergency Garrison Levy spends 140C & reinforces Banner; battle victory boosts officer Loyalty"
+                 (and lev (= c1 160) (= sq1 (1+ sq0)) (>= (s:officer-loyalty gen) 74)))))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

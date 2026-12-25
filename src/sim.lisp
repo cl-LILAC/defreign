@@ -33,7 +33,7 @@
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
-   :found-city :queue-city-build :rush-city-queue :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :assign-lieutenant
+   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :assign-lieutenant
    :order-army-march :set-army-formation :set-army-ritual :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :demand-tribute :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
    ;; WeGo Turn & Battle resolution
@@ -1524,16 +1524,15 @@
                   (l2 (and (army-lt2-id att) (find-officer camp (army-lt2-id att)))))
               (when ag
                 (incf (officer-wins ag))
-                (when (and (eq (b:battle-duel-state bat) :done)
-                           (eq (b:battle-duel-winner bat) :attacker))
-                  (incf (officer-duels ag)))
-                (when dc (incf (officer-sieges ag)))
-                (setf (officer-cmd ag) (min 99 (+ (officer-cmd ag) 2))
-                      (officer-val ag) (min 99 (+ (officer-val ag)
-                                                  (if (and (eq (b:battle-duel-state bat) :done)
-                                                           (eq (b:battle-duel-winner bat) :attacker)) 4 2)))))
-              (when l1 (incf (officer-wins l1)) (setf (officer-cmd l1) (min 99 (+ (officer-cmd l1) 1)) (officer-gui l1) (min 99 (+ (officer-gui l1) 1))))
-              (when l2 (incf (officer-wins l2)) (setf (officer-cmd l2) (min 99 (+ (officer-cmd l2) 1)) (officer-gui l2) (min 99 (+ (officer-gui l2) 1))))))
+                (let ((duel-win (and (eq (b:battle-duel-state bat) :done)
+                                     (eq (b:battle-duel-winner bat) :attacker))))
+                  (when duel-win (incf (officer-duels ag)))
+                  (when dc (incf (officer-sieges ag)))
+                  (setf (officer-cmd ag) (min 99 (+ (officer-cmd ag) 2))
+                        (officer-val ag) (min 99 (+ (officer-val ag) (if duel-win 4 2)))
+                        (officer-loyalty ag) (min 100 (+ (officer-loyalty ag) (if (or duel-win dc) 6 4))))))
+              (when l1 (incf (officer-wins l1)) (setf (officer-cmd l1) (min 99 (+ (officer-cmd l1) 1)) (officer-gui l1) (min 99 (+ (officer-gui l1) 1)) (officer-loyalty l1) (min 100 (+ (officer-loyalty l1) 3))))
+              (when l2 (incf (officer-wins l2)) (setf (officer-cmd l2) (min 99 (+ (officer-cmd l2) 1)) (officer-gui l2) (min 99 (+ (officer-gui l2) 1)) (officer-loyalty l2) (min 100 (+ (officer-loyalty l2) 3))))))
           (when def
             (when (and (b:battle-captured-p bat) (army-general-id def) att)
               (let ((g (find-officer camp (army-general-id def))))
@@ -1579,17 +1578,57 @@
                           (camp-dispatch camp))))))))
         ;; Defender won
         (progn
-          (when def (setf (army-squads def) (or (b:battle-surviving-squads bat :def) '(:bronze-spear))))
+          (when def
+            (setf (army-squads def) (or (b:battle-surviving-squads bat :def) '(:bronze-spear)))
+            (let ((dg (and (army-general-id def) (find-officer camp (army-general-id def)))))
+              (when dg (incf (officer-wins dg)) (setf (officer-loyalty dg) (min 100 (+ (officer-loyalty dg) 4))))))
           (when dc (incf (city-besieged-turns dc)))
           (when att
             (setf (army-q att) (army-prev-q att) (army-r att) (army-prev-r att)
                   (army-target-q att) nil (army-target-r att) nil
                   (army-morale att) (max 25 (- (army-morale att) 30)))
+            (let ((ag (and (army-general-id att) (find-officer camp (army-general-id att)))))
+              (when ag
+                (setf (officer-loyalty ag)
+                      (max 10 (- (officer-loyalty ag) (if (officer-has-trait-p ag :proud) 6 3))))))
             (push (format nil "~a was repulsed at (~d,~d) and fell back." (army-name att) (clash-q clash) (clash-r clash))
                   (camp-dispatch camp)))))
     (setf (camp-pending-clashes camp) (remove clash (camp-pending-clashes camp)))
     (refresh-supply-tethers camp)
     bat))
+
+(defun levy-emergency-squad (camp city-id &key (cost 140))
+  "Spend COST Coin to immediately rally an Era-appropriate Infantry squad into a garrison Banner at CITY-ID."
+  (let* ((c (find-city camp city-id))
+         (h (and c (find-house camp (city-house-id c)))))
+    (when (and c h (>= (house-coin h) cost))
+      (let* ((hid (house-id h))
+             (udef (or (d:best-unit-for-arm :infantry (house-techs h)) (d:find-unit :bronze-spear)))
+             (existing (find-if (lambda (a)
+                                  (and (eql (army-house-id a) hid)
+                                       (eq (army-kind a) :banner)
+                                       (< (length (army-squads a)) 6)
+                                       (<= (w:hex-distance (city-q c) (city-r c) (army-q a) (army-r a)) 1)))
+                                (camp-armies camp))))
+        (decf (house-coin h) cost)
+        (if existing
+            (progn
+              (setf (army-squads existing) (append (army-squads existing) (list (d:unit-id udef)))
+                    (army-morale existing) (min 100 (+ (army-morale existing) 10)))
+              (refresh-supply-tethers camp)
+              existing)
+            (let* ((g (spawn-officer camp hid :role :general))
+                   (na (make-army :id (fresh-id camp)
+                                  :name (format nil "~a Garrison" (city-name c))
+                                  :house-id hid :kind :banner
+                                  :q (city-q c) :r (city-r c) :prev-q (city-q c) :prev-r (city-r c)
+                                  :general-id (officer-id g)
+                                  :squads (list (d:unit-id udef) :bronze-spear)
+                                  :formation (d:culture-formation (d:find-culture (house-culture-id h))))))
+              (setf (officer-army-id g) (army-id na))
+              (push na (camp-armies camp))
+              (refresh-supply-tethers camp)
+              na))))))
 
 (defun complete-city-build (camp c item)
   (let* ((bid (car item)) (coords (cdr item))
