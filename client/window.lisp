@@ -818,7 +818,22 @@
              (canvas-fill-rect c (+ rx hw -1) row 1 24 +bronze-lo+)
              (put c (+ rx 8) (+ row 4) +jade+ "[L] Commands")
              (push (list rx row (+ rx hw) (+ row 24) :lt) (tax-toggle-rect v))))
-         (incf row 28))
+         (incf row 28)
+         (when (< row (+ y h -222))
+           (let* ((loy-low (and off (< (s:officer-loyalty off) 65)))
+                  (rbg (if loy-low #x163226ff #x1b2722ff))
+                  (rfg (if loy-low +ok+ +gold+))
+                  (rlbl (if (< (s:city-pop ct) 9)
+                            "[B] Granary Relief (-65G · +Pop +14L)"
+                            "[B] Granary Relief (-65G · +28P +14L)")))
+             (canvas-fill-rect c (+ x 14) row (- w 28) 24 rbg)
+             (canvas-fill-rect c (+ x 14) row (- w 28) 1 (if loy-low +ok+ +bronze-hi+))
+             (canvas-fill-rect c (+ x 14) (+ row 23) (- w 28) 1 +bronze-lo+)
+             (canvas-fill-rect c (+ x 14) row 1 24 (if loy-low +ok+ +bronze-hi+))
+             (canvas-fill-rect c (+ x w -15) row 1 24 +bronze-lo+)
+             (put c (+ x 18) (+ row 4) rfg rlbl)
+             (push (list (+ x 14) row (+ x w -14) (+ row 24) :field-rations) (tax-toggle-rect v))
+             (incf row 28))))
        (when (< row (+ y h -202))
          (put c (+ x 14) row +jade+ "[X] Inspect Governor Mandate Lisp")))
       (hx
@@ -2518,9 +2533,9 @@
             (incf ry 8)
             (brass-divider c (+ bx 20) ry (- bw 40)) (incf ry 8)
             (put-serif c (+ bx 20) ry +gold+ "Hybrid Mouse & Quick-Stance Shortcuts" :style :head) (incf ry 23)
-            (put c (+ bx 20) ry +muted+ "- Click any 3D hex or the Continent Mini-Map to glide smoothly; Right-Drag orbits & tilts freely.") (incf ry 20)
+            (put c (+ bx 20) ry +muted+ "- Click any 3D hex, Era Medallion, or Mini-Map to glide/jump; Right-Drag orbits & tilts freely.") (incf ry 20)
             (put c (+ bx 20) ry +muted+ "- All 6 Ledger tabs, War Council, Battle Playback, Tile Architect, Build Queue & Inspect are clickable!") (incf ry 20)
-            (put c (+ bx 20) ry +muted+ "- [F] Toggle Banner/City · [T] Tribute / Road-Bridge / Court Oath / Spy · [G] Entrench / Auto-Counter."))
+            (put c (+ bx 20) ry +muted+ "- [F] Banner/City · [G] Entrench/Counter · [U] Forced March · [B] Rations/Granary · [T] Tax/Road/Oath/Spy."))
            (1
             (put-serif c (+ bx 20) ry +gold+ "Formation Counter-Triangle (+18% Attack & Morale Advantage)" :style :head) (incf ry 24)
             (put c (+ bx 24) ry +jade+ "MAIN LINE:   Crane Wing  >  Iron Wedge  >  Tortoise Wall  >  Crane Wing") (incf ry 21)
@@ -2542,11 +2557,11 @@
             (put-serif c (+ bx 20) ry +gold+ "4 Prepared Battle Rituals (Astrologer / Arch-Diviner Lieutenants)" :style :head) (incf ry 22)
             (put c (+ bx 24) ry +muted+ "Wind-Fire (scorch) · Freeze-Ford (chill) · Soothe-Panic (rally morale) · Battle-Fog (shield arrows)"))
            (t
-            (put-serif c (+ bx 20) ry +gold+ "Statecraft, Intrigue, Bandits, Field Engineers & Festivals" :style :head) (incf ry 23)
-            (dolist (ll '("- Spy Intrigue [T]: Diplomacy Spymaster (-90C) scouts, drops Gov Loy -18 & sparks City Defection (<32)!"
-                          "- Oath & Academy:  [T] Peach-Garden Banquet (-60C) forges Sworn Oaths; Academy trains Laureates (+7 stats)."
-                          "- Frontier Outlaws: Bandit Camps raid nearby (-8G/-6C); storm w/ Banner for +95C/+50G/+15L/+1 Win bounty!"
-                          "- Field Engineers: [T] on Banner paves Stone Roads or permanent Arched Moon Bridges (-45S -35C); Festivals!"))
+            (put-serif c (+ bx 20) ry +gold+ "Statecraft, Mentorship, Logistics, Bandits & Festivals" :style :head) (incf ry 23)
+            (dolist (ll '("- Coalition & Vassals: [C] Ally Call-to-Arms (-60C) · [L] Integrate Vassal (-200C) · [T] Spy Intrigue (-90C)!"
+                          "- Court Craft (Tab 2): [T] Oath Banquet (-60C) · [R] Elder Mentorship (-45C, +4/+2 & Trait) · Academy Laureates!"
+                          "- Banner Logistics: [U] Forced March (+1 Hex, -20G) · [B] Field Rations (-55C) or City Granary Relief (-65G)!"
+                          "- Field & Frontier: [T] Pave Road/Moon Bridge (-45S -35C) · Storm Bandit Camps (+95C/+50G/+15L) · Festivals!"))
               (put c (+ bx 24) ry +ink+ ll)
               (incf ry 21))
             (incf ry 6)
@@ -4101,12 +4116,20 @@
                 (au:play-sfx (if on :horn :click))
                 (setf (dirty-3d v) t (status-line v) msg)))))
          (:field-rations
-          (let ((a (s:army-at camp (cur-q v) (cur-r v)))
-                (pid (s:house-id (s:player-house camp))))
-            (when (and a (eq (s:army-kind a) :banner) (eql (s:army-house-id a) pid))
-              (multiple-value-bind (ok msg) (s:requisition-field-rations camp (s:army-id a))
-                (au:play-sfx (if ok :coin :click))
-                (setf (status-line v) msg)))))
+          (let* ((ct (s:city-at camp (cur-q v) (cur-r v)))
+                 (a (s:army-at camp (cur-q v) (cur-r v)))
+                 (pid (s:house-id (s:player-house camp)))
+                 (show-city-p (and ct (or (null a) (focus-city-p v)))))
+            (cond
+              ((and show-city-p (eql (s:city-house-id ct) pid))
+               (multiple-value-bind (ok msg) (s:open-granary-relief camp (s:city-id ct))
+                 (au:play-sfx (if ok :festival :click))
+                 (when ok (setf (bust-for v) nil (dirty-3d v) t))
+                 (setf (status-line v) msg)))
+              ((and a (eq (s:army-kind a) :banner) (eql (s:army-house-id a) pid))
+               (multiple-value-bind (ok msg) (s:requisition-field-rations camp (s:army-id a))
+                 (au:play-sfx (if ok :coin :click))
+                 (setf (status-line v) msg))))))
          (:tax
           (let* ((ct (s:city-at camp (cur-q v) (cur-r v)))
                  (a (s:army-at camp (cur-q v) (cur-r v)))
