@@ -248,12 +248,22 @@
       (r:draw-box surf *tex-stone* (- wx 66f0) (+ wy 42f0) (+ z0 8f0) 14f0 14f0 50f0 214 206 186)
       (r:draw-cone surf *tex-roof* (- wx 66f0) (+ wy 42f0) (+ z0 58f0) 13f0 14f0 168 62 48)
       (r:sprite surf *tex-mist* (- wx 66f0) (+ wy 42f0) (+ z0 70f0) 38f0 255 206 96 :mode :add :alpha 215))
-    ;; Besieged City: rising dark-amber siege smoke plumes & outer timber stakes!
+    ;; Besieged City: timber siege mantlets, flanking siege camp pavilions, flickering fire braziers & rising smoke!
     (when (plusp (s:city-besieged-turns c))
-      (r:draw-box surf *tex-wood* (- wx 60f0) (+ wy 28f0) (+ z0 2f0) 10f0 32f0 14f0 112 78 48)
-      (r:draw-box surf *tex-wood* (+ wx 60f0) (+ wy 28f0) (+ z0 2f0) 10f0 32f0 14f0 112 78 48)
-      (r:sprite surf *tex-mist* (- wx 18f0) (+ wy 12f0) (+ z0 58f0 (* 12f0 (mod anim-phase 2f0))) 68f0 228 112 58 :mode :mix :alpha 185)
-      (r:sprite surf *tex-mist* (+ wx 16f0) (- wy 10f0) (+ z0 72f0 (* 10f0 (mod (+ anim-phase 1f0) 2f0))) 58f0 164 134 112 :mode :mix :alpha 165))
+      (let ((flk (* 14f0 (sin (+ (* anim-phase 7f0) (* 0.02f0 wx))))))
+        ;; Flanking timber siege mantlets
+        (r:draw-box surf *tex-wood* (- wx 58f0) (+ wy 26f0) (+ z0 2f0) 10f0 30f0 16f0 112 78 48)
+        (r:draw-box surf *tex-wood* (+ wx 58f0) (+ wy 26f0) (+ z0 2f0) 10f0 30f0 16f0 112 78 48)
+        ;; Conical siege encampment command pavilions
+        (r:draw-box surf *tex-cloth* (- wx 56f0) (- wy 24f0) (+ z0 2f0) 20f0 20f0 12f0 132 58 46)
+        (r:draw-cone surf *tex-cloth* (- wx 56f0) (- wy 24f0) (+ z0 14f0) 16f0 14f0 164 66 50)
+        (r:draw-box surf *tex-cloth* (+ wx 56f0) (- wy 24f0) (+ z0 2f0) 18f0 18f0 11f0 124 54 44)
+        (r:draw-cone surf *tex-cloth* (+ wx 56f0) (- wy 24f0) (+ z0 13f0) 14f0 13f0 156 62 48)
+        ;; Warm flickering siege firelight & rising billowing smoke plumes
+        (r:sprite surf *tex-mist* (- wx 46f0) (+ wy 32f0) (+ z0 18f0) (+ 34f0 (* 0.4f0 flk)) 255 154 62 :mode :add :alpha 210)
+        (r:sprite surf *tex-mist* (+ wx 46f0) (+ wy 32f0) (+ z0 18f0) (+ 32f0 (* -0.4f0 flk)) 255 142 54 :mode :add :alpha 200)
+        (r:sprite surf *tex-mist* (- wx 16f0) (+ wy 12f0) (+ z0 56f0 (* 14f0 (mod anim-phase 2f0))) 66f0 228 112 58 :mode :mix :alpha 188)
+        (r:sprite surf *tex-mist* (+ wx 14f0) (- wy 10f0) (+ z0 72f0 (* 12f0 (mod (+ anim-phase 1f0) 2f0))) 58f0 142 126 116 :mode :mix :alpha 165)))
     ;; Tall fluttering faction war-standard & warm gatehouse lantern glow!
     (r:with-z-bias (surf -30f0)
       (r:draw-box surf *tex-wood* (+ wx 34f0) (- wy 24f0) (+ z0 8f0 wh) 4f0 4f0 64f0 122 96 68)
@@ -276,14 +286,28 @@
          (cr (first col)) (cg (second col)) (cb (third col))
          (bob (* 3.5f0 (sin (+ (* anim-phase 6f0) (* 0.01f0 wx))))))
     (cond
-      ;; Embarked River Barge / War-Junk with rigged square sail!
+      ;; Embarked River Barge / War-Junk with upturned prow, stern lacquer cabin, bamboo-battened sail & wake ripples!
       ((s:army-embarked-p a)
-       (r:draw-box surf *tex-wood* wx wy (+ z0 4f0 bob) 74f0 32f0 14f0 128 94 62)
-       (r:draw-box surf *tex-wood* (- wx 34f0) wy (+ z0 10f0 bob) 16f0 22f0 12f0 112 82 54)
-       (r:draw-box surf *tex-wood* (+ wx 34f0) wy (+ z0 10f0 bob) 16f0 22f0 12f0 112 82 54)
-       (r:draw-box surf *tex-wood* wx wy (+ z0 18f0 bob) 4f0 4f0 58f0 104 78 52)
-       (r:draw-box surf *tex-cloth* (+ wx 8f0) wy (+ z0 30f0 bob) 6f0 44f0 38f0 228 216 188)
-       (r:draw-box surf *tex-cloth* wx wy (+ z0 62f0 bob) 26f0 4f0 14f0 cr cg cb))
+       (let ((wake (* 12f0 (mod anim-phase 1.5f0))))
+         ;; Hull, upturned bronze-trimmed prow & raised stern deckhouse with lacquer roof
+         (r:draw-box surf *tex-wood* wx wy (+ z0 4f0 bob) 78f0 30f0 14f0 124 88 58)
+         (r:draw-box surf *tex-wood* (+ wx 36f0) wy (+ z0 11f0 bob) 18f0 20f0 12f0 146 106 66)
+         (r:draw-box surf *tex-rock* (+ wx 44f0) wy (+ z0 17f0 bob) 8f0 14f0 6f0 226 188 92)
+         (r:draw-box surf *tex-wood* (- wx 30f0) wy (+ z0 12f0 bob) 24f0 24f0 16f0 112 78 52)
+         (r:draw-cone surf *tex-roof* (- wx 30f0) wy (+ z0 28f0 bob) 19f0 10f0 164 58 46)
+         ;; Mainmast, gilded finial, cream parchment sail with 3 bamboo battens & fluttering faction pennant
+         (r:draw-box surf *tex-wood* (+ wx 2f0) wy (+ z0 18f0 bob) 5f0 5f0 66f0 104 76 50)
+         (r:draw-cone surf *tex-rock* (+ wx 2f0) wy (+ z0 84f0 bob) 7f0 9f0 238 198 94)
+         (r:draw-box surf *tex-cloth* (+ wx 10f0) wy (+ z0 30f0 bob) 6f0 46f0 40f0 232 220 192)
+         (r:draw-box surf *tex-wood* (+ wx 11f0) wy (+ z0 39f0 bob) 7f0 48f0 3f0 108 82 54)
+         (r:draw-box surf *tex-wood* (+ wx 11f0) wy (+ z0 50f0 bob) 7f0 48f0 3f0 108 82 54)
+         (r:draw-box surf *tex-wood* (+ wx 11f0) wy (+ z0 61f0 bob) 7f0 48f0 3f0 108 82 54)
+         (r:draw-box surf *tex-cloth* (+ wx 18f0) wy (+ z0 68f0 (* 1.4f0 bob)) 28f0 4f0 14f0 cr cg cb)
+         (r:draw-box surf *tex-cloth* (+ wx 18f0) wy (+ z0 68f0 (* 1.4f0 bob)) 28f0 5f0 3f0 238 198 94)
+         ;; Warm stern lantern glow & animated white-water hull wake ripples
+         (r:sprite surf *tex-mist* (- wx 42f0) wy (+ z0 26f0 bob) 24f0 255 196 86 :mode :add :alpha 195)
+         (r:sprite surf *tex-mist* (- wx 44f0 wake) (- wy 12f0) (+ z0 3f0) 24f0 206 238 236 :mode :mix :alpha 145)
+         (r:sprite surf *tex-mist* (- wx 48f0 wake) (+ wy 12f0) (+ z0 3f0) 22f0 198 232 232 :mode :mix :alpha 135)))
       ;; Settler Expedition (covered canvas wain + escort + lantern)
       ((eq (s:army-kind a) :settler)
        (r:draw-box surf *tex-wood* wx wy (+ z0 2f0) 52f0 28f0 14f0 124 94 64)
