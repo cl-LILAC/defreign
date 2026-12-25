@@ -1635,9 +1635,10 @@
                  (if (s:officer-captive-by sel-o)
                      (progn
                        (cbtn (+ cx-card 14)  (+ cy-card 258) 130 "[A] Recruit"     #x1a2d28ee +gold+ :a)
-                       (cbtn (+ cx-card 152) (+ cy-card 258) 132 "[X] Ransom"      #x2d2416ee +gold+ :x)
+                       (cbtn (+ cx-card 152) (+ cy-card 258) 132 "[X] Ransom 180C" #x2d2416ee +gold+ :x)
                        (cbtn (+ cx-card 14)  (+ cy-card 290) 130 "[G] Interrogate" #x1b2624ee +jade+ :gov)
-                       (cbtn (+ cx-card 152) (+ cy-card 290) 132 "[R] Execute"     #x2c1614ee +bad+  :rt))
+                       (cbtn (+ cx-card 152) (+ cy-card 290) 132 "[R] Execute"     #x2c1614ee +bad+  :rt)
+                       (cbtn (+ cx-card 14)  (+ cy-card 322) 270 "[T] Magnanimous Release (+35L, Peace)" #x1a3028ee +ok+ :tax))
                      (progn
                        (cbtn (+ cx-card 14)  (+ cy-card 258) 130 "[A] Stipend 60C" #x2d2416ee +gold+ :a)
                        (cbtn (+ cx-card 152) (+ cy-card 258) 132 "[X] Equip Relic" #x1b2624ee +jade+ :x)
@@ -3019,7 +3020,7 @@
               (ph (s:player-house camp))
               (pid (s:house-id ph))
               (did (and dl (getf dl :id)))
-              (envoy-p (member did '(:rival-peace-offer :border-envoy)))
+              (envoy-p (member did '(:rival-peace-offer :rival-ransom-offer :border-envoy)))
               (omen-p (member did '(:star-omen-petition :relic-broker :bronze-tablet)))
               (rival-id (and dl (getf dl :rival-id)))
               (rival-h (and rival-id (s:find-house camp rival-id)))
@@ -3060,7 +3061,8 @@
          (canvas-fill-rect c (+ bx 6) (+ by 6) (- bw 12) 32 +vellum+)
          (canvas-fill-rect c (+ bx 6) (+ by 38) (- bw 12) 1 (if envoy-p +bad+ (if omen-p +jade+ +border+)))
          ;; Carved hanko seal + Year/Season
-         (let* ((cat-seal (cond (envoy-p "ENVOY")
+         (let* ((cat-seal (cond ((eq did :rival-ransom-offer) "RANSOM")
+                                (envoy-p "ENVOY")
                                 ((eq did :martial-tournament) "ARENA")
                                 ((eq did :court-debate) "SAGE")
                                 ((eq did :silk-caravan) "SILK")
@@ -4215,6 +4217,11 @@
                      (setf (status-line v) msg))))))
            (:tax
             (cond
+              ((and (= tab 2) cur (s:officer-captive-by cur))
+               (let ((msg (s:resolve-captive camp (s:officer-id cur) :release)))
+                 (au:play-sfx :decree)
+                 (setf (bust-for v) nil
+                       (status-line v) (or msg (format nil "Released captive ~a honorably (+35 Lore)." (s:officer-name cur))))))
               ((and (= tab 2) cur)
                (multiple-value-bind (partner msg) (s:host-oath-banquet camp (s:officer-id cur))
                  (if partner

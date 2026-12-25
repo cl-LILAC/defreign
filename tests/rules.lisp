@@ -2195,4 +2195,37 @@
                   (= (b:battle-tick bat2) (b:battle-tick bat3))
                   (= (b:battle-def-morale bat2) (b:battle-def-morale bat3)))))))
 
+;; 151. P223 RotK X Captive Magnanimous Release (+35L/+5 Loy/Peace) & Rival Captive Ransom Envoy (+220C)
+(let* ((camp (s:make-campaign* :seed 22301))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (rh (find-if-not #'s:house-player-p (s:camp-houses camp)))
+       (rid (s:house-id rh))
+       (ro (first (s:house-officers camp rid)))
+       (po (first (s:house-officers camp pid))))
+  ;; 1) Magnanimous Release
+  (s:set-treaty camp pid rid :war)
+  (setf (s:officer-captive-by ro) pid
+        (s:officer-loyalty po) 70)
+  (let ((l0 (s:house-lore ph)))
+    (s:resolve-captive camp (s:officer-id ro) :release)
+    (let ((rel-ok (and (null (s:officer-captive-by ro))
+                       (= (- (s:house-lore ph) l0) 35)
+                       (= (s:officer-loyalty po) 75)
+                       (eq (s:house-treaty-with camp pid rid) :peace))))
+      ;; 2) Rival Captive Ransom Envoy overture
+      (s:set-treaty camp pid rid :war)
+      (setf (s:officer-captive-by ro) pid
+            (s:camp-dilemma camp) nil)
+      (let* ((ov (s:check-rival-overtures camp))
+             (c0 (s:house-coin ph)))
+        (when ov (s:resolve-dilemma camp :a))
+        (check "Captive Magnanimous Release (+35L/Peace) & Rival Ransom Envoy (+220C/Peace) work cleanly"
+               (and rel-ok
+                    ov
+                    (eq (getf ov :id) :rival-ransom-offer)
+                    (null (s:officer-captive-by ro))
+                    (= (- (s:house-coin ph) c0) 220)
+                    (eq (s:house-treaty-with camp pid rid) :peace)))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

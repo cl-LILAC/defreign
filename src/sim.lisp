@@ -1549,6 +1549,28 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
                (incf (house-coin ph) 90)
                (incf (house-grain ph) 55)
                (setf msg "Levied river shipwright guild tax (+90 Coin, +55 Grain into Imperial Treasury)."))))
+        (:rival-ransom-offer
+         (let* ((rid (getf dil :rival-id))
+                (rh (and rid (find-house camp rid)))
+                (oid (getf dil :officer-id))
+                (cap (and oid (find-officer camp oid))))
+           (if (and (eq choice :a) rh cap (eql (officer-captive-by cap) pid))
+               (let ((was-war (eq (house-treaty-with camp pid rid) :war)))
+                 (setf (officer-captive-by cap) nil)
+                 (incf (house-coin ph) 220)
+                 (if was-war
+                     (set-treaty camp pid rid :peace)
+                     (incf (house-lore ph) 45))
+                 (setf msg (if was-war
+                               (format nil "RANSOM SIGNED! Freed ~a to ~a for +220 Coin & a Peace Truce!"
+                                       (officer-name cap) (house-name rh))
+                               (format nil "RANSOM SIGNED! Freed ~a to ~a for +220 Coin & +45 Lore goodwill!"
+                                       (officer-name cap) (house-name rh)))))
+               (progn
+                 (incf (house-lore ph) 15)
+                 (setf msg (format nil "Declined ~a's ransom envoy; ~a remains in your Imperial Dungeon (+15 Lore)."
+                                   (if rh (house-name rh) "rival")
+                                   (if cap (officer-name cap) "the captive")))))))
         (:rival-peace-offer
          (let* ((rid (getf dil :rival-id))
                 (rh (and rid (find-house camp rid)))
@@ -1600,7 +1622,32 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
                                          "Sign Peace Treaty (+120 Coin War Reparations)")
                               :opt-b "Reject Envoy & Press the Campaign (+10 Morale to all Banners)")))
               (setf (camp-dilemma camp) dil)
-              dil)))))))
+              dil))))))
+    ;; If no Peace/Vassal envoy arrived, a Rival House whose General is in our Dungeon sends a Ransom Envoy!
+    (when (null (camp-dilemma camp))
+      (let* ((ph (player-house camp)) (pid (house-id ph))
+             (cap (find-if (lambda (o)
+                             (let ((oh (find-house camp (officer-house-id o))))
+                               (and oh (not (eql (house-id oh) pid))
+                                    (plusp (length (house-cities camp (house-id oh)))))))
+                           (house-captives camp pid))))
+        (when cap
+          (let* ((rh (find-house camp (officer-house-id cap)))
+                 (rid (house-id rh))
+                 (war-p (eq (house-treaty-with camp pid rid) :war))
+                 (dil (list :id :rival-ransom-offer
+                            :rival-id rid
+                            :officer-id (officer-id cap)
+                            :title (format nil "~a Envoy Offers Ransom for ~a!" (house-name rh) (officer-name cap))
+                            :body (format nil "An emissary from ~a arrives bearing 220 Coin in gold ingots to ransom their captured commander ~a (VAL ~d, CMD ~d)~a."
+                                          (house-name rh) (officer-name cap) (officer-val cap) (officer-cmd cap)
+                                          (if war-p " and pledges an immediate Peace Truce" " with diplomatic goodwill"))
+                            :opt-a (if war-p
+                                       "Accept Ransom (+220 Coin, Free Captive & Sign Peace)"
+                                       "Accept Ransom (+220 Coin, +45 Lore & Free Captive)")
+                            :opt-b "Decline & Retain Captive in Dungeon (+15 Lore Prestige)")))
+            (setf (camp-dilemma camp) dil)))))
+    (camp-dilemma camp))
 
 (defun bestow-stipend (camp officer-id)
   (let* ((o (find-officer camp officer-id))
@@ -2302,6 +2349,23 @@ on a multi-city rival. Returns (values status message) where status is :defected
          (incf (house-coin captor) 180)
          (setf (officer-captive-by o) nil)
          (push (format nil "Ransomed ~a for +180 Coin." (officer-name o)) (camp-dispatch camp)))
+        (:release
+         (let* ((ohid (officer-house-id o))
+                (oh (find-house camp ohid))
+                (tr (and oh (house-treaty-with camp captor-id ohid)))
+                (new-tr (cond ((eq tr :war) :peace) ((eq tr :peace) :trade) (t nil))))
+           (setf (officer-captive-by o) nil)
+           (incf (house-lore captor) 35)
+           (dolist (fo (house-officers camp captor-id))
+             (setf (officer-loyalty fo) (min 100 (+ (officer-loyalty fo) 5))))
+           (when (and oh new-tr)
+             (set-treaty camp captor-id ohid new-tr))
+           (let ((rmsg (format nil "MAGNANIMOUS RELEASE! Freed ~a to ~a (+35 Lore, +5 Court Loy~a)!"
+                               (officer-name o) (if oh (house-name oh) "their clan")
+                               (if new-tr (format nil ", ~a Signed" (string-capitalize (symbol-name new-tr))) ""))))
+             (push rmsg (camp-dispatch camp))
+             (when (house-player-p captor) (record-chronicle camp :diplo rmsg))
+             rmsg)))
         (:interrogate
          (let* ((has-sage (or (house-has-tech-p captor :scholar-interrogation)
                               (some (lambda (fo) (>= (officer-gui fo) 75)) (house-officers camp captor-id))))
