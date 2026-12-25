@@ -304,38 +304,61 @@
       (eq (camp-omen camp) :early-frost)))
 
 (defun refresh-supply-tethers (camp &key preserve-supply-p)
+  "Compute exact Grain Supply Tethers for all armies using ONE multi-source BFS per house."
   (let ((wm (camp-map camp))
-        (forts-by-house nil))
-    ;; Single lightweight pass over map hexes to gather forward :frontier-fort supply depots
+        (season (if (rivers-frozen-p camp) :winter (camp-season camp)))
+        (sources-by-house nil)
+        (armies-by-house nil))
+    ;; 1. Single pass over map hexes for forward :frontier-fort supply depots
     (loop for hx across (w:wmap-hexes wm)
           when (and (eq (w:hex-improvement hx) :frontier-fort) (w:hex-owner hx)) do
             (let* ((oid (w:hex-owner hx))
-                   (cell (assoc oid forts-by-house)))
+                   (cell (assoc oid sources-by-house)))
               (if cell
                   (push (cons (w:hex-q hx) (w:hex-r hx)) (cdr cell))
-                  (push (cons oid (list (cons (w:hex-q hx) (w:hex-r hx)))) forts-by-house))))
-    (dolist (a (camp-armies camp))
-      (let* ((h (find-house camp (army-house-id a)))
-             (hid (house-id h))
-             (cities (mapcar (lambda (c) (cons (city-q c) (city-r c)))
-                             (house-cities camp hid)))
-             (forts (cdr (assoc hid forts-by-house)))
-             (sources (if cities (append cities forts) nil))
-             (blocked (loop for other in (camp-armies camp)
-                            unless (eql (army-house-id other) hid)
-                              collect (cons (army-q other) (army-r other)))))
-        (if (null sources)
-            (progn
-              (unless preserve-supply-p (setf (army-supply a) 100))
-              (setf (army-supply-path a) nil)) ; Lone Settler before Capital founded
-            (multiple-value-bind (pct path)
-                (w:compute-supply-tether wm hid (army-q a) (army-r a) sources
-                                         (if (rivers-frozen-p camp) :winter (camp-season camp))
-                                         :max-range (house-supply-range camp h)
-                                         :can-embark-river (house-can-embark-river-p camp h)
-                                         :blocked-coords blocked)
-              (unless preserve-supply-p (setf (army-supply a) pct))
-              (setf (army-supply-path a) path)))))))
+                  (push (cons oid (list (cons (w:hex-q hx) (w:hex-r hx)))) sources-by-house))))
+    ;; 2. Single pass over cities (prepend cities so they take priority as BFS roots)
+    (let ((has-city-by-house nil))
+      (dolist (c (camp-cities camp))
+        (let* ((hid (city-house-id c))
+               (cell (assoc hid sources-by-house)))
+          (pushnew hid has-city-by-house)
+          (if cell
+              (push (cons (city-q c) (city-r c)) (cdr cell))
+              (push (cons hid (list (cons (city-q c) (city-r c)))) sources-by-house))))
+      ;; 3. Single pass over armies grouped by house
+      (dolist (a (camp-armies camp))
+        (let* ((hid (army-house-id a))
+               (cell (assoc hid armies-by-house)))
+          (if cell
+              (push a (cdr cell))
+              (push (cons hid (list a)) armies-by-house))))
+      ;; 4. Run ONE BFS per house that has armies & cities, then query every army of that house!
+      (dolist (entry armies-by-house)
+        (let* ((hid (car entry))
+               (harmies (cdr entry))
+               (h (find-house camp hid))
+               (sources (and (member hid has-city-by-house) (cdr (assoc hid sources-by-house)))))
+          (if (null sources)
+              (dolist (a harmies)
+                (unless preserve-supply-p (setf (army-supply a) 100))
+                (setf (army-supply-path a) nil))
+              (let* ((max-r (house-supply-range camp h))
+                     (embark (house-can-embark-river-p camp h))
+                     (blocked (loop for other in (camp-armies camp)
+                                    unless (eql (army-house-id other) hid)
+                                      collect (cons (army-q other) (army-r other))))
+                     (gen (w:run-house-supply-bfs wm hid sources season
+                                                  :max-range max-r
+                                                  :can-embark-river embark
+                                                  :blocked-coords blocked)))
+                (dolist (a harmies)
+                  (multiple-value-bind (pct path)
+                      (w:query-house-supply-tether wm gen (army-q a) (army-r a) season
+                                                   :max-range max-r
+                                                   :can-embark-river embark)
+                    (unless preserve-supply-p (setf (army-supply a) pct))
+                    (setf (army-supply-path a) path))))))))))
 
 (defun roll-omen-for-season (rng season)
   "Deterministically roll an eligible Celestial Omen keyword for SEASON."

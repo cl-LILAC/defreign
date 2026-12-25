@@ -1063,6 +1063,32 @@
                         (= (s:house-score sc1 (s:player-house sc1)) (s:house-score sc2 (s:player-house sc2)))
                         (= (length (s:camp-cities sc1)) (length (s:camp-cities sc2)))
                         rejected-p)))))
+
+      ;; 65. P89 Single-BFS-Per-House Supply Field Bit-Exact Equivalence vs Per-Army BFS
+      (let* ((pcamp (s:make-campaign* :seed 20261224))
+             (wm (s:camp-map pcamp))
+             (ph (s:player-house pcamp))
+             (pid (s:house-id ph))
+             (st (find :settler (s:house-armies pcamp pid) :key #'s:army-kind))
+             (cap (s:found-city pcamp (s:army-id st)))
+             (srcs (list (cons (s:city-q cap) (s:city-r cap))))
+             (blocked (list (cons (min 47 (+ (s:city-q cap) 2)) (s:city-r cap))))
+             ;; Mark one neighbor hex enemy-owned to test enemy-target boundary equivalence!
+             (ehx (w:hex-at wm (max 0 (- (s:city-q cap) 2)) (s:city-r cap))))
+        (setf (w:hex-owner ehx) 99)
+        (let ((gen (w:run-house-supply-bfs wm pid srcs :spring :max-range 8 :can-embark-river nil :blocked-coords blocked))
+              (all-eq t))
+          (dolist (hx (w:hex-ring-within wm (s:city-q cap) (s:city-r cap) 9))
+            (multiple-value-bind (p1 path1)
+                (w:query-house-supply-tether wm gen (w:hex-q hx) (w:hex-r hx) :spring :max-range 8 :can-embark-river nil)
+              (multiple-value-bind (p2 path2)
+                  (w:compute-supply-tether wm pid (w:hex-q hx) (w:hex-r hx) srcs :spring :max-range 8 :can-embark-river nil :blocked-coords blocked)
+                ;; Re-run batch BFS since compute-supply-tether advances *bfs-gen*
+                (setf gen (w:run-house-supply-bfs wm pid srcs :spring :max-range 8 :can-embark-river nil :blocked-coords blocked))
+                (unless (and (= p1 p2) (equal path1 path2))
+                  (setf all-eq nil)))))
+          (check "Single-BFS-per-house supply field is 100% bit-identical to per-army BFS across friendly, enemy & blocked hexes"
+                 all-eq)))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
