@@ -8,7 +8,7 @@
 (defvar *root* (directory-namestring (truename *load-truename*)))
 (defvar *files* '("src/data" "src/doctrines" "src/world" "src/battle" "src/sim"
                   "src/raster" "src/scene" "src/harness" "src/gpu"
-                  "client/pad" "client/window"))
+                  "client/audio" "client/pad" "client/window"))
 
 (defun fail (control &rest args)
   (format *error-output* "~&~?~%" control args)
@@ -110,7 +110,7 @@
                               (funcall (find-symbol "WINDOW-ENTRY" "GENERIX.WINDOWS") window)))))
         (funcall (find-symbol "UNREGISTER-SESSION-POLLER" "GENERIX.SESSION") :defreign)
         (funcall (find-symbol "UNREGISTER-SESSION-HIGH-RATE-HOOK" "GENERIX.SESSION") :defreign)
-        (dolist (name '("DEFREIGN.GENERIX" "DEFREIGN.PAD" "DEFREIGN.GPU" "DEFREIGN.HARNESS" "DEFREIGN.SCENE" "DEFREIGN.RASTER"
+        (dolist (name '("DEFREIGN.GENERIX" "DEFREIGN.PAD" "DEFREIGN.AUDIO" "DEFREIGN.GPU" "DEFREIGN.HARNESS" "DEFREIGN.SCENE" "DEFREIGN.RASTER"
                         "DEFREIGN.SIM" "DEFREIGN.BATTLE" "DEFREIGN.WORLD" "DEFREIGN.DOCTRINES" "DEFREIGN.DATA"))
           (let ((package (find-package name)))
             (when package

@@ -189,6 +189,13 @@
       (check "Formation doctrine budget clamp prevents overpowered cheat stats (sum <= 4.56)"
              (<= (+ (d:formation-atk cw) (d:formation-def-mult cw) (d:formation-flank cw) (d:formation-bridge cw)) 4.56f0)))
     (check "Sandboxed doctrine reader rejects #. read-time eval safely without crashing"
-           (= (defreign.doctrines:load-doctrines-from-string "#.(error \"boom\")") 0))))
+           (= (defreign.doctrines:load-doctrines-from-string "#.(error \"boom\")") 0)))
+
+  ;; 16. M8 GPU Screen-Space Frustum Culling & Performance Envelope
+  (let ((gsurf (r:make-surface* 800 450 :snap-p t :gpu-mode-p t)))
+    (sc:render-overland-3d gsurf camp 20 14 :cam-x 3800f0 :cam-y 2200f0 :orbit 0.55f0 :tilt 0.72f0 :zoom 1.0f0)
+    (let ((tris (r:surface-tri-count gsurf)))
+      (check "Frustum culling keeps visible GPU triangles crisp & lean (< 14000 tris at 800x450)"
+             (and (> tris 500) (< tris 14000))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

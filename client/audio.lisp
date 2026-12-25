@@ -1,0 +1,152 @@
+;;;; Subtle procedural antiquity PipeWire audio cues for DEFREIGN (M8).
+;;;; Zero external sound files: synthesizes warm woodblock taps, bronze bells,
+;;;; war-horns, steel duel clashes, siege drums & pentatonic stone chimes as
+;;;; cached 22.05kHz PCM WAVs and dispatches non-blockingly via pw-play.
+;;;; Never runs on idle polls (preserves 0 B steady-state idle discipline).
+(defpackage :defreign.audio
+  (:use :cl)
+  (:export
+   :*audio-enabled*
+   :toggle-audio
+   :synthesize-cue-wav
+   :ensure-sfx-cache
+   :play-sfx))
+(in-package :defreign.audio)
+
+(defparameter *audio-enabled* t)
+(defparameter *sample-rate* 22050)
+(defparameter *sfx-paths* (make-hash-table :test 'eq))
+(defparameter *last-play-ms* 0)
+
+(defun sfx-dir ()
+  (uiop:ensure-directory-pathname
+   (merge-pathnames "sfx/"
+                    (uiop:ensure-directory-pathname
+                     (or (uiop:getenv "DEFREIGN_DATA") (uiop:xdg-data-home "defreign/"))))))
+
+(defun write-le16 (buf off v)
+  (let ((u (logand #xffff (round v))))
+    (setf (aref buf off) (logand #xff u)
+          (aref buf (1+ off)) (logand #xff (ash u -8)))))
+
+(defun write-le32 (buf off v)
+  (let ((u (logand #xffffffff (round v))))
+    (setf (aref buf off)       (logand #xff u)
+          (aref buf (+ off 1)) (logand #xff (ash u -8))
+          (aref buf (+ off 2)) (logand #xff (ash u -16))
+          (aref buf (+ off 3)) (logand #xff (ash u -24)))))
+
+(defun encode-pcm16-wav (samples)
+  "Wrap a vector of float samples in [-1, 1] into a standard 16-bit mono PCM WAV byte vector."
+  (let* ((n (length samples))
+         (data-bytes (* n 2))
+         (buf (make-array (+ 44 data-bytes) :element-type '(unsigned-byte 8) :initial-element 0)))
+    (loop for ch across "RIFF" for i from 0 do (setf (aref buf i) (char-code ch)))
+    (write-le32 buf 4 (+ 36 data-bytes))
+    (loop for ch across "WAVEfmt " for i from 8 do (setf (aref buf i) (char-code ch)))
+    (write-le32 buf 16 16)
+    (write-le16 buf 20 1)
+    (write-le16 buf 22 1)
+    (write-le32 buf 24 *sample-rate*)
+    (write-le32 buf 28 (* *sample-rate* 2))
+    (write-le16 buf 32 2)
+    (write-le16 buf 34 16)
+    (loop for ch across "data" for i from 36 do (setf (aref buf i) (char-code ch)))
+    (write-le32 buf 40 data-bytes)
+    (dotimes (i n buf)
+      (let* ((f (max -0.98f0 (min 0.98f0 (aref samples i))))
+             (s (round (* f 32000f0))))
+        (write-le16 buf (+ 44 (* i 2)) s)))))
+
+(defun synthesize-cue-wav (cue)
+  "Synthesize a procedural antiquity SFX cue (:click :found :horn :duel :breach :season) to WAV bytes."
+  (let* ((dur (ecase cue
+                (:click  0.055f0)
+                (:found  0.42f0)
+                (:horn   0.46f0)
+                (:duel   0.36f0)
+                (:breach 0.30f0)
+                (:season 0.48f0)))
+         (n (round (* dur *sample-rate*)))
+         (samples (make-array n :element-type 'single-float :initial-element 0f0))
+         (twopi (* 2.0d0 pi))
+         (sr (float *sample-rate* 1.0d0)))
+    (dotimes (i n)
+      (let* ((ti (/ (float i 1.0d0) sr))
+             (u (/ (float i 1.0d0) (float (max 1 n) 1.0d0)))
+             (val
+               (ecase cue
+                 (:click
+                  ;; Crisp lacquered woodblock tap
+                  (let ((env (exp (* -62.0d0 ti))))
+                    (* 0.30d0 env (+ (sin (* twopi 520.0d0 ti))
+                                     (* 0.45d0 (sin (* twopi 1180.0d0 ti)))))))
+                 (:found
+                  ;; Resonant bronze court bell + warm fifth
+                  (let ((env (* (min 1.0d0 (* ti 90.0d0)) (exp (* -6.2d0 ti)))))
+                    (* 0.34d0 env (+ (sin (* twopi 330.0d0 ti))
+                                     (* 0.55d0 (sin (* twopi 495.0d0 ti)))
+                                     (* 0.25d0 (sin (* twopi 990.0d0 ti)))))))
+                 (:horn
+                  ;; Deep antiquity bronze war-horn call
+                  (let* ((atk (min 1.0d0 (* ti 14.0d0)))
+                         (rel (if (> u 0.72d0) (max 0.0d0 (/ (- 1.0d0 u) 0.28d0)) 1.0d0))
+                         (f (+ 146.8d0 (* 18.0d0 (min 1.0d0 (* ti 5.0d0))))))
+                    (* 0.30d0 atk rel (+ (sin (* twopi f ti))
+                                         (* 0.45d0 (sin (* twopi (* 2.0d0 f) ti)))
+                                         (* 0.22d0 (sin (* twopi (* 3.0d0 f) ti)))))))
+                 (:duel
+                  ;; Metallic steel clash + shimmering overtones
+                  (let* ((env (exp (* -9.5d0 ti)))
+                         (noise (* 0.35d0 (exp (* -45.0d0 ti)) (sin (* twopi 3710.0d0 ti (1+ (* 0.2d0 (sin (* 90.0d0 ti)))))))))
+                    (* 0.32d0 (+ (* env (+ (* 0.6d0 (sin (* twopi 1480.0d0 ti)))
+                                           (* 0.4d0 (sin (* twopi 2290.0d0 ti)))))
+                                 noise))))
+                 (:breach
+                  ;; Low timber-boom siege drum impact
+                  (let* ((env (exp (* -11.0d0 ti)))
+                         (f (+ 58.0d0 (* 90.0d0 (exp (* -28.0d0 ti))))))
+                    (* 0.38d0 env (+ (sin (* twopi f ti))
+                                     (* 0.35d0 (sin (* twopi (* 1.6d0 f) ti)))))))
+                 (:season
+                  ;; Gentle pentatonic stone-chime (D5 -> E5 -> A5)
+                  (let* ((note-f (cond ((< ti 0.14d0) 587.3d0)
+                                       ((< ti 0.28d0) 659.3d0)
+                                       (t 880.0d0)))
+                         (lt (cond ((< ti 0.14d0) ti)
+                                   ((< ti 0.28d0) (- ti 0.14d0))
+                                   (t (- ti 0.28d0))))
+                         (env (* (min 1.0d0 (* lt 110.0d0)) (exp (* -9.5d0 lt)))))
+                    (* 0.26d0 env (+ (sin (* twopi note-f lt))
+                                     (* 0.30d0 (sin (* twopi (* 2.0d0 note-f) lt))))))))))
+        (setf (aref samples i) (float val 1f0))))
+    (encode-pcm16-wav samples)))
+
+(defun ensure-sfx-cache ()
+  "Synthesize and cache all 6 procedural SFX WAVs on disk if missing."
+  (let ((dir (sfx-dir)))
+    (ensure-directories-exist dir)
+    (dolist (cue '(:click :found :horn :duel :breach :season))
+      (let ((p (merge-pathnames (format nil "~a.wav" (string-downcase (symbol-name cue))) dir)))
+        (unless (probe-file p)
+          (with-open-file (out p :direction :output :if-exists :supersede :element-type '(unsigned-byte 8))
+            (write-sequence (synthesize-cue-wav cue) out)))
+        (setf (gethash cue *sfx-paths*) (namestring p)))))
+  *sfx-paths*)
+
+(defun toggle-audio ()
+  (setf *audio-enabled* (not *audio-enabled*)))
+
+(defun play-sfx (cue)
+  "Trigger a subtle, non-blocking PipeWire SFX cue (rate-limited, never blocks frame loop)."
+  (when *audio-enabled*
+    (let* ((now-ms (truncate (* 1000 (get-internal-real-time)) internal-time-units-per-second)))
+      (when (>= (- now-ms *last-play-ms*) 55)
+        (setf *last-play-ms* now-ms)
+        (when (zerop (hash-table-count *sfx-paths*)) (ensure-sfx-cache))
+        (let ((path (gethash cue *sfx-paths*)))
+          (when (and path (probe-file "/usr/bin/pw-play"))
+            (ignore-errors
+              (sb-ext:run-program "/usr/bin/pw-play" (list "--volume=0.45" path)
+                                  :wait nil :output nil :error nil)))))))
+  nil)
