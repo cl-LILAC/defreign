@@ -776,8 +776,8 @@
             (let ((res (s:resolve-dilemma dcamp ch)))
               (unless (and (stringp res) (null (s:camp-dilemma dcamp)))
                 (setf all-ok nil)))))
-        (check "All 16 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
-               (and (= (length s::*court-dilemmas*) 16) all-ok)))
+        (check "All 18 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
+               (and (= (length s::*court-dilemmas*) 18) all-ok)))
 
       ;; 51. P60 Cartographic 48x32 Continent Scroll Map PPM Export
       (let* ((wcamp (s:make-campaign* :seed 20261224))
@@ -1848,5 +1848,27 @@
                 (>= (length (remove-duplicates archetypes)) 2)
                 (member kw '(:conqueror :fortifier :schemer :merchant))
                 (stringp title) (stringp tag) (= (length tag) 4) (stringp summ)))))
+
+;; 138. P186 Imperial Observatory Conclave & Royal Armory Master-Smith Dilemmas
+(let* ((camp (s:make-campaign* :seed 18601))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (cap (s:found-city camp (s:army-id (find :settler (s:house-armies camp pid) :key #'s:army-kind))))
+       (ban (find :banner (s:house-armies camp pid) :key #'s:army-kind))
+       (odil (find :observatory-conclave s::*court-dilemmas* :key (lambda (x) (getf x :id))))
+       (fdil (find :royal-armory-forge s::*court-dilemmas* :key (lambda (x) (getf x :id)))))
+  (setf (s:house-coin ph) 300 (s:house-stone ph) 200 (s:army-morale ban) 80)
+  (let ((l0 (s:house-lore ph)) (pb0 (s:city-prod-bank cap)))
+    (setf (s:camp-dilemma camp) odil)
+    (let ((r1 (s:resolve-dilemma camp :a)))
+      (setf (s:camp-dilemma camp) fdil)
+      (let ((r2 (s:resolve-dilemma camp :a)))
+        (check "Observatory Conclave & Royal Armory Forge dilemmas grant +44 Lore, +12 Banner Morale & +25 Prod"
+               (and (stringp r1) (stringp r2)
+                    (= (s:house-lore ph) (+ l0 44))
+                    (= (s:house-coin ph) 200)
+                    (= (s:house-stone ph) 135)
+                    (= (s:army-morale ban) 92)
+                    (= (s:city-prod-bank cap) (+ pb0 25))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

@@ -1058,7 +1058,17 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
      :title "Great River Embankment Swells"
      :body "Torrential highland snowmelt strains the valley's earthen levees; magistrates warn the downstream granaries face flooding."
      :opt-a "Reinforce Stone Dikes (-55 Stone · +85 Grain, Capital +30 Prod, Top Gov +4 STW!)"
-     :opt-b "Divert into Marsh Basin (-35 Grain · +32 Lore Hydraulics & +50 Coin Timber)")))
+     :opt-b "Divert into Marsh Basin (-35 Grain · +32 Lore Hydraulics & +50 Coin Timber)")
+    (:id :observatory-conclave
+     :title "Imperial Observatory Star-Chart Conclave"
+     :body "Court astrologers from across the valleys convene to cast a grand bronze armillary sphere to chart upcoming Celestial Omens."
+     :opt-a "Commission Bronze Armillary (-60 Coin · +44 Lore & Top Scholar +5 GUI / +6 Loy!)"
+     :opt-b "Publish Imperial Farmer Almanac (+75 Grain & +55 Coin across commanderies)")
+    (:id :royal-armory-forge
+     :title "Royal Armory Master-Smith Petition"
+     :body "A famed highland blade-smith offers to temper new lamellar plates and halberd heads for every standing Banner of the Throne."
+     :opt-a "Fund Master-Smith Furnace (-65 Stone -40 Coin · Banners +12 Mor, Top Gen +4 VAL!)"
+     :opt-b "Forge Civic Iron Plowshares (+90 Grain & +45 Stone into Imperial Stores)")))
 
 (defun roll-court-dilemma (camp)
   (let ((d (d:rng-pick (camp-rng camp) *court-dilemmas*)))
@@ -1294,6 +1304,42 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
                  (incf (house-tech-progress ph) 32)
                  (incf (house-coin ph) 50)
                  (setf msg "Diverted floodwaters into marsh channels (-35G, +32 Lore Hydraulics, +50 Coin).")))))
+        (:observatory-conclave
+         (let ((top-s (car (sort (copy-list (house-officers camp pid)) #'> :key #'officer-gui))))
+           (if (and (eq choice :a) (>= (house-coin ph) 60))
+               (progn
+                 (decf (house-coin ph) 60)
+                 (incf (house-lore ph) 44)
+                 (incf (house-tech-progress ph) 44)
+                 (when top-s
+                   (setf (officer-gui top-s) (min 99 (+ (officer-gui top-s) 5))
+                         (officer-loyalty top-s) (min 100 (+ (officer-loyalty top-s) 6))))
+                 (setf msg (format nil "BRONZE ARMILLARY CAST! Imperial Observatory charted the heavens (+44 Lore~a)!"
+                                   (if top-s (format nil ", ~a +5 GUI" (officer-name top-s)) ""))))
+               (progn
+                 (incf (house-grain ph) 75)
+                 (incf (house-coin ph) 55)
+                 (setf msg "Published the Imperial Farmer Almanac across valley markets (+75 Grain, +55 Coin).")))))
+        (:royal-armory-forge
+         (let* ((cap (first (house-cities camp pid)))
+                (top-v (car (sort (copy-list (house-officers camp pid)) #'> :key #'officer-val))))
+           (if (and (eq choice :a) (>= (house-stone ph) 65) (>= (house-coin ph) 40))
+               (progn
+                 (decf (house-stone ph) 65)
+                 (decf (house-coin ph) 40)
+                 (when cap (incf (city-prod-bank cap) 25))
+                 (dolist (a (house-armies camp pid))
+                   (when (eq (army-kind a) :banner)
+                     (setf (army-morale a) (min 100 (+ (army-morale a) 12)))))
+                 (when top-v
+                   (setf (officer-val top-v) (min 99 (+ (officer-val top-v) 4))
+                         (officer-loyalty top-v) (min 100 (+ (officer-loyalty top-v) 5))))
+                 (setf msg (format nil "ROYAL ARMORY TEMPERED! Banners gained +12 Morale & +25 Capital Prod~a!"
+                                   (if top-v (format nil " (~a +4 VAL)" (officer-name top-v)) ""))))
+               (progn
+                 (incf (house-grain ph) 90)
+                 (incf (house-stone ph) 45)
+                 (setf msg "Master-smiths forged iron plowshares for valley farmers (+90 Grain, +45 Stone).")))))
         (:rival-peace-offer
          (let* ((rid (getf dil :rival-id))
                 (rh (and rid (find-house camp rid)))

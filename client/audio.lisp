@@ -59,7 +59,7 @@
         (write-le16 buf (+ 44 (* i 2)) s)))))
 
 (defparameter *all-cues*
-  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary))
+  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil))
 
 (defun synthesize-cue-wav (cue)
   "Synthesize a procedural antiquity SFX cue to 16-bit mono PCM WAV bytes."
@@ -89,7 +89,9 @@
                 (:coalition 0.70f0)
                 (:mentor    0.62f0)
                 (:seal      0.66f0)
-                (:granary   0.52f0)))
+                (:granary   0.52f0)
+                (:treaty    0.58f0)
+                (:anvil     0.50f0)))
          (n (round (* dur *sample-rate*)))
          (samples (make-array n :element-type 'single-float :initial-element 0f0))
          (twopi (* 2.0d0 pi))
@@ -314,7 +316,27 @@
                          (env (* (min 1.0d0 (* lt 95.0d0)) (exp (* -8.5d0 lt))))
                          (wood (* 0.35d0 (exp (* -42.0d0 ti)) (sin (* twopi 310.0d0 ti)))))
                     (* 0.28d0 (+ wood (* env (+ (sin (* twopi nf lt))
-                                                (* 0.30d0 (sin (* twopi (* 2.0d0 nf) lt))))))))))))
+                                                (* 0.30d0 (sin (* twopi (* 2.0d0 nf) lt)))))))))
+                 (:treaty
+                  ;; Solemn Diplomatic Jade-Seal Accord: soft lacquer seal thump + noble E4 -> B4 -> E5 jade-bell cadence
+                  (let* ((nf (cond ((< ti 0.17d0) 329.6d0) ((< ti 0.34d0) 493.9d0) (t 659.3d0)))
+                         (lt (cond ((< ti 0.17d0) ti) ((< ti 0.34d0) (- ti 0.17d0)) (t (- ti 0.34d0))))
+                         (env (* (min 1.0d0 (* lt 110.0d0)) (exp (* -7.0d0 lt))))
+                         (stamp (* 0.30d0 (exp (* -45.0d0 ti)) (sin (* twopi 165.0d0 ti)))))
+                    (* 0.28d0 (+ stamp (* env (+ (sin (* twopi nf lt))
+                                                 (* 0.38d0 (sin (* twopi (* 2.0d0 nf) lt)))))))))
+                 (:anvil
+                  ;; Imperial Armory Master-Smith Forge: twin resonant iron-on-anvil rings + soft quench hiss
+                  (let* ((ht (if (< ti 0.20d0) ti (- ti 0.20d0)))
+                         (henv (* (min 1.0d0 (* ht 240.0d0)) (exp (* -10.5d0 ht))))
+                         (ring (* henv (+ (* 0.55d0 (sin (* twopi 1120.0d0 ht)))
+                                          (* 0.38d0 (sin (* twopi 1785.0d0 ht)))
+                                          (* 0.22d0 (sin (* twopi 2840.0d0 ht))))))
+                         (quench (if (> ti 0.32d0)
+                                     (* 0.14d0 (exp (* -14.0d0 (- ti 0.32d0)))
+                                        (sin (* twopi 3420.0d0 ti (1+ (* 0.4d0 (sin (* 290.0d0 ti)))))))
+                                     0.0d0)))
+                    (* 0.30d0 (+ ring quench)))))))
         (setf (aref samples i) (float val 1f0))))
     (encode-pcm16-wav samples)))
 
