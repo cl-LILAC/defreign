@@ -14,7 +14,7 @@
    :predict-governor-build :governor-trait-perk-summary :army-combat-power :house-military-power :house-has-tech-p
    :city :city-id :city-name :city-house-id :city-q :city-r :city-pop :city-wall-level
    :city-granary-p :city-academy-p :city-port-p :city-wonder-p :city-wonder-turns
-   :city-governor-id :city-mandate :city-queue :city-prod-bank :city-besieged-turns
+   :city-governor-id :city-mandate :city-tax-rate :city-queue :city-prod-bank :city-besieged-turns
    :army :army-id :army-name :army-house-id :army-kind :army-q :army-r :army-prev-q :army-prev-r
    :army-target-q :army-target-r :army-general-id :army-lt1-id :army-lt2-id
    :army-squads :army-formation :army-ritual :army-morale :army-supply :army-supply-path :army-embarked-p
@@ -35,6 +35,7 @@
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
    :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :assign-lieutenant
+   :set-city-tax-rate :cycle-city-tax-rate
    :order-army-march :set-army-formation :set-army-ritual :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :demand-tribute :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
    ;; WeGo Turn & Battle resolution
@@ -82,6 +83,7 @@
   (wonder-turns 0 :type fixnum)
   (governor-id nil)
   (mandate :grow :type keyword)
+  (tax-rate :standard :type keyword) ; :light (+4G/-2C/+2Loy), :standard, :heavy (+7C/-2Loy)
   (queue nil :type list)            ; list of (build-id . (tq . tr))
   (prod-bank 0 :type fixnum)
   (besieged-turns 0 :type fixnum))
@@ -594,6 +596,23 @@
           (complete-city-build camp c head)
           (values t cost (d:build-name bd)))))))
 
+(defun set-city-tax-rate (camp city-id rate)
+  "Set a Commandery's Tribute Stance (:light, :standard, or :heavy)."
+  (let ((c (find-city camp city-id)))
+    (when (and c (member rate '(:light :standard :heavy)))
+      (setf (city-tax-rate c) rate)
+      rate)))
+
+(defun cycle-city-tax-rate (camp city-id)
+  "Cycle a Commandery's Tribute Stance (:standard -> :heavy -> :light -> :standard)."
+  (let ((c (find-city camp city-id)))
+    (when c
+      (set-city-tax-rate camp city-id
+                         (case (city-tax-rate c)
+                           (:standard :heavy)
+                           (:heavy    :light)
+                           (t         :standard))))))
+
 (defun estimate-house-income (camp house-id)
   "Estimate per-season net (values grain stone coin lore research-turns) for HOUSE-ID."
   (let* ((h (find-house camp house-id))
@@ -613,6 +632,9 @@
               (when (and (eq (w:hex-deposit hx) :ley-stone) (house-has-tech-p h :ley-quarrying)) (incf lo 6))))
           (when (city-granary-p c) (incf g 6))
           (when (city-academy-p c) (incf lo (if (house-has-tech-p h :merit-exams) 7 5)))
+          (case (city-tax-rate c)
+            (:light (incf g 4) (setf co (max 0 (- co 2))))
+            (:heavy (incf co 7)))
           (when (city-port-blockaded-p camp c) (setf co (max 0 (- co 3))))
           (when (city-governor-id c)
             (let ((gov (find-officer camp (city-governor-id c))))
@@ -2216,6 +2238,9 @@
                 (when (and (eq (w:hex-deposit hx) :ley-stone) (house-has-tech-p h :ley-quarrying)) (incf lo 6))))
             (when (city-granary-p c) (incf g 6))
             (when (city-academy-p c) (incf lo (if (house-has-tech-p h :merit-exams) 7 5)))
+            (case (city-tax-rate c)
+              (:light (incf g 4) (setf co (max 0 (- co 2))))
+              (:heavy (incf co 7)))
             (when (city-port-blockaded-p camp c)
               (setf co (max 0 (- co 3)))
               (when (house-player-p h)
@@ -2235,7 +2260,11 @@
                   (incf g 5))
                 (when (and gov (officer-relic gov) (house-has-tech-p h :relic-sanctuaries))
                   (incf g 5) (incf co 5) (incf lo 4)
-                  (setf (officer-loyalty gov) (min 100 (1+ (officer-loyalty gov)))))))
+                  (setf (officer-loyalty gov) (min 100 (1+ (officer-loyalty gov)))))
+                (when gov
+                  (case (city-tax-rate c)
+                    (:light (setf (officer-loyalty gov) (min 100 (+ (officer-loyalty gov) 2))))
+                    (:heavy (setf (officer-loyalty gov) (max 0 (- (officer-loyalty gov) 2))))))))
             ;; City Population Growth from surplus Grain
             (when (and (zerop (city-besieged-turns c))
                        (< (city-pop c) 12)
@@ -2495,12 +2524,12 @@
                     (d:mandate-sexpr mdef))
               pages)
         (push (cons (format nil "Live Commandery State · ~a" (city-name c))
-                    (format nil ";; LIVE COMMANDERY & GOVERNOR STATE~%(commandery ~s~%  (:house ~s :hex (~d ~d) :pop ~d :wall-lv ~d)~%  (:granary ~s :academy ~s :port ~s :wonder ~s :besieged ~d)~%  (:governor ~s :loyalty ~d :ambition ~d :stw ~d)~%  (:mandate ~s :queue ~s))"
+                    (format nil ";; LIVE COMMANDERY & GOVERNOR STATE~%(commandery ~s~%  (:house ~s :hex (~d ~d) :pop ~d :wall-lv ~d)~%  (:granary ~s :academy ~s :port ~s :wonder ~s :besieged ~d)~%  (:governor ~s :loyalty ~d :ambition ~d :stw ~d)~%  (:mandate ~s :tribute-rate ~s :queue ~s))"
                             (city-name c) (house-name h) q r (city-pop c) (city-wall-level c)
                             (city-granary-p c) (city-academy-p c) (city-port-p c) (city-wonder-p c) (city-besieged-turns c)
                             (if gov (officer-name gov) "None") (if gov (officer-loyalty gov) 0)
                             (if gov (officer-ambition gov) 0) (if gov (officer-stw gov) 0)
-                            (city-mandate c) (mapcar #'car (city-queue c))))
+                            (city-mandate c) (city-tax-rate c) (mapcar #'car (city-queue c))))
               pages)
         (push (cons (format nil "Warlord Culture Doctrine · ~a (~a)" (house-name h) (d:culture-name cdef))
                     (d:culture-doctrine-sexpr cdef))
@@ -2572,8 +2601,8 @@
                                          :granary (city-granary-p c) :academy (city-academy-p c) :port (city-port-p c)
                                          :wonder (city-wonder-p c) :wturns (city-wonder-turns c)
                                          :besieged (city-besieged-turns c)
-                                         :gov (city-governor-id c) :mandate (city-mandate c) :queue (city-queue c)
-                                         :bank (city-prod-bank c)))
+                                         :gov (city-governor-id c) :mandate (city-mandate c) :tax-rate (city-tax-rate c)
+                                         :queue (city-queue c) :bank (city-prod-bank c)))
                                  (camp-cities camp))
                  :armies (mapcar (lambda (a)
                                    (list :id (army-id a) :name (army-name a) :house (army-house-id a)
@@ -2640,6 +2669,7 @@
                                               :wonder-p (getf c :wonder) :wonder-turns (getf c :wturns)
                                               :besieged-turns (or (getf c :besieged) 0)
                                               :governor-id (getf c :gov) :mandate (getf c :mandate)
+                                              :tax-rate (or (getf c :tax-rate) :standard)
                                               :queue (getf c :queue) :prod-bank (getf c :bank)))
                                  (getf pl :cities))
                  :armies (mapcar (lambda (a)
