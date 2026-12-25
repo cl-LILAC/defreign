@@ -319,7 +319,7 @@
           (t
            (s:resolve-captive camp (s:officer-id cap-off) :ransom)))))
 
-    ;; 3b. Active Diplomacy: Demand Tribute from Vassals & Forge Alliance with rich Trade partners!
+    ;; 3b. Active Diplomacy, Spy Intrigue & Academy Talent: Tribute, Alliance, Spy Rumor & Laureate Recruitment!
     (when (zerop (mod (s:camp-turn camp) 6))
       (dolist (rh (s:camp-houses camp))
         (unless (s:house-player-p rh)
@@ -327,7 +327,14 @@
             (cond
               ((eq tr :vassal) (s:demand-tribute camp (s:house-id rh)))
               ((and (eq tr :trade) (>= (s:house-coin ph) 240))
-               (s:propose-alliance camp (s:house-id rh))))))))
+               (s:propose-alliance camp (s:house-id rh)))
+              ((and (eq tr :war) (>= (s:house-coin ph) 420)
+                    (>= (length (s:house-cities camp (s:house-id rh))) 2))
+               (s:dispatch-spy-rumor camp (s:house-id rh)))))))
+      (when (and (< (length (s:house-officers camp pid)) (+ 3 (length cities)))
+                 (>= (s:house-coin ph) 260))
+        (let ((ac (find-if #'s:city-academy-p cities)))
+          (when ac (s:recruit-regional-officer camp (s:city-id ac))))))
 
     ;; 4. Direct Banner Armies: intercept besieged home cities first, then Rival Wonders, nearby threats, Monoliths or rival cities
     (let* ((besieged-city (find-if (lambda (c) (plusp (s:city-besieged-turns c))) cities))
