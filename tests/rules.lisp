@@ -710,7 +710,30 @@
         (let ((b0 (sb-ext:get-bytes-consed)))
           (dotimes (i 10) (sc:render-overland-3d gsurf lcamp cq cr :anim-phase (* 0.1f0 (float i 1f0))))
           (check "Mandate Grand Wonder orbiting ring & Arched Lacquer Moon Bridge render zero-GC (< 4096 B/frame)"
-                 (< (floor (- (sb-ext:get-bytes-consed) b0) 10) 4096)))))
+                 (< (floor (- (sb-ext:get-bytes-consed) b0) 10) 4096))))
+
+      ;; 47. P54 Peaceful/Allied Armies Never Trigger Siege Starvation + Governor Trait Perks
+      (let* ((gcamp (s:make-campaign* :seed 20261224))
+             (ph (s:player-house gcamp))
+             (pid (s:house-id ph))
+             (st (find :settler (s:house-armies gcamp pid) :key #'s:army-kind))
+             (cap (s:found-city gcamp (s:army-id st)))
+             (gov (s:find-officer gcamp (s:city-governor-id cap)))
+             (ally (find-if-not #'s:house-player-p (s:camp-houses gcamp)))
+             (aban (first (s:house-armies gcamp (s:house-id ally)))))
+        (setf (s:city-port-p cap) t
+              (s:officer-traits gov) '(:master-builder :river-rat :silver-tongue))
+        (s:set-treaty gcamp pid (s:house-id ally) :alliance)
+        (when aban
+          (setf (s:army-q aban) (min 47 (1+ (s:city-q cap))) (s:army-r aban) (s:city-r cap)))
+        (let ((perk (s:governor-trait-perk-summary gcamp cap)))
+          (s:end-turn-wego gcamp)
+          (check "Allied Banner adjacent to player city never triggers siege & Governor trait perks summarize cleanly"
+                 (and (zerop (s:city-besieged-turns cap))
+                      (stringp perk)
+                      (search "+6 Prod" perk)
+                      (search "+5 Grain" perk)
+                      (search "+6 Coin" perk))))))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
