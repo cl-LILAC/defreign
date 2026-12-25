@@ -778,6 +778,13 @@
                 (setf all-ok nil)))))
         (check "All 10 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
                (and (= (length s::*court-dilemmas*) 10) all-ok)))
+
+      ;; 51. P60 Cartographic 48x32 Continent Scroll Map PPM Export
+      (let* ((wcamp (s:make-campaign* :seed 20261224))
+             (outp "build/test-world-scroll.ppm"))
+        (defreign.harness:export-world-scroll-ppm wcamp outp :cell 8)
+        (check "export-world-scroll-ppm writes valid P6 cartographic 48x32 continent scroll"
+               (and (probe-file outp) (> (with-open-file (s outp :element-type '(unsigned-byte 8)) (file-length s)) 200000))))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

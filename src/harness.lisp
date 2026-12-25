@@ -9,6 +9,7 @@
                     (:s :defreign.sim) (:r :defreign.raster) (:sc :defreign.scene))
   (:export
    :write-surface-ppm
+   :export-world-scroll-ppm
    :capture-scene-suite
    :bot-step-player
    :run-bot-campaign
@@ -32,6 +33,80 @@
         (setf (aref buf o)       (logand #xff (ash c -16))
               (aref buf (+ o 1)) (logand #xff (ash c -8))
               (aref buf (+ o 2)) (logand #xff c))))
+    (with-open-file (out path :direction :output :if-exists :supersede
+                              :element-type '(unsigned-byte 8))
+      (let ((hdr (map '(simple-array (unsigned-byte 8) (*)) #'char-code
+                      (format nil "P6~%~d ~d~%255~%" w h))))
+        (write-sequence hdr out))
+      (write-sequence buf out))
+    path))
+
+(defun export-world-scroll-ppm (camp path &key (cell 14))
+  "Render a crisp Ink, Jade & Lacquer cartographic 48x32 continent scroll map to PPM."
+  (ensure-directories-exist path)
+  (let* ((wm (s:camp-map camp))
+         (mw (w:wmap-w wm)) (mh (w:wmap-h wm))
+         (w (* mw cell)) (h (* mh cell))
+         (buf (make-array (* w h 3) :element-type '(unsigned-byte 8) :initial-element 20))
+         (frozen-p (s:rivers-frozen-p camp)))
+    (flet ((fill-rect (x0 y0 rw rh r g b)
+             (loop for py from (max 0 y0) below (min h (+ y0 rh)) do
+               (loop for px from (max 0 x0) below (min w (+ x0 rw)) do
+                 (let ((o (* (+ (* py w) px) 3)))
+                   (setf (aref buf o) r (aref buf (+ o 1)) g (aref buf (+ o 2)) b))))))
+      ;; Base terrain & Coastal Bathymetry + Faction territory tint
+      (dotimes (hr mh)
+        (dotimes (hq mw)
+          (let* ((hx (w:hex-at wm hq hr))
+                 (ter (w:hex-terrain hx))
+                 (x0 (* hq cell)) (y0 (* hr cell))
+                 (r 88) (g 114) (b 86))
+            (case ter
+              (:sea
+               (let ((coastal (some (lambda (p) (not (eq (w:hex-terrain (w:hex-at wm (car p) (cdr p))) :sea)))
+                                    (w:hex-neighbors wm hq hr))))
+                 (if coastal (setf r 52 g 136 b 134) (setf r 26 g 68 b 82))))
+              (:river
+               (if frozen-p (setf r 186 g 224 b 236) (setf r 64 g 148 b 142)))
+              (:plain    (setf r 118 g 138 b 96))
+              (:forest   (setf r 64  g 102 b 72))
+              (:hill     (setf r 138 g 124 b 92))
+              (:mountain (setf r 102 g 106 b 104)))
+            ;; Blend Faction Commandery color tint!
+            (when (w:hex-owner hx)
+              (let* ((oh (s:find-house camp (w:hex-owner hx)))
+                     (col (and oh (d:culture-color (d:find-culture (s:house-culture-id oh))))))
+                (when col
+                  (setf r (floor (+ (* r 45) (* (first col) 55)) 100)
+                        g (floor (+ (* g 45) (* (second col) 55)) 100)
+                        b (floor (+ (* b 45) (* (third col) 55)) 100)))))
+            (fill-rect x0 y0 cell cell r g b)
+            ;; Subtle sumi ink tile grid seam
+            (fill-rect x0 y0 cell 1 (max 10 (- r 18)) (max 10 (- g 18)) (max 10 (- b 18)))
+            (fill-rect x0 y0 1 cell (max 10 (- r 18)) (max 10 (- g 18)) (max 10 (- b 18)))
+            ;; Unexcavated Ancient Monolith cyan beacon
+            (when (and (eq (w:hex-deposit hx) :monolith) (eq (w:hex-ruin-state hx) :unexcavated))
+              (fill-rect (+ x0 4) (+ y0 4) (- cell 8) (- cell 8) 98 232 222)))))
+      ;; Commandery Cities (with golden Mandate Grand Wonder halos!)
+      (dolist (c (s:camp-cities camp))
+        (let* ((x0 (* (s:city-q c) cell)) (y0 (* (s:city-r c) cell))
+               (oh (s:find-house camp (s:city-house-id c)))
+               (col (and oh (d:culture-color (d:find-culture (s:house-culture-id oh))))))
+          (when (s:city-wonder-p c)
+            (fill-rect (- x0 3) (- y0 3) (+ cell 6) (+ cell 6) 248 212 102))
+          (fill-rect (+ x0 1) (+ y0 1) (- cell 2) (- cell 2) 24 22 20)
+          (fill-rect (+ x0 2) (+ y0 2) (- cell 4) (- cell 4) 244 236 218)
+          (when col
+            (fill-rect (+ x0 4) (+ y0 4) (- cell 8) (- cell 8) (first col) (second col) (third col)))))
+      ;; Banner Armies
+      (dolist (a (s:camp-armies camp))
+        (let* ((x0 (* (s:army-q a) cell)) (y0 (* (s:army-r a) cell))
+               (oh (s:find-house camp (s:army-house-id a)))
+               (col (and oh (d:culture-color (d:find-culture (s:house-culture-id oh))))))
+          (when col
+            (fill-rect (+ x0 4) (+ y0 4) 6 6 (if (eq (s:army-kind a) :settler) 248 (first col))
+                       (if (eq (s:army-kind a) :settler) 232 (second col))
+                       (if (eq (s:army-kind a) :settler) 136 (third col)))))))
     (with-open-file (out path :direction :output :if-exists :supersede
                               :element-type '(unsigned-byte 8))
       (let ((hdr (map '(simple-array (unsigned-byte 8) (*)) #'char-code
