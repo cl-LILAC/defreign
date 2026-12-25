@@ -37,7 +37,7 @@
    ;; Player & Governor commands
    :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
-   :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :toggle-army-forced-march :requisition-field-rations :banner-pave-hex :set-active-research
+   :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :toggle-army-forced-march :requisition-field-rations :banner-refit-count :refit-banner-arms :banner-pave-hex :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :call-ally-to-war :integrate-vassal :demand-tribute :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
    ;; WeGo Turn & Battle resolution
    :end-turn-wego :apply-battle-outcome :build-battle-report
@@ -1316,6 +1316,69 @@
            (record-chronicle camp :city msg))
          (values t msg))))))
 
+(defun banner-refit-count (camp army-id)
+  "Return (values outdated-count coin-cost stone-cost near-city-p) for upgrading Banner squads to unlocked Era units (zero-alloc)."
+  (let* ((a (find-army camp army-id))
+         (h (and a (find-house camp (army-house-id a)))))
+    (if (or (null a) (null h) (not (eq (army-kind a) :banner)))
+        (values 0 0 0 nil)
+        (let ((cnt 0)
+              (techs (house-techs h))
+              (aq (army-q a)) (ar (army-r a))
+              (hid (house-id h))
+              (near-city nil))
+          (dolist (uid (army-squads a))
+            (let* ((ud (d:find-unit uid))
+                   (best (and ud (d:best-unit-for-arm (d:unit-arm ud) techs))))
+              (when (and best (not (eq (d:unit-id best) uid))
+                         (> (d:unit-era best) (d:unit-era ud)))
+                (incf cnt))))
+          (when (plusp cnt)
+            (dolist (c (camp-cities camp))
+              (when (and (eql (city-house-id c) hid)
+                         (<= (w:hex-distance aq ar (city-q c) (city-r c)) 1))
+                (setf near-city t)
+                (return))))
+          (values cnt (if near-city 45 65) (if near-city 25 35) near-city)))))
+
+(defun refit-banner-arms (camp army-id)
+  "Upgrade every outdated squad in a Banner Army to the Dynasty's latest unlocked Era unit (-45C/-25S near city, -65C/-35S in field; +8 Morale)."
+  (let* ((a (find-army camp army-id))
+         (h (and a (find-house camp (army-house-id a)))))
+    (multiple-value-bind (cnt ccost scost near-city) (banner-refit-count camp army-id)
+      (cond
+        ((or (null a) (null h) (not (eq (army-kind a) :banner)))
+         (values nil "Select a Banner Army to refit arms."))
+        ((zerop cnt)
+         (values nil (format nil "~a is already equipped with your Dynasty's latest Era arms." (army-name a))))
+        ((and (not near-city) (zerop (army-supply a)))
+         (values nil (format nil "~a has a cut supply line — reconnect Grain Tether or return near a City to refit!" (army-name a))))
+        ((or (< (house-coin h) ccost) (< (house-stone h) scost))
+         (values nil (format nil "Armory Refit requires ~d Coin and ~d Stone~a."
+                             ccost scost (if near-city " (City Armory discount)" ""))))
+        (t
+         (decf (house-coin h) ccost)
+         (decf (house-stone h) scost)
+         (let ((techs (house-techs h))
+               (max-era 1)
+               (new-sq nil))
+           (dolist (uid (army-squads a))
+             (let* ((ud (d:find-unit uid))
+                    (best (and ud (d:best-unit-for-arm (d:unit-arm ud) techs)))
+                    (chosen (if (and best (> (d:unit-era best) (d:unit-era ud))) best ud)))
+               (when chosen
+                 (setf max-era (max max-era (d:unit-era chosen)))
+                 (push (d:unit-id chosen) new-sq))))
+           (setf (army-squads a) (nreverse new-sq)
+                 (army-morale a) (min 100 (+ (army-morale a) 8)))
+           (let* ((era-str (nth (max 0 (min 3 (1- max-era))) '("I" "II" "III" "IV")))
+                  (msg (format nil "ARMORY REFIT! ~a re-equipped ~d squad~p with Era ~a arms (-~dC -~dS, +8 Morale)!"
+                               (army-name a) cnt cnt era-str ccost scost)))
+             (when (house-player-p h)
+               (push msg (camp-dispatch camp))
+               (record-chronicle camp :city msg))
+             (values cnt msg))))))))
+
 (defun banner-pave-hex (camp army-id)
   "Order Banner Army field engineers to pave an Imperial Stone Road on land or erect a permanent Arched Moon Bridge on a river (-45 Stone, -35 Coin)."
   (let* ((a (find-army camp army-id))
@@ -1873,7 +1936,14 @@ on a multi-city rival. Returns (values status message) where status is :defected
                   (queue-city-build camp (city-id c) pick (and tile (w:hex-q tile)) (and tile (w:hex-r tile))))
                 (run-governor-mandate camp c))))))
 
-    ;; 3b. Allied & Vassal Houses share border scouting vision with the Player!
+    ;; 3b. Rival Veteran Banner Armory Refit (upgrade Era I-III veteran Banners when wealthy!)
+    (when (and (>= (house-coin h) 180) (>= (house-stone h) 90) (zerop (mod (+ (camp-turn camp) hid) 5)))
+      (dolist (ba banners)
+        (when (plusp (banner-refit-count camp (army-id ba)))
+          (refit-banner-arms camp (army-id ba))
+          (return))))
+
+    ;; 3c. Allied & Vassal Houses share border scouting vision with the Player!
     (let ((ph (player-house camp)))
       (when (and ph (member (house-treaty-with camp (house-id ph) hid) '(:alliance :vassal)))
         (dolist (c cities) (reveal-around camp (house-id ph) (city-q c) (city-r c) 4))))
