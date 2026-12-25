@@ -2047,15 +2047,25 @@
        (if (> (b:battle-gate-hp bat) 0f0)
            (progn
              (r:draw-box surf *tex-wood* 42 0 0 28 84 62 118 82 52)
-             ;; Rising siege smoke wisps & flying timber splinter bursts once citadel gate takes damage!
-             (when (< (b:battle-gate-hp bat) (* 0.85f0 (max 1f0 (b:battle-gate-max-hp bat))))
-               (let* ((sm (mod (* anim-phase 1.4f0) 1f0))
-                      (sp (* 18f0 sm)))
-                 (r:streak surf *tex-wood* 24f0 -12f0 32f0 (- 10f0 sp) (- -22f0 (* 0.4f0 sp)) (+ 42f0 (* 0.5f0 sp)) 4.5f0 2.0f0 176 124 72 :mode :mix :alpha 220)
-                 (r:streak surf *tex-wood* 24f0  10f0 28f0 (- 12f0 sp) (+ 22f0 (* 0.4f0 sp)) (+ 38f0 (* 0.4f0 sp)) 4.5f0 2.0f0 162 114 66 :mode :mix :alpha 210)
-                 (r:streak surf *tex-stone* 24f0 0f0  44f0 (- 8f0 sp)  (* 6f0 (sin (* anim-phase 9f0))) (+ 54f0 (* 0.5f0 sp)) 4.0f0 2.0f0 204 196 178 :mode :mix :alpha 200)
-                 (r:sprite surf *tex-mist* 28f0 -14f0 (+ 54f0 (* 36f0 sm)) 44f0 218 148 92 :mode :mix :alpha 145)
-                 (r:sprite surf *tex-mist* 32f0  16f0 (+ 62f0 (* 32f0 (mod (+ sm 0.5f0) 1f0))) 48f0 176 158 142 :mode :mix :alpha 125))))
+             ;; Rising siege smoke wisps, progressive structural gate cracks & flying timber splinter bursts!
+             (let ((ghp-frac (/ (b:battle-gate-hp bat) (max 1f0 (b:battle-gate-max-hp bat)))))
+               (when (< ghp-frac 0.65f0)
+                 ;; Jagged dark fracture cracks across the battered gatehouse face & chipped masonry rubble!
+                 (r:draw-line-3d surf *tex-rock* 27f0 -26f0 48f0 27f0 -6f0 28f0 4.0f0 42 32 24)
+                 (r:draw-line-3d surf *tex-rock* 27f0 -6f0 28f0 27f0 18f0 12f0 3.5f0 36 28 22)
+                 (r:draw-line-3d surf *tex-rock* 27f0 22f0 52f0 27f0 4f0 30f0 3.5f0 42 32 24)
+                 (r:draw-box surf *tex-stone* 18 -18 0 12 10 7 152 146 132)
+                 (r:draw-box surf *tex-wood*  20  22 0 14 8  5 96 68 44)
+                 (when (< ghp-frac 0.35f0)
+                   (r:sprite surf *tex-mist* 25f0 0f0 28f0 36f0 252 138 52 :mode :add :alpha 175)))
+               (when (< ghp-frac 0.85f0)
+                 (let* ((sm (mod (* anim-phase 1.4f0) 1f0))
+                        (sp (* 18f0 sm)))
+                   (r:streak surf *tex-wood* 24f0 -12f0 32f0 (- 10f0 sp) (- -22f0 (* 0.4f0 sp)) (+ 42f0 (* 0.5f0 sp)) 4.5f0 2.0f0 176 124 72 :mode :mix :alpha 220)
+                   (r:streak surf *tex-wood* 24f0  10f0 28f0 (- 12f0 sp) (+ 22f0 (* 0.4f0 sp)) (+ 38f0 (* 0.4f0 sp)) 4.5f0 2.0f0 162 114 66 :mode :mix :alpha 210)
+                   (r:streak surf *tex-stone* 24f0 0f0  44f0 (- 8f0 sp)  (* 6f0 (sin (* anim-phase 9f0))) (+ 54f0 (* 0.5f0 sp)) 4.0f0 2.0f0 204 196 178 :mode :mix :alpha 200)
+                   (r:sprite surf *tex-mist* 28f0 -14f0 (+ 54f0 (* 36f0 sm)) 44f0 218 148 92 :mode :mix :alpha 145)
+                   (r:sprite surf *tex-mist* 32f0  16f0 (+ 62f0 (* 32f0 (mod (+ sm 0.5f0) 1f0))) 48f0 176 158 142 :mode :mix :alpha 125)))))
            ;; Shattered charred timber & stone gatehouse rubble!
            (progn
              (r:with-z-bias (surf 200f0)
@@ -2100,6 +2110,12 @@
            (r:draw-box  surf *tex-wood*   205 -126 0 4 4 74 118 88 58)
            (r:draw-box  surf *tex-cloth*  190 (+ -126f0 (- fw)) 48 28 4 20 (first dc) (second dc) (third dc))
            (r:sprite    surf *tex-mist*   205f0 -106f0 26f0 (+ 28f0 (* 4f0 (abs (cos (* anim-phase 7f0))))) 250 184 78 :mode :add :alpha 165)
+           ;; Forest/Hill Ambush Flanking Cover Pines when Attacker triggers Ambush Surprise!
+           (when (b:battle-ambush-p bat)
+             (draw-tree-3d surf -260f0 140f0 0f0 1.25f0 season)
+             (draw-tree-3d surf -180f0 155f0 0f0 1.15f0 season)
+             (draw-tree-3d surf -140f0 -145f0 0f0 1.20f0 season)
+             (draw-tree-3d surf -290f0 45f0 0f0 1.10f0 season))
            ;; Flank Timber Chevaux-de-Frise Stakes, Ceremonial War-Drums & Ancient Boundary Cairns!
            (r:draw-box  surf *tex-wood*  -115  128 0 66 10 14 124 88 56)
            (r:draw-box  surf *tex-wood*   115  128 0 66 10 14 124 88 56)
@@ -2195,11 +2211,14 @@
                   (:siege
                    (case uid
                      (:bombard
-                      ;; Era 4 Cast-Bronze Bombard on Timber Gun Carriage with Glowing Match!
-                      (r:draw-box surf *tex-wood* ox oy base-z 30 16 11 118 84 52)
-                      (r:draw-box surf *tex-rock* (+ ox (* dir 4f0)) oy (+ base-z 11f0) 32 10 10 198 158 76)
-                      (r:draw-box surf *tex-rock* (+ ox (* dir 18f0)) oy (+ base-z 11f0) 6 12 12 172 132 58)
-                      (r:sprite surf *tex-mist* (+ ox (* dir 22f0)) oy (+ base-z 17f0) 20f0 255 178 68 :mode :add :alpha 180))
+                      ;; Era 4 Cast-Bronze Bombard on Timber Gun Carriage w/ Glowing Match & Black-Powder Smoke Billows!
+                      (let ((smk (mod (+ (* anim-phase 20f0) (* 0.25f0 oy)) 34f0)))
+                        (r:draw-box surf *tex-wood* ox oy base-z 30 16 11 118 84 52)
+                        (r:draw-box surf *tex-rock* (+ ox (* dir 4f0)) oy (+ base-z 11f0) 32 10 10 198 158 76)
+                        (r:draw-box surf *tex-rock* (+ ox (* dir 18f0)) oy (+ base-z 11f0) 6 12 12 172 132 58)
+                        (r:sprite surf *tex-mist* (+ ox (* dir 22f0)) oy (+ base-z 17f0) 20f0 255 178 68 :mode :add :alpha 180)
+                        (r:sprite surf *tex-mist* (+ ox (* dir 24f0) (* 0.3f0 smk)) oy (+ base-z 22f0 smk)
+                                  (+ 22f0 (* 0.45f0 smk)) 188 184 176 :mode :mix :alpha 122)))
                      (:trebuchet
                       ;; Era 3 Tall Timber Counterweight Trebuchet Frame w/ pivoting throwing beam!
                       (let* ((sw (sin (+ (* anim-phase 5.5f0) (* 0.04f0 oy))))
@@ -2243,10 +2262,12 @@
                    (when cap-p
                      (r:draw-cone surf *tex-rock* ox oy (+ base-z 30f0) 6 6 232 192 92))
                    (if (eq uid :fire-lancer)
-                       ;; Era 4 Black-Powder Fire-Lance Tube with glowing ember muzzle!
-                       (progn
+                       ;; Era 4 Black-Powder Fire-Lance Tube w/ glowing ember muzzle & rising sulfur smoke wisp!
+                       (let ((smk (mod (+ (* anim-phase 18f0) (* 0.2f0 ox)) 26f0)))
                          (r:draw-box surf *tex-rock* (+ ox (* dir 10f0)) oy (+ base-z 14f0) 18 4 4 196 154 74)
-                         (r:sprite surf *tex-mist* (+ ox (* dir 19f0)) oy (+ base-z 16f0) 16f0 255 154 58 :mode :add :alpha 190))
+                         (r:sprite surf *tex-mist* (+ ox (* dir 19f0)) oy (+ base-z 16f0) 16f0 255 154 58 :mode :add :alpha 190)
+                         (when cap-p
+                           (r:sprite surf *tex-mist* (+ ox (* dir 20f0)) oy (+ base-z 20f0 smk) 22f0 182 178 170 :mode :mix :alpha 105)))
                        (r:draw-box surf *tex-wood* (+ ox (* dir 7f0)) oy (+ base-z 10f0) 4 12 14 146 112 72)))
                   (t
                    (r:draw-box surf *tex-cloth* ox oy base-z 12 12 22 cr cg cb)
