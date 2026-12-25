@@ -61,6 +61,8 @@
    (active-clash :initform nil :accessor active-clash)
    (battle-report :initform nil :accessor battle-report)
    (battle-speed :initform 1 :accessor battle-speed)
+   (battle-orbit :initform 0f0 :accessor battle-orbit)
+   (battle-zoom  :initform 1f0 :accessor battle-zoom)
    (march-from-id :initform nil :accessor march-from-id)
    (place-city-id :initform nil :accessor place-city-id)
    (place-build-idx :initform 0 :accessor place-build-idx)
@@ -1220,7 +1222,8 @@
     (when (or (dirty-3d v) (plusp (wego-anim v)) (eq (view-mode v) :battle))
       (let ((t0 (get-internal-real-time)))
         (if (and (member (view-mode v) '(:battle :clash-prompt)) (active-clash v))
-            (sc:render-battle-3d (surf3d v) (s:clash-battle (active-clash v)) (anim-phase v))
+            (sc:render-battle-3d (surf3d v) (s:clash-battle (active-clash v)) (anim-phase v)
+                                 :cam-orbit (battle-orbit v) :cam-zoom (battle-zoom v))
             (sc:render-overland-3d (surf3d v) camp (cur-q v) (cur-r v)
                                    :cam-x (cam-x v) :cam-y (cam-y v)
                                    :orbit (orbit v) :tilt (tilt v) :zoom (zoom v)
@@ -1377,7 +1380,7 @@
     (let* ((in-bat (and (eq (view-mode v) :battle) (active-clash v)))
            (in-place (eq (view-mode v) :place-tile))
            (hints (cond
-                    (in-bat "[E/RB] Speed 1x/2x/4x   [Space/X] Instant Skip (Bit-Identical)")
+                    (in-bat "[E] Speed 1x/2x/4x · [Left/Right] Orbit · [Z/C] Zoom · [Space/X] Skip")
                     (in-place "[Q/E] Build Type   [WASD] Pick Hex   [A] Confirm   [B] Cancel")
                     (t "[Q] Queue  [L] Radial  [R] Lens  [X] Lisp  [Y] Ledger  [Enter] WeGo")))
            (hw (max 520 (+ 44 (measure-text hints :font :mono))))
@@ -1446,7 +1449,11 @@
                       (active-clash v) nil
                       (view-mode v) :battle-result
                       (dirty-3d v) t)))
-             (:rb (setf (battle-speed v) (ecase (battle-speed v) (1 2) (2 4) (4 1))))))))
+             (:rb (setf (battle-speed v) (ecase (battle-speed v) (1 2) (2 4) (4 1))))
+             ((:left :orbit-l) (setf (battle-orbit v) (max -0.85f0 (- (battle-orbit v) 0.14f0)) (dirty-3d v) t))
+             ((:right :orbit-r) (setf (battle-orbit v) (min 0.85f0 (+ (battle-orbit v) 0.14f0)) (dirty-3d v) t))
+             (:zoom-in (setf (battle-zoom v) (max 0.68f0 (- (battle-zoom v) 0.08f0)) (dirty-3d v) t))
+             (:zoom-out (setf (battle-zoom v) (min 1.35f0 (+ (battle-zoom v) 0.08f0)) (dirty-3d v) t))))))
       (:battle-result
        (when (member act '(:a :b :start :x))
          (let ((next-cl (first (s:camp-pending-clashes camp))))
@@ -2149,10 +2156,10 @@
       (ui-invalidate v)
       (live-state))))
 
-(defun load-demo-battle (&key (arena :ford) (steps 72) (force-duel nil) (mode :battle))
+(defun load-demo-battle (&key (arena :ford) (season :summer) (steps 72) (force-duel nil) (mode :battle))
   (let ((v (active-reign-view)))
     (when v
-      (let* ((bat (b:make-battle* :seed 777 :arena arena :att-formation :crane-wing
+      (let* ((bat (b:make-battle* :seed 777 :arena arena :season season :att-formation :crane-wing
                                   :def-formation :iron-wedge :att-ritual :wind-fire
                                   :att-gen-name "Lin Zhao" :def-gen-name "Wei Chong"
                                   :att-val 86 :def-val 82
@@ -2165,7 +2172,7 @@
                 (b:battle-duel-x bat) 0f0 (b:battle-duel-y bat) 0f0
                 (b:battle-duel-att-hp bat) 78f0 (b:battle-duel-def-hp bat) 64f0)
           (push "OFFICER DUEL! Lin Zhao (VAL 86) challenges Wei Chong (VAL 82)!" (b:battle-log bat)))
-        (setf (active-clash v) cl (view-mode v) mode (dirty-3d v) t)
+        (setf (active-clash v) cl (battle-orbit v) 0f0 (battle-zoom v) 1f0 (view-mode v) mode (dirty-3d v) t)
         (ui-invalidate v)
         (live-state)))))
 
