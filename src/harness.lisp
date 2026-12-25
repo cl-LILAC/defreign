@@ -578,7 +578,10 @@
            (road-net (count-if (lambda (c) (s:city-road-connected-p camp c))
                                (s:house-cities camp pid)))
            (metropolises (count-if (lambda (c) (>= (s:city-pop c) 9))
-                                   (s:house-cities camp pid))))
+                                   (s:house-cities camp pid)))
+           (nemeses (count-if #'s:officer-rival-id (s:house-officers camp pid)))
+           (beacons (count-if (lambda (c) (s:hex-watchtower-beacon-p camp pid (s:city-q c) (s:city-r c)))
+                              (s:house-cities camp pid))))
       (append (campaign-summary-plist camp)
               (list :battles battles
                     :ambushes ambushes
@@ -593,6 +596,8 @@
                     :banquets banquets
                     :saps saps
                     :rallies rallies
+                    :nemeses nemeses
+                    :beacons beacons
                     :road-net-cities road-net
                     :metropolises metropolises
                     :masteries masteries
@@ -621,7 +626,7 @@
         (tot-turns 0) (tot-battles 0) (rows nil))
     (format t "~&=== DEFREIGN 4-Culture Matrix (~d seeds x 4 cultures, max ~d turns) ===~%" count max-turns)
     (dolist (cul '(:river-bureaucrats :steppe-horselords :mountain-smiths :marsh-starseers))
-      (let ((m 0) (h 0) (a 0) (sc 0) (df 0) (tsum 0) (bsum 0) (ambsum 0) (osum 0) (msum 0) (bqsum 0) (sapsum 0) (ralsum 0) (rnsum 0) (mtsum 0) (mstsum 0) (vsum 0) (ksum 0) (empsum 0))
+      (let ((m 0) (h 0) (a 0) (sc 0) (df 0) (tsum 0) (bsum 0) (ambsum 0) (osum 0) (msum 0) (bqsum 0) (sapsum 0) (ralsum 0) (nemsum 0) (bcnsum 0) (rnsum 0) (mtsum 0) (mstsum 0) (vsum 0) (ksum 0) (empsum 0))
         (dotimes (i count)
           (let* ((seed (+ 7000 (* i 37)))
                  (res (run-bot-campaign :seed seed :player-culture cul :max-turns max-turns)))
@@ -633,6 +638,8 @@
             (incf bqsum (or (getf res :banquets) 0))
             (incf sapsum (or (getf res :saps) 0))
             (incf ralsum (or (getf res :rallies) 0))
+            (incf nemsum (or (getf res :nemeses) 0))
+            (incf bcnsum (or (getf res :beacons) 0))
             (incf rnsum (or (getf res :road-net-cities) 0))
             (incf mtsum (or (getf res :metropolises) 0))
             (incf mstsum (or (getf res :masteries) 0))
@@ -649,10 +656,11 @@
               (t (incf df)))))
         (let ((win-pct (floor (* 100 (+ m h a sc)) (max 1 count)))
               (avg-t (/ (float tsum 1.0) (float (max 1 count) 1.0))))
-          (format t "  ~18a | Win=~3d% (~2dM ~2dH ~2dA ~2dS ~2dD) | AvgT=~5,1f | B=~5d | Mtr=~3d | Mst=~3d | Sap=~3d | Ral=~3d~%"
-                  cul win-pct m h a sc df avg-t bsum mtsum mstsum sapsum ralsum)
+          (format t "  ~18a | Win=~3d% (~2dM ~2dH ~2dA ~2dS ~2dD) | AvgT=~5,1f | B=~5d | Nem=~3d | Bcn=~3d | Sap=~3d | Ral=~3d~%"
+                  cul win-pct m h a sc df avg-t bsum nemsum bcnsum sapsum ralsum)
           (push (list :culture cul :win-pct win-pct :mandate m :hegemony h :ascendancy a :score sc :defeat df
-                      :avg-turns avg-t :battles bsum :ambushes ambsum :banquets bqsum :saps sapsum :rallies ralsum :road-net-cities rnsum
+                      :avg-turns avg-t :battles bsum :ambushes ambsum :banquets bqsum :saps sapsum :rallies ralsum
+                      :nemeses nemsum :beacons bcnsum :road-net-cities rnsum
                       :metropolises mtsum :masteries mstsum :emperors empsum
                       :oaths osum :market-trades msum :veterans vsum :kinships ksum)
                 rows))))
