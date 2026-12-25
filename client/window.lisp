@@ -962,17 +962,30 @@
                  (push (list (+ bx 14) (- ry 3) (+ bx bw -14) (+ ry 21) :city-build i) rects)
                  (incf ry 27)))
              (setf (modal-rects v) rects))
-           ;; Active Queue Strip at bottom
-           (canvas-fill-rect c (+ bx 16) (+ by bh -92) (- bw 32) 1 +inner+)
-           (put c (+ bx 20) (+ by bh -82) +jade+
-                (if (s:city-queue ct)
-                    (format nil "ACTIVE QUEUE (~d): ~{~a~^ -> ~}"
-                            (length (s:city-queue ct))
-                            (mapcar (lambda (q) (d:build-name (d:find-build (car q))))
-                                    (subseq (s:city-queue ct) 0 (min 4 (length (s:city-queue ct))))))
+           ;; Active Queue Strip + Live Production Progress Bar & Coin Rush-Buy Cost!
+           (canvas-fill-rect c (+ bx 16) (+ by bh -98) (- bw 32) 1 +inner+)
+           (if (s:city-queue ct)
+               (let* ((head (first (s:city-queue ct)))
+                      (hbd (d:find-build (car head)))
+                      (hcost (max 1 (d:build-cost hbd)))
+                      (bank (s:city-prod-bank ct))
+                      (pct (min 100 (floor (* 100 bank) hcost)))
+                      (rush-c (max 30 (* 2 (max 1 (- hcost bank))))))
+                 (put c (+ bx 20) (+ by bh -88) +jade+
+                      (format nil "ACTIVE QUEUE (~d): ~{~a~^ -> ~}"
+                              (length (s:city-queue ct))
+                              (mapcar (lambda (q) (d:build-name (d:find-build (car q))))
+                                      (subseq (s:city-queue ct) 0 (min 4 (length (s:city-queue ct)))))))
+                 (paint-bar c (+ bx 20) (+ by bh -62) 280 12 pct +gold+)
+                 (put c (+ bx 312) (+ by bh -64) +ink+
+                      (format nil "~d / ~d Prod   ~a" bank hcost
+                              (if (eq (car head) :grand-wonder)
+                                  "(Wonder cannot be rushed)"
+                                  (format nil "·  [R] Rush-Buy (~d Coin)" rush-c)))))
+               (put c (+ bx 20) (+ by bh -82) +jade+
                     "ACTIVE QUEUE: (Empty — Governor will auto-queue under current Mandate)")))
-         (put c (+ bx 20) (+ by bh -34) +gold+
-              "[W/S] Select   ·   [A / Space] Add to Queue   ·   [X] Undo Last   ·   [B / Esc] Close")))
+         (put c (+ bx 20) (+ by bh -30) +gold+
+              "[W/S] Select · [A] Queue · [R] Coin Rush-Buy · [X] Undo Last · [B/Esc] Close")))
       (:inspect
        (let* ((pages (s:inspect-pages-for-hex camp (cur-q v) (cur-r v)))
               (np (max 1 (length pages)))
@@ -1136,11 +1149,11 @@
                         "Right Stick  Orbit / Tilt Camera     [ / ] Orbit · - / = Tilt · Z/C or Wheel Zoom"
                         "LB / RB      Cycle Action Queue      Q / E          Cycle Action Queue"
                         "LT           Circular Command Wheel  L              Circular Command Wheel"
-                        "RT           Cycle 5 Tactical Lenses R              Cycle Lenses (Supply/Loyalty/Yields/Fog)"
-                        "A / B        Confirm / Cancel        Space / Esc    Confirm / Cancel · Click Mini-Map to Glide"
+                        "RT           Cycle 6 Tactical Lenses R              Cycle Lenses / Rush-Buy in City Queue"
+                        "A / B        Confirm / Cancel        Space / Esc    Confirm / Cancel · Click Mini-Map/Hex/UI"
                         "X            Inspect Lisp S-Expr     X              Inspect & Hot-Reload Lisp Doctrines"
-                        "Y            6-Tab Empire Ledger     Y / Tab        Canon, Archives, Court, Diplomacy, Chronicle"
-                        "Start        End WeGo Season         Enter          End WeGo Season · M Mute · V Snap"
+                        "Y            6-Tab Empire Ledger     Y / Tab        Canon, Archives, Court [G/L], Diplomacy, Replay"
+                        "Start        End WeGo Season         Enter          End WeGo · N New Campaign · M Mute · V Snap"
                         "Select       PS1 Vertex Snap         F5 / F9        Quick-Save / Quick-Load S-Expr Campaign"))
            (put c (+ bx 20) ry +ink+ row)
            (incf ry 22))
@@ -1317,19 +1330,31 @@
                           (cond (starv +bad+) (mine +gold+) (t +rival+))
                           (if starv +bad+ +ink+))))))))
 
-    ;; Top Readable Mid-Retro Ink/Jade/Lacquer Bar
-    (lacquer-box c (+ x 8) (+ y 8) (- w 16) 36 +bg+)
-    (canvas-fill-rect c (+ x 14) (+ y 14) 6 24 +lacquer+)
-    (put c (+ x 28) (+ y 18) +gold+
-         (format nil "YEAR ~d ~a  |  OMEN: ~a  |  LENS: ~a  |  ~a ~,1fms"
-                 (s:camp-year camp) (string-upcase (d:season-label (s:camp-season camp)))
-                 (d:omen-name (d:find-omen (s:camp-omen camp)))
-                 (string-upcase (symbol-name (current-lens v)))
-                 (if (view-gpu-ctx v) "GPU 800x450" "SW 800x450")
-                 (last-render-ms v)))
-    (put c (- (+ x w) 370) (+ y 18) +ink+
-         (format nil "GRN ~d  STN ~d  COIN ~d  LORE ~d"
-                 (s:house-grain ph) (s:house-stone ph) (s:house-coin ph) (s:house-lore ph)))
+    ;; Top Readable Mid-Retro Ink/Jade/Lacquer Bar (with Live Per-Season Net Income Forecast!)
+    (multiple-value-bind (ig is ico ilo rturns) (s:estimate-house-income camp (s:house-id ph))
+      (lacquer-box c (+ x 8) (+ y 8) (- w 16) 36 +bg+)
+      (canvas-fill-rect c (+ x 14) (+ y 14) 6 24 +lacquer+)
+      (put c (+ x 28) (+ y 18) +gold+
+           (format nil "Y~d ~a | ~a | ~a | ~a ~,1fms"
+                   (s:camp-year camp) (string-upcase (d:season-label (s:camp-season camp)))
+                   (d:omen-name (d:find-omen (s:camp-omen camp)))
+                   (string-upcase (symbol-name (current-lens v)))
+                   (if (view-gpu-ctx v) "GPU" "SW")
+                   (last-render-ms v)))
+      (let* ((res-txt (format nil "GRN ~d(+~d)  STN ~d(+~d)  COIN ~d(+~d)  LORE ~d(+~d)"
+                              (s:house-grain ph) ig (s:house-stone ph) is
+                              (s:house-coin ph) ico (s:house-lore ph) ilo))
+             (cw (max 8 (measure-text "M" :font :mono)))
+             (rw (+ 26 (* (length res-txt) cw))))
+        (put c (- (+ x w) rw) (+ y 18) +ink+ res-txt))
+      ;; Compact Active Research Progress Pill on top-left of 3D overland viewport
+      (when (and (eq (view-mode v) :overland) (s:house-active-tech ph))
+        (let* ((td (d:find-tech (s:house-active-tech ph)))
+               (pct (if td (min 100 (floor (* 100 (s:house-tech-progress ph)) (max 1 (d:tech-cost td)))) 0)))
+          (when td
+            (lacquer-box c (+ x 12) (+ y 52) 288 40 #x0e1413ec)
+            (put c (+ x 22) (+ y 58) +jade+ (format nil "TECH: ~a (~dT)" (d:tech-name td) rturns))
+            (paint-bar c (+ x 22) (+ y 78) 268 8 pct +jade+)))))
 
     ;; Live Side-Drawer or Battle Morale Strip + 1v1 Officer Duel Banner + Event Ticker
     (if (and (eq (view-mode v) :battle) (active-clash v))
@@ -1383,8 +1408,9 @@
                     (in-bat "[E] Speed 1x/2x/4x · [Left/Right] Orbit · [Z/C] Zoom · [Space/X] Skip")
                     (in-place "[Q/E] Build Type   [WASD] Pick Hex   [A] Confirm   [B] Cancel")
                     (t "[Q] Queue  [L] Radial  [R] Lens  [X] Lisp  [Y] Ledger  [Enter] WeGo")))
-           (hw (max 520 (+ 44 (measure-text hints :font :mono))))
-           (max-st (max 16 (floor (- w hw 38) (max 8 (measure-text "M" :font :mono)))))
+           (cw (max 8 (measure-text "M" :font :mono)))
+           (hw (+ 26 (* (length hints) cw)))
+           (max-st (max 16 (floor (- w hw 38) cw)))
            (st (if in-bat
                    (let ((bat (s:clash-battle (active-clash v))))
                      (format nil "3D Auto-Battle · ~a Arena · Watch & Skip bit-identical"
@@ -1703,7 +1729,15 @@
             (when (and ct (s:city-queue ct))
               (setf (s:city-queue ct) (butlast (s:city-queue ct)))
               (au:play-sfx :click)
-              (setf (status-line v) (format nil "Removed last queued item in ~a." (s:city-name ct))))))))
+              (setf (status-line v) (format nil "Removed last queued item in ~a." (s:city-name ct)))))
+           (:rt
+            (when ct
+              (multiple-value-bind (ok cost bname) (s:rush-city-queue camp (s:city-id ct))
+                (if ok
+                    (progn (au:play-sfx :found)
+                           (setf (dirty-3d v) t
+                                 (status-line v) (format nil "Rush-bought ~a in ~a (-~d Coin)!" bname (s:city-name ct) cost)))
+                    (setf (status-line v) "Cannot Rush-Buy (need queued non-Wonder item and sufficient Coin)."))))))))
       (:place-tile
        (case act
          (:b (setf (view-mode v) :overland (place-city-id v) nil (dirty-3d v) t
@@ -1867,6 +1901,14 @@
                (ui-invalidate v)
                t)
              (call-next-method))))
+      ;; Left click on top-left Active Research Pill opens Canon Tech Ledger!
+      ((and (eql state 1) (member button '(272 1)) (eq (view-mode v) :overland)
+            (<= (+ (vp-x v) 12) sx (+ (vp-x v) 300))
+            (<= (+ (vp-y v) 52) sy (+ (vp-y v) 92)))
+       (setf (view-mode v) :ledger (ledger-tab v) 0 (ledger-idx v) 0)
+       (au:play-sfx :click)
+       (ui-invalidate v)
+       t)
       ;; Left click (272 / 1) on Mini-Map glides 3D camera directly to that continent hex!
       ((and (eql state 1) (member button '(272 1))
             (member (view-mode v) '(:overland :place-tile))

@@ -26,10 +26,10 @@
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
    :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range
-   :house-treaty-with :valid-tile-build-p :can-queue-city-build-p :house-score
+   :house-treaty-with :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
-   :found-city :queue-city-build :appoint-governor :bestow-stipend :equip-relic :assign-lieutenant
+   :found-city :queue-city-build :rush-city-queue :appoint-governor :bestow-stipend :equip-relic :assign-lieutenant
    :order-army-march :set-army-formation :set-army-ritual :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
    ;; WeGo Turn & Battle resolution
@@ -452,6 +452,61 @@
       ((and (eq build-id :citadel-walls) (>= (city-wall-level c) 3)) (values nil "Max Wall Lv.3"))
       ((and (eq build-id :grand-wonder) (city-wonder-p c)) (values nil "Wonder built"))
       (t (values t nil)))))
+
+(defun rush-city-queue (camp city-id)
+  "Civ II Coin Rush-Buy: spend Coin (2x remaining prod, min 30C) to finish head of CITY-ID's queue immediately."
+  (let* ((c (find-city camp city-id))
+         (h (and c (find-house camp (city-house-id c))))
+         (head (and c (first (city-queue c))))
+         (bd (and head (d:find-build (car head)))))
+    (when (and c h head bd (not (eq (car head) :grand-wonder)))
+      (let* ((rem (max 1 (- (d:build-cost bd) (city-prod-bank c))))
+             (cost (max 30 (* 2 rem))))
+        (when (>= (house-coin h) cost)
+          (decf (house-coin h) cost)
+          (setf (city-prod-bank c) 0)
+          (pop (city-queue c))
+          (complete-city-build camp c head)
+          (values t cost (d:build-name bd)))))))
+
+(defun estimate-house-income (camp house-id)
+  "Estimate per-season net (values grain stone coin lore research-turns) for HOUSE-ID."
+  (let* ((h (find-house camp house-id))
+         (wm (camp-map camp))
+         (season (camp-season camp))
+         (g 6) (s 6) (co 8) (lo 6))
+    (when h
+      (let ((banners (count-if (lambda (a) (eq (army-kind a) :banner)) (house-armies camp house-id))))
+        (dolist (c (house-cities camp house-id))
+          (dolist (hx (w:hex-ring-within wm (city-q c) (city-r c) 2))
+            (when (eql (w:hex-city-id hx) (city-id c))
+              (multiple-value-bind (hg hs hc hl) (w:hex-yields hx season)
+                (incf g hg) (incf s hs) (incf co hc) (incf lo hl))
+              (when (and (eq (w:hex-improvement hx) :terraced-farm) (house-has-tech-p h :terraced-granaries)) (incf g 2))
+              (when (and (eq (w:hex-improvement hx) :terraced-farm) (house-has-tech-p h :iron-plows)) (incf g 1) (incf s 1))
+              (when (and (eq (w:hex-deposit hx) :salt-silk) (house-has-tech-p h :salt-monopoly)) (incf co 12))
+              (when (and (eq (w:hex-deposit hx) :ley-stone) (house-has-tech-p h :ley-quarrying)) (incf lo 6))))
+          (when (city-granary-p c) (incf g 6))
+          (when (city-academy-p c) (incf lo (if (house-has-tech-p h :merit-exams) 7 5)))
+          (when (city-governor-id c)
+            (let ((gov (find-officer camp (city-governor-id c))))
+              (when (house-has-tech-p h :grand-chancellery) (incf co 4) (incf g 4))
+              (when (officer-has-trait-p gov :silver-tongue)  (incf co 6))
+              (when (officer-has-trait-p gov :omen-reader)    (incf lo 4)))))
+        (dolist (tr (house-treaties h))
+          (case (cdr tr)
+            (:trade    (incf co 10))
+            (:alliance (incf co 8) (incf lo 4))
+            (:vassal   (incf co 14) (incf g 12))))
+        (when (and (eq season :autumn) (house-has-tech-p h :crop-rotation)) (setf g (floor (* g 125) 100)))
+        (when (house-has-tech-p h :coin-minting) (setf co (floor (* co 120) 100)))
+        (when (house-has-tech-p h :imperial-bureaucracy) (setf co (floor (* co 120) 100)))
+        (setf co (max 2 (- co (* banners (if (house-has-tech-p h :war-commissariat) 6 8)))))
+        (let* ((at (house-active-tech h))
+               (td (and at (d:find-tech at)))
+               (rlore (max 6 (floor (* lo 56) 100)))
+               (rturns (if td (max 1 (ceiling (max 1 (- (d:tech-cost td) (house-tech-progress h))) rlore)) 0)))
+          (values g s co lo rturns))))))
 
 (defun house-treaty-with (camp hid-a hid-b)
   (let ((ha (find-house camp hid-a)))

@@ -303,6 +303,19 @@
                     (= (s:house-coin ph) (- c0 80))
                     (eq (s:house-treaty-with camp pid (s:house-id riv)) :trade))))
       (check "demand-vassalage refuses when player has fewer than 3 cities"
-             (null (s:demand-vassalage camp (s:house-id riv)))))))
+             (null (s:demand-vassalage camp (s:house-id riv))))))
+
+  ;; 23. P15 Economy Forecast & Civ II Coin Rush-Buy
+  (multiple-value-bind (ig is ico ilo rturns) (s:estimate-house-income camp (s:house-id ph))
+    (check "estimate-house-income returns positive per-season yields & tech turns forecast"
+           (and (plusp ig) (plusp is) (plusp ico) (plusp ilo) (integerp rturns))))
+  (let ((cap (first (s:house-cities camp (s:house-id ph)))))
+    (when cap
+      (incf (s:house-coin ph) 300)
+      (setf (s:city-queue cap) nil)
+      (s:queue-city-build camp (s:city-id cap) :academy)
+      (multiple-value-bind (ok cost bname) (s:rush-city-queue camp (s:city-id cap))
+        (check "rush-city-queue spends Coin and immediately finishes queued Court Academy"
+               (and ok (plusp cost) (stringp bname) (s:city-academy-p cap)))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
