@@ -1392,14 +1392,26 @@
              (cw (max 8 (measure-text "M" :font :mono)))
              (rw (+ 26 (* (length res-txt) cw))))
         (put c (- (+ x w) rw) (+ y 18) +ink+ res-txt))
-      ;; Compact Active Research Progress Pill on top-left of 3D overland viewport
-      (when (and (eq (view-mode v) :overland) (s:house-active-tech ph))
-        (let* ((td (d:find-tech (s:house-active-tech ph)))
-               (pct (if td (min 100 (floor (* 100 (s:house-tech-progress ph)) (max 1 (d:tech-cost td)))) 0)))
-          (when td
-            (lacquer-box c (+ x 12) (+ y 52) 288 40 #x0e1413ec)
-            (put c (+ x 22) (+ y 58) +jade+ (format nil "TECH: ~a (~dT)" (d:tech-name td) rturns))
-            (paint-bar c (+ x 22) (+ y 78) 268 8 pct +jade+)))))
+      ;; Compact Active Research Progress Pill + Clickable Actionable Queue Pill on top-left of 3D viewport
+      (when (eq (view-mode v) :overland)
+        (when (s:house-active-tech ph)
+          (let* ((td (d:find-tech (s:house-active-tech ph)))
+                 (pct (if td (min 100 (floor (* 100 (s:house-tech-progress ph)) (max 1 (d:tech-cost td)))) 0)))
+            (when td
+              (lacquer-box c (+ x 12) (+ y 52) 288 40 #x0e1413ec)
+              (put c (+ x 22) (+ y 58) +jade+ (format nil "TECH: ~a (~dT)" (d:tech-name td) rturns))
+              (paint-bar c (+ x 22) (+ y 78) 268 8 pct +jade+))))
+        (let ((qitems (s:actionable-items camp)))
+          (when qitems
+            (let* ((n (length qitems))
+                   (nxt (nth (mod (queue-idx v) n) qitems))
+                   (lbl (fifth nxt))
+                   (urg (not (null (search "Rumor" lbl))))
+                   (txt (format nil "Q(~d): ~a" n lbl))
+                   (fit (if (> (length txt) 31) (format nil "~a.." (subseq txt 0 29)) txt)))
+              (lacquer-box c (+ x 12) (+ y 98) 288 30 (if urg #x261412ec #x0e1413ec))
+              (canvas-fill-rect c (+ x 12) (+ y 98) 5 30 (if urg +bad+ +gold+))
+              (put c (+ x 24) (+ y 105) (if urg +bad+ +gold+) fit))))))
 
     ;; Live Side-Drawer or Battle Morale Strip + 1v1 Officer Duel Banner + Event Ticker
     (if (and (eq (view-mode v) :battle) (active-clash v))
@@ -1973,6 +1985,14 @@
        (setf (view-mode v) :ledger (ledger-tab v) 0 (ledger-idx v) 0)
        (au:play-sfx :click)
        (ui-invalidate v)
+       t)
+      ;; Left click on top-left Actionable Queue Pill glides camera to next idle unit/city/rumor!
+      ((and (eql state 1) (member button '(272 1)) (eq (view-mode v) :overland)
+            (s:actionable-items (camp v))
+            (<= (+ (vp-x v) 12) sx (+ (vp-x v) 300))
+            (<= (+ (vp-y v) 98) sy (+ (vp-y v) 128)))
+       (handle-action v :rb)
+       (au:play-sfx :click)
        t)
       ;; Left click (272 / 1) on Mini-Map glides 3D camera directly to that continent hex!
       ((and (eql state 1) (member button '(272 1))

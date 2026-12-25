@@ -755,7 +755,13 @@
        (r:with-z-bias (surf -28f0)
          (r:draw-cone surf *tex-roof* 42 -58 94 38 26 62 68 74)
          (r:draw-cone surf *tex-roof* 42  58 94 38 26 62 68 74)
-         (r:draw-cone surf *tex-roof* 42 0 92 58 34 58 64 70))
+         (r:draw-cone surf *tex-roof* 42 0 92 58 34 58 64 70)
+         ;; Draped Defender faction war-banners & warm rampart signal braziers!
+         (let ((dc (b:battle-def-color bat)))
+           (r:draw-box surf *tex-cloth* 12 -58 46 4 14 34 (first dc) (second dc) (third dc))
+           (r:draw-box surf *tex-cloth* 12  58 46 4 14 34 (first dc) (second dc) (third dc))
+           (r:sprite surf *tex-mist* 42f0 -58f0 124f0 36f0 250 176 74 :mode :add :alpha 185)
+           (r:sprite surf *tex-mist* 42f0  58f0 124f0 36f0 250 176 74 :mode :add :alpha 185)))
        (if (> (b:battle-gate-hp bat) 0f0)
            (r:draw-box surf *tex-wood* 42 0 0 28 84 62 118 82 52)
            ;; Shattered charred timber & stone gatehouse rubble!

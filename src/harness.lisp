@@ -216,9 +216,9 @@
           :coin (s:house-coin ph)
           :lore (s:house-lore ph))))
 
-(defun run-bot-campaign (&key (seed 20261224) (max-turns 160))
+(defun run-bot-campaign (&key (seed 20261224) (max-turns 160) (player-culture :river-bureaucrats))
   "Play up to MAX-TURNS autonomously and return detailed pacing & balance telemetry."
-  (let* ((camp (s:make-campaign* :seed seed))
+  (let* ((camp (s:make-campaign* :seed seed :player-culture player-culture))
          (t0 (get-internal-real-time))
          (battles 0) (first-clash nil) (first-archive nil) (rumors 0) (revolts 0) (supply-cuts 0))
     (loop while (and (null (s:camp-victory camp)) (< (s:camp-turn camp) max-turns)) do
@@ -248,10 +248,10 @@
                     :ms-total (round elapsed-ms)
                     :ms-per-turn (/ elapsed-ms turns-run))))))
 
-(defun run-balance-sweep (&key (seeds '(20261224 1337 4242 9001 77777)) (max-turns 160))
+(defun run-balance-sweep (&key (seeds '(20261224 1337 4242 9001 77777)) (max-turns 160) (player-culture :river-bureaucrats))
   "Run multi-seed headless balance playtests and print a structured telemetry report."
-  (let ((runs (mapcar (lambda (sd) (run-bot-campaign :seed sd :max-turns max-turns)) seeds)))
-    (format t "~&=== DEFREIGN Multi-Seed Balance Telemetry (~d seeds x ~d turns) ===~%" (length seeds) max-turns)
+  (let ((runs (mapcar (lambda (sd) (run-bot-campaign :seed sd :max-turns max-turns :player-culture player-culture)) seeds)))
+    (format t "~&=== DEFREIGN Multi-Seed Balance Telemetry (~a · ~d seeds x ~d turns) ===~%" player-culture (length seeds) max-turns)
     (dolist (r runs)
       (format t "  seed=~8d | T=~3d (~10a) | Cities=~2d/~2d | Techs=~2d Arch=~d Relics=~d | Battles=~2d (1st T~a) | Rumors=~2d Revolts=~d Cuts=~2d | ~,2f ms/T~%"
               (getf r :seed) (getf r :turn) (or (getf r :victory) :ongoing)
