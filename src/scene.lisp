@@ -161,10 +161,21 @@
       (r:draw-box surf *tex-cloth* (+ wx 24f0) (+ wy 16f0) (+ z0 8f0) 22f0 18f0 20f0 84 134 122)
       (r:with-z-bias (surf -18f0)
         (r:draw-cone surf *tex-roof* (+ wx 24f0) (+ wy 16f0) (+ z0 28f0) 18f0 14f0 58 76 74)))
+    ;; Lv.3 Imperial Metropolis 3rd pagoda tier & gilded ridge crest (pop >= 8 or wall >= 3)
+    (when (or (>= (s:city-pop c) 8) (>= (s:city-wall-level c) 3))
+      (r:with-z-bias (surf -28f0)
+        (r:draw-box surf *tex-cloth* wx (- wy 6f0) (+ z0 74f0) 16f0 14f0 12f0 226 186 92)
+        (r:draw-cone surf *tex-roof* wx (- wy 6f0) (+ z0 86f0) 18f0 14f0 52 58 64)))
     ;; Mandate Grand Wonder gilded pagoda spire!
     (when (s:city-wonder-p c)
       (r:with-z-bias (surf -32f0)
-        (r:draw-cone surf *tex-cloth* wx (- wy 6f0) (+ z0 82f0) 22f0 52f0 236 192 92)))
+        (r:draw-cone surf *tex-cloth* wx (- wy 6f0) (+ z0 94f0) 22f0 52f0 236 192 92)))
+    ;; Besieged City: rising dark-amber siege smoke plumes & outer timber stakes!
+    (when (plusp (s:city-besieged-turns c))
+      (r:draw-box surf *tex-wood* (- wx 60f0) (+ wy 28f0) (+ z0 2f0) 10f0 32f0 14f0 112 78 48)
+      (r:draw-box surf *tex-wood* (+ wx 60f0) (+ wy 28f0) (+ z0 2f0) 10f0 32f0 14f0 112 78 48)
+      (r:sprite surf *tex-mist* (- wx 18f0) (+ wy 12f0) (+ z0 58f0 (* 12f0 (mod anim-phase 2f0))) 68f0 228 112 58 :mode :mix :alpha 185)
+      (r:sprite surf *tex-mist* (+ wx 16f0) (- wy 10f0) (+ z0 72f0 (* 10f0 (mod (+ anim-phase 1f0) 2f0))) 58f0 164 134 112 :mode :mix :alpha 165))
     ;; Tall fluttering faction war-standard & warm gatehouse lantern glow!
     (r:with-z-bias (surf -30f0)
       (r:draw-box surf *tex-wood* (+ wx 34f0) (- wy 24f0) (+ z0 8f0 wh) 4f0 4f0 64f0 122 96 68)
@@ -664,6 +675,9 @@
                  (r:draw-box surf *tex-cloth* ox oy 0 12 12 22 cr cg cb)
                  (r:draw-box surf *tex-skin*  ox oy 22 8 8 8 220 190 156)
                  (r:draw-box surf *tex-stone* (+ ox 7f0) oy 5 4 10 14 176 154 112)))))
+          ;; Subtle battlefield dust plumes beneath charging cavalry & infantry!
+          (when (member (b:bsquad-arm u) '(:cavalry :infantry))
+            (r:sprite surf *tex-mist* (- ux 6f0) (+ uy 8f0) 8f0 28f0 198 184 148 :mode :mix :alpha 85))
           (r:draw-box surf *tex-wood* ux uy 0 3 3 52 110 86 62)
           (r:draw-box surf *tex-cloth* (+ ux 11f0) uy 34 20 3 15 cr cg cb))))
 
@@ -706,12 +720,19 @@
               (my (* 38f0 (cos (+ (* anim-phase 2.4f0) k)))))
           (r:sprite surf *tex-mist* mx my (+ 36f0 (* 7f0 k)) 98f0 162 234 218 :mode :mix :alpha 165))))
 
-    ;; Flaming arrow arcs / siege volleys
+    ;; True Parabolic Flaming Arrow & Siege Volley Arcs through the 3D Sky!
     (dolist (p (b:battle-projectiles bat))
-      (let ((px (b:bproj-x p)) (py (b:bproj-y p)))
-        (r:streak surf *tex-cloth* px py 38f0 (- px (* 2.6f0 (b:bproj-vx p))) (- py (* 2.6f0 (b:bproj-vy p))) 33f0
-                  (if (b:bproj-fire-p p) 10f0 4f0) 2f0
-                  (if (b:bproj-fire-p p) 254 242) (if (b:bproj-fire-p p) 172 234) (if (b:bproj-fire-p p) 62 206))))))
+      (let* ((px (b:bproj-x p)) (py (b:bproj-y p))
+             (ml (max 1 (b:bproj-max-life p)))
+             (u0 (max 0f0 (min 1f0 (/ (float (- ml (b:bproj-life p)) 1f0) (float ml 1f0)))))
+             (u1 (max 0f0 (min 1f0 (/ (float (max 0 (- ml (b:bproj-life p) 2)) 1f0) (float ml 1f0)))))
+             (arc-h (if (b:bproj-fire-p p) 82f0 56f0))
+             (z0 (+ 24f0 (* arc-h (sin (* (float pi 1f0) u0)))))
+             (z1 (+ 24f0 (* arc-h (sin (* (float pi 1f0) u1))))))
+        (r:streak surf *tex-cloth* px py z0
+                  (- px (* 2.6f0 (b:bproj-vx p))) (- py (* 2.6f0 (b:bproj-vy p))) z1
+                  (if (b:bproj-fire-p p) 10f0 4.5f0) 2f0
+                  (if (b:bproj-fire-p p) 254 244) (if (b:bproj-fire-p p) 176 236) (if (b:bproj-fire-p p) 64 208))))))
 
 ;;; ==================== 3. SCULPTED EARLY-PS2 3D OFFICER BUST ====================
 (defun draw-tapered-prism (surf tex cx cy z0 z1 w0 d0 w1 d1 r g b)
