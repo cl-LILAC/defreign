@@ -1978,4 +1978,22 @@
                     chief
                     (= (s:army-morale ban) 90)))))))
 
+;; 143. P201 RotK X Imperial Rice & Coin Exchange (Seasonal Buy/Sell rates + Salt-Monopoly bonus)
+(let* ((camp (s:make-campaign* :seed 20101))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (set (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+       (refuse-0 (s:trade-imperial-market camp :buy-grain pid)))
+  (s:found-city camp (s:army-id set))
+  (setf (s:camp-season camp) :autumn (s:house-coin ph) 120 (s:house-grain ph) 100)
+  (let ((ok-aut (s:trade-imperial-market camp :buy-grain pid))
+        (g-aut (s:house-grain ph))
+        (c-aut (s:house-coin ph)))
+    (setf (s:camp-season camp) :winter (s:house-grain ph) 150 (s:house-coin ph) 50)
+    (pushnew :salt-monopoly (s:house-techs ph))
+    (let ((ok-win (s:trade-imperial-market camp :sell-grain pid)))
+      (check "RotK X Imperial Rice Exchange trades seasonally (Autumn +105G/-60C, Winter+Salt +90C/-90G)"
+             (and (null refuse-0) ok-aut (= g-aut 205) (= c-aut 60)
+                  ok-win (= (s:house-grain ph) 60) (= (s:house-coin ph) 140))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
