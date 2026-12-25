@@ -251,8 +251,11 @@
               (s:levy-emergency-squad camp (s:city-id c)))))
         (when (s:city-governor-id c)
           (let ((gov (s:find-officer camp (s:city-governor-id c))))
-            (when (and gov (< (s:officer-loyalty gov) 54))
-              (s:bestow-stipend camp (s:officer-id gov)))))
+            (cond
+              ((and gov (< (s:officer-loyalty gov) 58) (>= (s:house-grain ph) 130))
+               (s:open-granary-relief camp (s:city-id c)))
+              ((and gov (< (s:officer-loyalty gov) 54))
+               (s:bestow-stipend camp (s:officer-id gov))))))
         (when (null (s:city-queue c))
           (let* ((strategy (mod (s:camp-seed camp) 3))
                  (has-fort-p (block bot-fort
@@ -346,6 +349,9 @@
         (when (and (>= (s:house-coin ph) 240) (zerop (mod (s:camp-turn camp) 12)) my-offs)
           (let ((youth (find-if (lambda (o) (and (null (s:officer-captive-by o)) (<= (s:officer-age o) 34))) my-offs)))
             (when youth (s:mentor-officer camp (s:officer-id youth)))))
+        (when (and (>= (s:house-coin ph) 280) (zerop (mod (s:camp-turn camp) 12)) my-offs)
+          (let ((cand (find-if (lambda (o) (and (null (s:officer-captive-by o)) (< (s:officer-rank o) 2))) my-offs)))
+            (when cand (s:promote-officer camp (s:officer-id cand)))))
         (when (and (< (length my-offs) (+ 3 (length cities)))
                    (>= (s:house-coin ph) 260))
           (let ((ac (find-if #'s:city-academy-p cities)))
@@ -369,6 +375,17 @@
                             (not (member (s:house-treaty-with camp pid (s:city-house-id ec)) '(:vassal :alliance)))))
                      (s:camp-cities camp))))
       (dolist (a (s:house-armies camp pid))
+        (when (eq (s:army-kind a) :banner)
+          ;; Emergency Field Rations for cut-off or fatigued Banners + Forced March for Siege/Wonder Relief!
+          (when (and (or (zerop (s:army-supply a)) (< (s:army-morale a) 58))
+                     (>= (s:house-coin ph) 160))
+            (s:requisition-field-rations camp (s:army-id a)))
+          (let ((urgent-p (or besieged-city wonder-threat)))
+            (cond
+              ((and urgent-p (not (s:army-forced-march-p a)) (>= (s:army-morale a) 65) (>= (s:house-grain ph) 120))
+               (s:toggle-army-forced-march camp (s:army-id a)))
+              ((and (not urgent-p) (s:army-forced-march-p a))
+               (s:toggle-army-forced-march camp (s:army-id a))))))
         (when (and (eq (s:army-kind a) :banner) (or besieged-city wonder-threat threat-city (null (s:army-target-q a))))
           (let* ((monolith (block bot-mono
                              (w:do-hex-ring-within (hx wm (s:army-q a) (s:army-r a) 14)
