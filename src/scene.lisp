@@ -609,6 +609,14 @@
                         (if (eq lens :fog)
                             (setf tr (ash tr -1) tg (ash tg -1) tb (ash tb -1))
                             (setf tr (floor (* tr 84) 100) tg (floor (* tg 86) 100) tb (floor (* tb 88) 100))))
+                      (when (eq lens :yields)
+                        (multiple-value-bind (yg ys yc yl) (w:hex-yields hx season)
+                          (cond
+                            ((>= yl 3) (setf tr 88  tg 194 tb 176))
+                            ((>= yc 4) (setf tr 224 tg 184 tb 84))
+                            ((>= yg 4) (setf tr 196 tg 186 tb 92))
+                            ((>= ys 4) (setf tr 132 tg 152 tb 166))
+                            ((w:hex-deposit hx) (setf tr 186 tg 178 tb 118)))))
                       (when (and (eq lens :loyalty) (w:hex-owner hx))
                         (let* ((c (and (w:hex-city-id hx) (s:find-city camp (w:hex-city-id hx))))
                                (gov (and c (s:city-governor-id c) (s:find-officer camp (s:city-governor-id c)))))
@@ -782,6 +790,38 @@
                            (r:draw-cone surf *tex-ice* wx wy (+ z1 4f0 lev) 18f0 46f0 102 222 208)
                            (r:draw-cone surf *tex-ice* (+ wx 18f0) (- wy 10f0) (+ z1 2f0) 11f0 26f0 86 196 186)
                            (r:sprite surf *tex-mist* wx wy (+ z1 38f0 lev) 58f0 112 238 218 :mode :add :alpha 165))))
+
+                      ;; :yields Tactical Lens — Glowing Strategic Deposit Beacons & Rich-Hex 3D Yield Pips (0 B/frame)!
+                      (when (eq lens :yields)
+                        (let ((dep (w:hex-deposit hx)))
+                          (when dep
+                            (let* ((br (case dep (:salt-silk 248) (:horses 232) (:iron 146) (t 112)))
+                                   (bg (case dep (:salt-silk 204) (:horses 176) (:iron 184) (t 238)))
+                                   (bb (case dep (:salt-silk 88)  (:horses 98)  (:iron 226) (t 214)))
+                                   (pulse (* 8f0 (sin (+ (* anim-phase 3.5f0) (* 0.02f0 wx))))))
+                              (r:with-z-bias (surf 38f0)
+                                (let ((rad (* +hex-rad+ 0.86f0)) (rz (+ z1 4f0)))
+                                  (dotimes (ei 6)
+                                    (let ((ej (if (= ei 5) 0 (1+ ei))))
+                                      (r:draw-line-3d surf *tex-cloth*
+                                                      (+ wx (* rad (aref r:*hex-cos* ei))) (+ wy (* rad (aref r:*hex-sin* ei))) rz
+                                                      (+ wx (* rad (aref r:*hex-cos* ej))) (+ wy (* rad (aref r:*hex-sin* ej))) rz
+                                                      7f0 br bg bb)))))
+                              (r:sprite surf *tex-mist* wx wy (+ z1 56f0 pulse) 44f0 br bg bb :mode :add :alpha 185)))
+                          (multiple-value-bind (yg ys yc yl) (w:hex-yields hx season)
+                            (when (>= (+ yg ys yc yl) 6)
+                              (let ((px (- wx 24f0)))
+                                (when (>= yg 3)
+                                  (r:draw-box surf *tex-wheat* px (+ wy 28f0) (+ z1 10f0) 10f0 10f0 (* 4f0 (float (min 6 yg) 1f0)) 234 206 98)
+                                  (incf px 15f0))
+                                (when (>= ys 3)
+                                  (r:draw-box surf *tex-stone* px (+ wy 28f0) (+ z1 10f0) 10f0 10f0 (* 4f0 (float (min 6 ys) 1f0)) 164 182 198)
+                                  (incf px 15f0))
+                                (when (>= yc 3)
+                                  (r:draw-box surf *tex-rock* px (+ wy 28f0) (+ z1 10f0) 10f0 10f0 (* 4f0 (float (min 6 yc) 1f0)) 248 198 78)
+                                  (incf px 15f0))
+                                (when (>= yl 2)
+                                  (r:draw-box surf *tex-cloth* px (+ wy 28f0) (+ z1 10f0) 10f0 10f0 (* 4f0 (float (min 6 yl) 1f0)) 104 232 204)))))))
 
                       ;; Historic 3D Duel & Battle-Site Memorial Stele + Crossed Bronze Spears (zero-alloc!)
                       (when (and (w:hex-battle-memorial hx) (null (s:city-at camp hq hr)))
