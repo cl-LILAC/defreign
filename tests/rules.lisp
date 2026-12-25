@@ -2334,4 +2334,25 @@
                       (= (s:camp-banquet-cd camp) 8)
                       (= (s:camp-banquet-cd loaded) 8))))))))
 
+;; 156. P235 Strategic Rival Mandate Wonder Threat Detector (ignores <3C minors & Allies, flags >=3C hostile Wonder)
+(let* ((camp (s:make-campaign* :seed 23501))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (rh (find-if-not #'s:house-player-p (s:camp-houses camp)))
+       (rid (s:house-id rh))
+       (rc1 (first (s:house-cities camp rid))))
+  (setf (s:city-wonder-p rc1) t (s:city-wonder-turns rc1) 14)
+  (let ((t-minor (s:rival-mandate-threat camp)))
+    ;; Grow rival to 3 cities -> becomes Great Power Mandate Threat!
+    (push (s::make-city :id (s::fresh-id camp) :name "Rival East" :house-id rid :q 20 :r 10 :pop 3) (s:camp-cities camp))
+    (push (s::make-city :id (s::fresh-id camp) :name "Rival North" :house-id rid :q 22 :r 10 :pop 3) (s:camp-cities camp))
+    (multiple-value-bind (wc wh wt) (s:rival-mandate-threat camp)
+      ;; Sworn Alliance clears threat!
+      (s:set-treaty camp pid rid :alliance)
+      (let ((t-ally (s:rival-mandate-threat camp)))
+        (check "Rival Mandate Wonder Threat ignores <3C minors & Allies and detects >=3C hostile Wonder"
+               (and (null t-minor)
+                    (eq wc rc1) (eq wh rh) (= wt 14)
+                    (null t-ally)))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
