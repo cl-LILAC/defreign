@@ -59,7 +59,7 @@
         (write-le16 buf (+ 44 (* i 2)) s)))))
 
 (defparameter *all-cues*
-  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor))
+  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary))
 
 (defun synthesize-cue-wav (cue)
   "Synthesize a procedural antiquity SFX cue to 16-bit mono PCM WAV bytes."
@@ -87,7 +87,9 @@
                 (:bandit    0.46f0)
                 (:bridge    0.48f0)
                 (:coalition 0.70f0)
-                (:mentor    0.62f0)))
+                (:mentor    0.62f0)
+                (:seal      0.66f0)
+                (:granary   0.52f0)))
          (n (round (* dur *sample-rate*)))
          (samples (make-array n :element-type 'single-float :initial-element 0f0))
          (twopi (* 2.0d0 pi))
@@ -294,7 +296,25 @@
                          (env (* (min 1.0d0 (* lt 160.0d0)) (exp (* -9.5d0 lt)))))
                     (* 0.26d0 env (+ (sin (* twopi nf lt))
                                      (* 0.45d0 (sin (* twopi (* 2.0d0 nf) lt)))
-                                     (* 0.20d0 (sin (* twopi (* 3.0d0 nf) lt))))))))))
+                                     (* 0.20d0 (sin (* twopi (* 3.0d0 nf) lt)))))))
+                 (:seal
+                  ;; Imperial Rank Seal Conferral: resonant ceremonial temple gong + bright ascending fifth chime (A4 -> E5 -> A5)
+                  (let* ((gong (* (exp (* -3.6d0 ti))
+                                  (+ (* 0.55d0 (sin (* twopi 220.0d0 ti)))
+                                     (* 0.38d0 (sin (* twopi 330.0d0 ti))))))
+                         (nf (cond ((< ti 0.18d0) 440.0d0) ((< ti 0.36d0) 659.3d0) (t 880.0d0)))
+                         (lt (mod ti 0.18d0))
+                         (cenv (* (min 1.0d0 (* lt 110.0d0)) (exp (* -7.5d0 lt))))
+                         (chime (* cenv (+ (sin (* twopi nf lt)) (* 0.32d0 (sin (* twopi (* 2.0d0 nf) lt)))))))
+                    (* 0.28d0 (+ (* 0.45d0 gong) (* 0.55d0 chime)))))
+                 (:granary
+                  ;; Warm Imperial Granary Relief: wooden granary gate clack + gentle harvest-bell triad (G4 -> B4 -> D5)
+                  (let* ((nf (cond ((< ti 0.15d0) 392.0d0) ((< ti 0.30d0) 493.9d0) (t 587.3d0)))
+                         (lt (mod ti 0.15d0))
+                         (env (* (min 1.0d0 (* lt 95.0d0)) (exp (* -8.5d0 lt))))
+                         (wood (* 0.35d0 (exp (* -42.0d0 ti)) (sin (* twopi 310.0d0 ti)))))
+                    (* 0.28d0 (+ wood (* env (+ (sin (* twopi nf lt))
+                                                (* 0.30d0 (sin (* twopi (* 2.0d0 nf) lt))))))))))))
         (setf (aref samples i) (float val 1f0))))
     (encode-pcm16-wav samples)))
 

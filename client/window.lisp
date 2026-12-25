@@ -3847,7 +3847,7 @@
            (:forced-march
             (when (and (= tab 2) cur)
               (multiple-value-bind (rk msg) (s:promote-officer camp (s:officer-id cur))
-                (au:play-sfx (if rk :laureate :click))
+                (au:play-sfx (if rk :seal :click))
                 (when rk (setf (bust-for v) nil))
                 (setf (status-line v) msg))))
            (:tax
@@ -4139,7 +4139,7 @@
             (cond
               ((and show-city-p (eql (s:city-house-id ct) pid))
                (multiple-value-bind (ok msg) (s:open-granary-relief camp (s:city-id ct))
-                 (au:play-sfx (if ok :festival :click))
+                 (au:play-sfx (if ok :granary :click))
                  (when ok (setf (bust-for v) nil (dirty-3d v) t))
                  (setf (status-line v) msg)))
               ((and a (eq (s:army-kind a) :banner) (eql (s:army-house-id a) pid))
