@@ -872,6 +872,27 @@
                           (> def-hp-fort (* 1.12f0 def-hp-open))
                           (eq (w:hex-improvement wt-hx) :watchtower)
                           (logtest (w:hex-explored far-hx) pbit)))))))
+
+      ;; 56. P69 Check #100 Milestone: 100 Era IV Combined-Arms Watch == Instant Skip Bit-Exactness!
+      (let ((all-exact t))
+        (dotimes (i 100)
+          (let* ((ar (nth (mod i 4) '(:field :ford :siege :water)))
+                 (bw (b:make-battle* :seed (+ 5000 i) :arena ar :season :autumn
+                                     :att-squads '(:bastion-pike :fire-lancer :dragoon :bombard :arch-diviner)
+                                     :def-squads '(:bastion-pike :fire-lancer :dragoon :bombard)))
+                 (bs (b:make-battle* :seed (+ 5000 i) :arena ar :season :autumn
+                                     :att-squads '(:bastion-pike :fire-lancer :dragoon :bombard :arch-diviner)
+                                     :def-squads '(:bastion-pike :fire-lancer :dragoon :bombard))))
+            (loop until (b:battle-done-p bw) do (b:step-battle bw))
+            (b:resolve-battle-instant bs)
+            (unless (and (eq (b:battle-winner bw) (b:battle-winner bs))
+                         (= (b:battle-tick bw) (b:battle-tick bs))
+                         (= (b:battle-att-morale bw) (b:battle-att-morale bs))
+                         (= (b:battle-def-morale bw) (b:battle-def-morale bs))
+                         (eq (b:battle-duel-winner bw) (b:battle-duel-winner bs))
+                         (eq (b:battle-captured-p bw) (b:battle-captured-p bs)))
+              (setf all-exact nil))))
+        (check "100 Era IV combined-arms battles (4 arenas) are 100% bit-identical Watch == Instant Skip" all-exact))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
