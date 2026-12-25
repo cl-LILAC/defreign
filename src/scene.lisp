@@ -531,8 +531,10 @@
                             (if (eq season :winter)
                                 (setf tr 108 tg 152 tb 172)
                                 (setf tr 40  tg 104 tb 116))))
-                      (when (and (eq lens :fog) (not explored))
-                        (setf tr (ash tr -1) tg (ash tg -1) tb (ash tb -1)))
+                      (when (not explored)
+                        (if (eq lens :fog)
+                            (setf tr (ash tr -1) tg (ash tg -1) tb (ash tb -1))
+                            (setf tr (floor (* tr 84) 100) tg (floor (* tg 86) 100) tb (floor (* tb 88) 100))))
                       (when (and (eq lens :loyalty) (w:hex-owner hx))
                         (let* ((c (and (w:hex-city-id hx) (s:find-city camp (w:hex-city-id hx))))
                                (gov (and c (s:city-governor-id c) (s:find-officer camp (s:city-governor-id c)))))
@@ -571,6 +573,10 @@
                       ;; Faction Territory Border Ribbons along outer Commandery edges!
                       (when (w:hex-owner hx)
                         (draw-territory-borders surf wm camp hx hq hr wx wy z1 lens))
+
+                      ;; Ink-Wash Scroll Cloud Shroud over unexplored frontier hexes in :fog lens!
+                      (when (and (eq lens :fog) (not explored))
+                        (r:sprite surf *tex-mist* wx wy (+ z1 46f0) 145f0 184 196 188 :mode :mix :alpha 150))
 
                       ;; Arched bridges & cobbled roads (biased cleanly above hex tops)
                       (when (or (w:hex-road-p hx) (w:hex-bridge-p hx))

@@ -67,27 +67,27 @@ def png_to_webp_bytes(png_path: pathlib.Path, max_w: int = 760, quality: float =
     webp.WebPFree(ptr)
     return out
 
-def encode_image(p: pathlib.Path, force_reencode: bool = False) -> str:
+def encode_image(p: pathlib.Path, force_reencode: bool = False, max_w: int = 760, quality: float = 70.0) -> str:
     ext = p.suffix.lower().lstrip(".")
     if ext == "png" and p.stat().st_size > 120_000:
         cache = p.with_suffix(".journal.webp")
         if (not force_reencode) and cache.exists() and cache.stat().st_mtime >= p.stat().st_mtime:
             wbytes = cache.read_bytes()
         else:
-            wbytes = png_to_webp_bytes(p)
+            wbytes = png_to_webp_bytes(p, max_w=max_w, quality=quality)
             cache.write_bytes(wbytes)
         return f"data:image/webp;base64,{base64.b64encode(wbytes).decode('ascii')}"
     mime = "image/webp" if ext == "webp" else ("image/png" if ext == "png" else "image/jpeg")
     return f"data:{mime};base64,{base64.b64encode(p.read_bytes()).decode('ascii')}"
 
-def render_html(entries, force_reencode: bool = False):
+def render_html(entries, force_reencode: bool = False, max_w: int = 760, quality: float = 70.0):
     cards = []
     for e in reversed(entries):
         shots_html = ""
         for sh in e.get("shots", []):
             p = pathlib.Path(sh["path"])
             if p.exists():
-                uri = encode_image(p, force_reencode=force_reencode)
+                uri = encode_image(p, force_reencode=force_reencode, max_w=max_w, quality=quality)
                 shots_html += f'''
                 <figure class="shot">
                   <img src="{uri}" alt="{html.escape(sh["label"])}" />
@@ -192,8 +192,11 @@ def main():
     # Keep total HTML comfortably < 4.5 MiB (Switchyard cap is 5 MiB)
     LEDGER_JSON.write_text(json.dumps(entries, indent=2))
     html_out = render_html(entries)
-    if len(html_out.encode("utf-8")) > 4_100_000:
-        html_out = render_html(entries, force_reencode=True)
+    for mw, q in ((640, 62.0), (540, 54.0), (460, 48.0)):
+        if len(html_out.encode("utf-8")) > 4_100_000:
+            html_out = render_html(entries, force_reencode=True, max_w=mw, quality=q)
+        else:
+            break
     OUT_HTML.write_text(html_out, encoding="utf-8")
     sz = OUT_HTML.stat().st_size
     print(f"Journal rendered: {OUT_HTML} ({sz/1024:.1f} KiB, {len(entries)} milestones)")
