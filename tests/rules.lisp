@@ -1834,4 +1834,19 @@
                          (+ cmd0 val0 gui0 stw0))
                       (= b1 0))))))))
 
+;; 137. P185 Rival Warlord Personality Archetypes
+(let* ((c1 (s:make-campaign* :seed 18501))
+       (c2 (s:make-campaign* :seed 18501))
+       (rivals1 (remove-if #'s:house-player-p (s:camp-houses c1)))
+       (rivals2 (remove-if #'s:house-player-p (s:camp-houses c2)))
+       (archetypes (mapcar (lambda (rh) (nth-value 0 (s:house-warlord-personality c1 rh))) rivals1))
+       (archetypes2 (mapcar (lambda (rh) (nth-value 0 (s:house-warlord-personality c2 rh))) rivals2)))
+  (multiple-value-bind (kw title tag summ) (s:house-warlord-personality c1 (first rivals1))
+    (check "Rival Warlord Personality Archetypes assign deterministic traits (CONQ/WARD/SCHM/MAGN) across rivals"
+           (and (= (length rivals1) 5)
+                (equal archetypes archetypes2)
+                (>= (length (remove-duplicates archetypes)) 2)
+                (member kw '(:conqueror :fortifier :schemer :merchant))
+                (stringp title) (stringp tag) (= (length tag) 4) (stringp summ)))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
