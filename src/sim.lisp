@@ -10,7 +10,7 @@
    :officer-cmd :officer-val :officer-gui :officer-stw :officer-loyalty :officer-ambition
    :officer-traits :officer-relic :officer-city-id :officer-army-id :officer-captive-by :officer-bust-seed
    :officer-wins :officer-duels :officer-sieges :officer-oath-ids :officer-epithet
-   :forge-sworn-oath :army-oath-bonus-p
+   :forge-sworn-oath :host-oath-banquet :army-oath-bonus-p
    :predict-governor-build :governor-trait-perk-summary :army-combat-power :house-military-power :house-has-tech-p
    :city :city-id :city-name :city-house-id :city-q :city-r :city-pop :city-wall-level
    :city-granary-p :city-academy-p :city-port-p :city-wonder-p :city-wonder-turns
@@ -1870,6 +1870,43 @@ on a multi-city rival. Returns (values status message) where status is :defected
         (when (and h (house-player-p h))
           (push msg (camp-dispatch camp))))
       t)))
+
+(defun host-oath-banquet (camp officer-id)
+  "Hold a Peach-Garden Sworn Oath Banquet (-60C) uniting OFFICER-ID (Loy >= 75) with an eligible loyal comrade."
+  (let* ((ph (player-house camp))
+         (pid (and ph (house-id ph)))
+         (o1 (find-officer camp officer-id)))
+    (cond
+      ((or (null ph) (null o1) (not (eql (officer-house-id o1) pid)) (officer-captive-by o1))
+       (values nil "Select a free officer of your court."))
+      ((< (house-coin ph) 60)
+       (values nil "Need 60 Coin to host a Peach-Garden Sworn Oath Banquet."))
+      ((< (officer-loyalty o1) 75)
+       (values nil (format nil "~a needs Loyalty >= 75 before swearing an Oath (now ~d)."
+                           (officer-name o1) (officer-loyalty o1))))
+      ((>= (length (officer-oath-ids o1)) 3)
+       (values nil (format nil "~a already shares 3 Sworn Brotherhood Oaths." (officer-name o1))))
+      (t
+       (let ((partner nil) (best-score -1))
+         (dolist (cand (camp-officers camp))
+           (when (and (eql (officer-house-id cand) pid)
+                      (null (officer-captive-by cand))
+                      (not (eql (officer-id cand) officer-id))
+                      (>= (officer-loyalty cand) 75)
+                      (< (length (officer-oath-ids cand)) 3)
+                      (not (member (officer-id cand) (officer-oath-ids o1))))
+             (let ((sc (+ (officer-loyalty cand) (officer-cmd cand)
+                          (if (and (officer-army-id o1) (eql (officer-army-id o1) (officer-army-id cand))) 200 0))))
+               (when (> sc best-score)
+                 (setf best-score sc partner cand)))))
+         (if (null partner)
+             (values nil "No unsworn court comrade with Loyalty >= 75 available.")
+             (progn
+               (decf (house-coin ph) 60)
+               (forge-sworn-oath camp officer-id (officer-id partner))
+               (values partner
+                       (format nil "PEACH-GARDEN OATH! ~a & ~a swore Brotherhood (-60C, +6 Loy, +10% Battle ATK/HP)!"
+                               (officer-name o1) (officer-name partner))))))))))
 
 (defun army-oath-bonus-p (camp a)
   "T when Army A's General shares a Sworn Brotherhood Oath with at least one Lieutenant in the same Banner."
