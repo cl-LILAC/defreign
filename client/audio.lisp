@@ -59,7 +59,7 @@
         (write-le16 buf (+ 44 (* i 2)) s)))))
 
 (defparameter *all-cues*
-  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge))
+  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor))
 
 (defun synthesize-cue-wav (cue)
   "Synthesize a procedural antiquity SFX cue to 16-bit mono PCM WAV bytes."
@@ -84,8 +84,10 @@
                 (:blockade 0.62f0)
                 (:festival 0.64f0)
                 (:laureate 0.56f0)
-                (:bandit   0.46f0)
-                (:bridge   0.48f0)))
+                (:bandit    0.46f0)
+                (:bridge    0.48f0)
+                (:coalition 0.70f0)
+                (:mentor    0.62f0)))
          (n (round (* dur *sample-rate*)))
          (samples (make-array n :element-type 'single-float :initial-element 0f0))
          (twopi (* 2.0d0 pi))
@@ -274,7 +276,25 @@
                          (env (* (min 1.0d0 (* lt 140.0d0)) (exp (* -11.0d0 lt))))
                          (knock (* 0.45d0 (exp (* -38.0d0 lt)) (sin (* twopi 240.0d0 lt)))))
                     (* 0.28d0 (+ (* env (+ (sin (* twopi nf lt)) (* 0.35d0 (sin (* twopi (* 2.0d0 nf) lt)))))
-                                 knock)))))))
+                                 knock))))
+                 (:coalition
+                  ;; Allied Coalition Summons: deep double taiko war-drum cadence + dual bronze fifth horns (G3 + D4)!
+                  (let* ((dt (mod ti 0.22d0))
+                         (drum (* (exp (* -13.0d0 dt)) (sin (* twopi (+ 58.0d0 (* 44.0d0 (exp (* -24.0d0 dt)))) dt))))
+                         (henv (* (min 1.0d0 (* ti 14.0d0)) (exp (* -2.8d0 ti))))
+                         (horn (* henv (+ (* 0.60d0 (sin (* twopi 196.0d0 ti)))
+                                          (* 0.45d0 (sin (* twopi 293.7d0 ti)))
+                                          (* 0.25d0 (sin (* twopi 392.0d0 ti)))))))
+                    (* 0.32d0 (+ (* 0.48d0 drum) (* 0.52d0 horn)))))
+                 (:mentor
+                  ;; Tranquil ascending pentatonic guzheng pluck arpeggio (D4 -> E4 -> F#4 -> A4 -> D5)
+                  (let* ((nf (cond ((< ti 0.11d0) 293.7d0) ((< ti 0.22d0) 329.6d0)
+                                   ((< ti 0.33d0) 370.0d0) ((< ti 0.44d0) 440.0d0) (t 587.3d0)))
+                         (lt (mod ti 0.11d0))
+                         (env (* (min 1.0d0 (* lt 160.0d0)) (exp (* -9.5d0 lt)))))
+                    (* 0.26d0 env (+ (sin (* twopi nf lt))
+                                     (* 0.45d0 (sin (* twopi (* 2.0d0 nf) lt)))
+                                     (* 0.20d0 (sin (* twopi (* 3.0d0 nf) lt))))))))))
         (setf (aref samples i) (float val 1f0))))
     (encode-pcm16-wav samples)))
 
