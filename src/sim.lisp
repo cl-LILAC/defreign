@@ -1082,7 +1082,17 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
      :title "Repentant Mountain Outlaw Chieftain"
      :body "A renowned highland bandit captain kneels before your frontier gate, offering his sworn saber and riders for Imperial Amnesty."
      :opt-a "Grant Imperial Amnesty (-60 Grain · Recruit VAL 85+ Chieftain & Banners +10 Mor!)"
-     :opt-b "Seize Outlaw Hoard & Disband (+95 Coin, +45 Stone & +25 Grain)")))
+     :opt-b "Seize Outlaw Hoard & Disband (+95 Coin, +45 Stone & +25 Grain)")
+    (:id :maritime-guild
+     :title "Grand Maritime Merchant Guild Charter"
+     :body "River-port junk captains petition to form a chartered imperial shipping guild linking your harbors and grain depots."
+     :opt-a "Charter Imperial Junk Guild (-55 Stone · +110 Coin, +45 Grain & Top Gov +4 STW!)"
+     :opt-b "Levy Harbor Customs Tariff (+75 Coin & +35 Stone into Imperial Stores)")
+    (:id :comet-divination
+     :title "Imperial Comet Divination Altar"
+     :body "Court diviners urge a midnight incense rite atop the high altar to read a pale comet streaking across the northern peaks."
+     :opt-a "Hold Midnight Altar Rite (-45 Coin -35 Grain · +48 Lore & Banners +10 Morale!)"
+     :opt-b "Distribute Altar Offerings to Troops (+60 Grain & +40 Coin Civic Relief)")))
 
 (defun roll-court-dilemma (camp)
   (let ((d (d:rng-pick (camp-rng camp) *court-dilemmas*)))
@@ -1399,6 +1409,41 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
                (incf (house-stone ph) 45)
                (incf (house-grain ph) 25)
                (setf msg "Disbanded the highland warband and seized their hoard (+95 Coin, +45 Stone, +25 Grain)."))))
+        (:maritime-guild
+         (let ((top-g (car (sort (copy-list (house-officers camp pid)) #'> :key #'officer-stw))))
+           (if (and (eq choice :a) (>= (house-stone ph) 55))
+               (progn
+                 (decf (house-stone ph) 55)
+                 (incf (house-coin ph) 110)
+                 (incf (house-grain ph) 45)
+                 (when top-g
+                   (setf (officer-stw top-g) (min 99 (+ (officer-stw top-g) 4))
+                         (officer-loyalty top-g) (min 100 (+ (officer-loyalty top-g) 5))))
+                 (setf msg (format nil "MARITIME GUILD CHARTERED! River junks enriched the realm (+110 Coin, +45 Grain~a)!"
+                                   (if top-g (format nil ", ~a +4 STW" (officer-name top-g)) ""))))
+               (progn
+                 (incf (house-coin ph) 75)
+                 (incf (house-stone ph) 35)
+                 (setf msg "Levied imperial harbor customs tariffs across river ports (+75 Coin, +35 Stone).")))))
+        (:comet-divination
+         (let ((top-s (car (sort (copy-list (house-officers camp pid)) #'> :key #'officer-gui))))
+           (if (and (eq choice :a) (>= (house-coin ph) 45) (>= (house-grain ph) 35))
+               (progn
+                 (decf (house-coin ph) 45)
+                 (decf (house-grain ph) 35)
+                 (incf (house-lore ph) 48)
+                 (incf (house-tech-progress ph) 48)
+                 (dolist (a (house-armies camp pid))
+                   (when (eq (army-kind a) :banner)
+                     (setf (army-morale a) (min 100 (+ (army-morale a) 10)))))
+                 (when top-s
+                   (setf (officer-gui top-s) (min 99 (+ (officer-gui top-s) 3))))
+                 (setf msg (format nil "COMET DIVINATION COMPLETE! High Altar rite unlocked +48 Lore & Banners +10 Morale~a!"
+                                   (if top-s (format nil " (~a +3 GUI)" (officer-name top-s)) ""))))
+               (progn
+                 (incf (house-grain ph) 60)
+                 (incf (house-coin ph) 40)
+                 (setf msg "Distributed high altar offerings to frontier garrisons (+60 Grain, +40 Coin).")))))
         (:rival-peace-offer
          (let* ((rid (getf dil :rival-id))
                 (rh (and rid (find-house camp rid)))

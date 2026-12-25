@@ -776,8 +776,8 @@
             (let ((res (s:resolve-dilemma dcamp ch)))
               (unless (and (stringp res) (null (s:camp-dilemma dcamp)))
                 (setf all-ok nil)))))
-        (check "All 20 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
-               (and (= (length s::*court-dilemmas*) 20) all-ok)))
+        (check "All 22 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
+               (and (= (length s::*court-dilemmas*) 22) all-ok)))
 
       ;; 51. P60 Cartographic 48x32 Continent Scroll Map PPM Export
       (let* ((wcamp (s:make-campaign* :seed 20261224))
@@ -2029,5 +2029,24 @@
                     (< (abs (- (/ hp1 hp0) 1.00f0)) 0.01f0)
                     (< (abs (- (/ atk2 atk0) 1.08f0)) 0.01f0)
                     (< (abs (- (/ hp2 hp0) 1.04f0)) 0.01f0)))))))
+
+;; 145. P206 Grand Maritime Guild & Imperial Comet Divination Dilemmas (22 total)
+(let* ((camp (s:make-campaign* :seed 20601))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (ban (find :banner (s:house-armies camp pid) :key #'s:army-kind))
+       (gdil (find :maritime-guild s::*court-dilemmas* :key (lambda (x) (getf x :id))))
+       (cdil (find :comet-divination s::*court-dilemmas* :key (lambda (x) (getf x :id)))))
+  (setf (s:house-stone ph) 200 (s:house-coin ph) 200 (s:house-grain ph) 200 (s:army-morale ban) 82)
+  (let ((c0 (s:house-coin ph)) (l0 (s:house-lore ph)))
+    (setf (s:camp-dilemma camp) gdil)
+    (s:resolve-dilemma camp :a)
+    (let ((c1 (s:house-coin ph)))
+      (setf (s:camp-dilemma camp) cdil)
+      (s:resolve-dilemma camp :a)
+      (check "Maritime Guild (+110C/+45G) & Comet Divination (+48 Lore, +10 Morale) resolve cleanly"
+             (and (= (- c1 c0) 110)
+                  (= (- (s:house-lore ph) l0) 48)
+                  (= (s:army-morale ban) 92))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
