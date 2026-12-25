@@ -2805,7 +2805,11 @@ on a multi-city rival. Returns (values status message) where status is :defected
                       (pick-tile-for-build camp c pick))))
           (queue-city-build camp (city-id c) pick (and tile (w:hex-q tile)) (and tile (w:hex-r tile))))))))
 
-(defun run-rival-ai (camp h)
+(declaim (type (simple-array t (32)) *turn-bandits* *turn-monoliths*))
+(defparameter *turn-bandits*   (make-array 32 :initial-element nil))
+(defparameter *turn-monoliths* (make-array 32 :initial-element nil))
+
+(defun run-rival-ai (camp h &optional bandit-n mono-n)
   "Procedural cultural WeGo AI: settles frontier cities, builds culture-themed armies & ports,
    conducts continental diplomacy/warfare, relieves sieges, and contests Ancient Monoliths."
   (let* ((hid (house-id h))
@@ -2888,14 +2892,14 @@ on a multi-city rival. Returns (values status message) where status is :defected
                                                     (assoc :grand-wonder (city-queue ec))))
                                               (camp-cities camp)))
                                    (>= (city-wall-level c) 3)))
-                 (has-fort-p (block fort-scan
-                               (w:do-hex-ring-within (hx wm (city-q c) (city-r c) 2)
-                                 (when (and (eq (w:hex-improvement hx) :frontier-fort)
-                                            (eql (w:hex-owner hx) hid))
-                                   (return-from fort-scan t)))
-                               nil))
-                 (want-fort (and at-war-p (not has-fort-p)
+                 (want-fort (and at-war-p
                                  (house-has-tech-p h :signal-watchtowers)
+                                 (not (block fort-scan
+                                        (w:do-hex-ring-within (hx wm (city-q c) (city-r c) 2)
+                                          (when (and (eq (w:hex-improvement hx) :frontier-fort)
+                                                     (eql (w:hex-owner hx) hid))
+                                            (return-from fort-scan t)))
+                                        nil))
                                  (pick-tile-for-build camp c :frontier-fort)))
                  (want-army (< (length banners) (min 6 (+ 1 (length cities)))))
                  (pick (cond
@@ -2923,7 +2927,7 @@ on a multi-city rival. Returns (values status message) where status is :defected
     ;; 3b. Rival Veteran Banner Armory Refit (upgrade Era I-III veteran Banners when wealthy!)
     (when (and (>= (house-coin h) 180) (>= (house-stone h) 90) (zerop (mod (+ (camp-turn camp) hid) 5)))
       (dolist (ba banners)
-        (when (plusp (banner-refit-count camp (army-id ba)))
+        (when (plusp (the fixnum (banner-refit-count camp (army-id ba))))
           (refit-banner-arms camp (army-id ba))
           (return))))
 
@@ -2969,11 +2973,19 @@ on a multi-city rival. Returns (values status message) where status is :defected
                (setf (army-target-q a) (city-q besieged-ally) (army-target-r a) (city-r besieged-ally)))
               (t
                (let* ((bandit-hx (when (and (>= (army-morale a) 55) (>= (length (army-squads a)) 2))
-                                   (block bandit-scan
-                                     (w:do-hex-ring-within (hx wm aq ar 6)
-                                       (when (eq (w:hex-improvement hx) :bandit-camp)
-                                         (return-from bandit-scan hx)))
-                                     nil)))
+                                   (if bandit-n
+                                       (let ((bvec *turn-bandits*)
+                                             (bn (the (integer 0 32) bandit-n)))
+                                         (dotimes (bi bn nil)
+                                           (let ((bhx (svref bvec bi)))
+                                             (when (and (eq (w:hex-improvement bhx) :bandit-camp)
+                                                        (<= (w:hex-distance aq ar (w:hex-q bhx) (w:hex-r bhx)) 6))
+                                               (return bhx)))))
+                                       (block bandit-scan
+                                         (w:do-hex-ring-within (hx wm aq ar 6)
+                                           (when (eq (w:hex-improvement hx) :bandit-camp)
+                                             (return-from bandit-scan hx)))
+                                         nil))))
                       (target-ec (when (null bandit-hx)
                                    (or wonder-threat
                                        (let ((best nil) (best-d 999999))
@@ -3003,12 +3015,20 @@ on a multi-city rival. Returns (values status message) where status is :defected
                             (setf (army-target-q a) nil (army-target-r a) nil (army-entrenched-p a) t))
                           (setf (army-target-q a) (city-q home) (army-target-r a) (city-r home)))))
                    ((null (army-target-q a))
-                    (let ((monolith (block mono-scan
-                                      (w:do-hex-ring-within (hx wm aq ar 9)
-                                        (when (and (eq (w:hex-deposit hx) :monolith)
-                                                   (eq (w:hex-ruin-state hx) :unexcavated))
-                                          (return-from mono-scan hx)))
-                                      nil)))
+                    (let ((monolith (if mono-n
+                                        (let ((mvec *turn-monoliths*)
+                                              (mn (the (integer 0 32) mono-n)))
+                                          (dotimes (mi mn nil)
+                                            (let ((mhx (svref mvec mi)))
+                                              (when (and (eq (w:hex-ruin-state mhx) :unexcavated)
+                                                         (<= (w:hex-distance aq ar (w:hex-q mhx) (w:hex-r mhx)) 9))
+                                                (return mhx)))))
+                                        (block mono-scan
+                                          (w:do-hex-ring-within (hx wm aq ar 9)
+                                            (when (and (eq (w:hex-deposit hx) :monolith)
+                                                       (eq (w:hex-ruin-state hx) :unexcavated))
+                                              (return-from mono-scan hx)))
+                                          nil))))
                       (cond
                         (monolith
                          (setf (army-target-q a) (w:hex-q monolith) (army-target-r a) (w:hex-r monolith)))
@@ -4072,11 +4092,23 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
         (omen-def (d:find-omen (camp-omen camp)))
         (battle-refreshed-p nil)
         (build-supply-dirty-p nil))
-    ;; 1. Run AI & delegated player Governors
-    (dolist (h (camp-houses camp))
-      (if (house-player-p h)
-          (dolist (c (house-cities camp (house-id h))) (run-governor-mandate camp c))
-          (run-rival-ai camp h)))
+    ;; 1. Collect active Bandit Camps & Unexcavated Monoliths ONCE in exact row-major order, then run AI & Governors
+    (let ((bvec *turn-bandits*) (mvec *turn-monoliths*)
+          (bn 0) (mn 0)
+          (hexes (w:wmap-hexes wm)))
+      (declare (type (simple-array t (32)) bvec mvec)
+               (type (simple-array t (*)) hexes)
+               (type (integer 0 32) bn mn))
+      (loop for i of-type fixnum from (1- (length hexes)) downto 0 do
+        (let ((hx (aref hexes i)))
+          (when (and (eq (w:hex-improvement hx) :bandit-camp) (< bn 32))
+            (setf (svref bvec bn) hx) (incf bn))
+          (when (and (eq (w:hex-deposit hx) :monolith) (eq (w:hex-ruin-state hx) :unexcavated) (< mn 32))
+            (setf (svref mvec mn) hx) (incf mn))))
+      (dolist (h (camp-houses camp))
+        (if (house-player-p h)
+            (dolist (c (house-cities camp (house-id h))) (run-governor-mandate camp c))
+            (run-rival-ai camp h bn mn))))
 
     ;; 2. Simultaneous WeGo Army Movement & Collision Detection (only engage hostile houses at WAR or defending!)
     (dolist (a (copy-list (camp-armies camp)))
