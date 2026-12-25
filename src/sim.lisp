@@ -727,7 +727,27 @@
      :title "Court Astrologers Petition for Incense"
      :body "Your Star-Seers request bronze astrolabe mirrors and cedar incense to decode buried monolith alignments."
      :opt-a "Fund Observatory (-60 Coin · +28 Lore & reveal a Lost Archive!)"
-     :opt-b "Divert Masons to Fortifications (+45 Stone)")))
+     :opt-b "Divert Masons to Fortifications (+45 Stone)")
+    (:id :frontier-smugglers
+     :title "Frontier Grain Smugglers Intercepted"
+     :body "River patrols seized three unregistered grain barges slipping past the toll-bridges at dusk. Their river-wise captains plead for imperial clemency."
+     :opt-a "Seize Contraband (+100 Grain & +65 Coin into Treasury)"
+     :opt-b "Pardon into Supply Corps (All Banners +12 Morale & +15% Supply)")
+    (:id :steppe-horse-breeder
+     :title "Nomad Warhorse Breeder at the Pass"
+     :body "A renowned northern horse-master offers a remount herd of swift steppe chargers trained to charge through river mud and arrow-hail."
+     :opt-a "Purchase Remount Herd (-100 Coin · Add Era Cavalry Squad to Banner!)"
+     :opt-b "Collect Frontier Grazing Toll (+55 Coin & +30 Grain)")
+    (:id :relic-broker
+     :title "Antiquarian Merchant Displays Sealed Box"
+     :body "A grey-bearded collector unveils a jade-latched lacquer chest recovered from sunken marsh pilings—either an Imperial Relic or priceless lore."
+     :opt-a "Acquire for Imperial Vault (-120 Coin · Recover Unclaimed Relic!)"
+     :opt-b "Copy Inscriptions at Court (+45 Lore toward Active Research)")
+    (:id :junior-general-petition
+     :title "Ambitious Junior Officer Seeks Command"
+     :body "A scarred young captain who held the breached river ford asks for formal promotion into your Imperial Court under his own war-banner."
+     :opt-a "Promote Young Hero (-50 Coin · Recruit Disciplined Officer w/ :shock-rider)"
+     :opt-b "Uphold Seniority Protocol (+6 Loyalty across ALL Court Officers)")))
 
 (defun roll-court-dilemma (camp)
   (let ((d (d:rng-pick (camp-rng camp) *court-dilemmas*)))
@@ -800,6 +820,48 @@
                    (setf msg "Funded Observatory (+28 Lore toward Active Research)!")))
              (progn (incf (house-stone ph) 45)
                     (setf msg "Diverted court masons to frontier stoneworks (+45 Stone)."))))
+        (:frontier-smugglers
+         (if (eq choice :a)
+             (progn (incf (house-grain ph) 100) (incf (house-coin ph) 65)
+                    (setf msg "Seized contraband grain barges (+100 Grain, +65 Coin)."))
+             (progn
+               (dolist (a (house-armies camp pid))
+                 (setf (army-morale a) (min 100 (+ (army-morale a) 12))
+                       (army-supply a) (min 100 (+ (army-supply a) 15))))
+               (setf msg "Pardoned river smugglers into Imperial Logistics (+12 Morale & +15% Supply across Banners)!"))))
+        (:steppe-horse-breeder
+         (let ((ban (find-if (lambda (a) (and (eq (army-kind a) :banner) (< (length (army-squads a)) 6)))
+                             (house-armies camp pid))))
+           (if (and (eq choice :a) (>= (house-coin ph) 100) ban)
+               (let ((ud (or (d:best-unit-for-arm :cavalry (house-techs ph)) (d:find-unit :bronze-chariot))))
+                 (decf (house-coin ph) 100)
+                 (setf (army-squads ban) (append (army-squads ban) (list (d:unit-id ud)))
+                       msg (format nil "Outfitted ~a with ~a remount squadron (-100 Coin)!"
+                                   (army-name ban) (d:unit-name ud))))
+               (progn (incf (house-coin ph) 55) (incf (house-grain ph) 30)
+                      (setf msg "Collected frontier grazing toll from steppe breeders (+55 Coin, +30 Grain).")))))
+        (:relic-broker
+         (let ((unowned (remove-if (lambda (r) (member (d:relic-id r) (house-relics ph))) d:*relics*)))
+           (if (and (eq choice :a) (>= (house-coin ph) 120) unowned)
+               (let ((picked (d:rng-pick (camp-rng camp) unowned)))
+                 (decf (house-coin ph) 120)
+                 (pushnew (d:relic-id picked) (house-relics ph))
+                 (setf msg (format nil "Acquired Ancient Relic ~a into the Imperial Vault (-120 Coin)!" (d:relic-name picked))))
+               (progn (incf (house-lore ph) 45) (incf (house-tech-progress ph) 45)
+                      (setf msg "Copied antique inscriptions at Court Academy (+45 Lore)!")))))
+        (:junior-general-petition
+         (if (and (eq choice :a) (>= (house-coin ph) 50))
+             (let ((o (spawn-officer camp pid :age 24 :role :general)))
+               (decf (house-coin ph) 50)
+               (setf (officer-val o) (max 82 (officer-val o))
+                     (officer-loyalty o) 86
+                     (officer-traits o) '(:shock-rider :disciplined)
+                     msg (format nil "Promoted rising captain ~a (VAL ~d, Shock-Rider/Disciplined)!"
+                                 (officer-name o) (officer-val o))))
+             (progn
+               (dolist (o (house-officers camp pid))
+                 (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 6))))
+               (setf msg "Upheld Imperial Court seniority (+6 Loyalty across ALL Officers)!"))))
         (:rival-peace-offer
          (let* ((rid (getf dil :rival-id))
                 (rh (and rid (find-house camp rid)))
