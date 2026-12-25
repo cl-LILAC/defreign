@@ -2713,17 +2713,35 @@
                     (cap-p (zerop i)))
                 (case arm
                   (:cavalry
-                   ;; Horse body (armored steel barding in Era 2-4!)
-                   (r:draw-box surf *tex-wood* ox oy base-z 24 10 14
-                               (if (>= era 2) 144 134) (if (>= era 2) 148 100) (if (>= era 2) 156 70))
-                   (r:draw-box surf *tex-cloth* ox oy (+ base-z 14f0) 10 10 18 cr cg cb)
-                   (r:draw-box surf *tex-skin*  ox oy (+ base-z 32f0) 7 7 7 218 188 154)
-                   (when (or cap-p (>= era 3))
-                     (r:draw-cone surf *tex-rock* ox oy (+ base-z 39f0) 6 7 232 192 92))
-                   (when cap-p
-                     (r:draw-box surf *tex-cloth* (- ox (* dir 4f0)) oy (+ base-z 43f0) 9 3 5 cr cg cb))
-                   (when (eq uid :dragoon)
-                     (r:draw-box surf *tex-rock* (+ ox (* dir 12f0)) oy (+ base-z 22f0) 14 3 3 196 156 76)))
+                   (if (or (eq uid :bronze-chariot) (eq uid :salt-iron-chariot))
+                       ;; P304 Sculpted Antiquity War-Chariot: lead charger, curved bronze cab & twin spoked bronze wheels!
+                       (let ((cx (- ox (* dir 9f0)))
+                             (salt-p (eq uid :salt-iron-chariot)))
+                         (r:draw-box surf *tex-wood* (+ ox (* dir 10f0)) oy base-z 18 9 13
+                                     (if salt-p 148 138) (if salt-p 152 104) (if salt-p 160 72))
+                         (r:draw-box surf *tex-wood* cx oy (+ base-z 6f0) 14 14 11
+                                     (if salt-p 134 156) (if salt-p 142 118) (if salt-p 152 72))
+                         (r:draw-box surf *tex-rock* cx oy (+ base-z 15f0) 15 15 3 226 186 84)
+                         ;; Twin spoked bronze chariot wheels flanking the cab
+                         (r:draw-box surf *tex-rock* cx (- oy 8.5f0) (+ base-z 2f0) 10 3 10 214 172 74)
+                         (r:draw-box surf *tex-rock* cx (+ oy 8.5f0) (+ base-z 2f0) 10 3 10 214 172 74)
+                         (r:draw-box surf *tex-cloth* cx oy (+ base-z 17f0) 9 9 16 cr cg cb)
+                         (r:draw-box surf *tex-skin*  cx oy (+ base-z 33f0) 7 7 7 218 188 154)
+                         (when cap-p
+                           (r:draw-cone surf *tex-rock* cx oy (+ base-z 40f0) 6 7 236 196 92)
+                           (r:draw-box surf *tex-cloth* (- cx (* dir 4f0)) oy (+ base-z 44f0) 9 3 5 cr cg cb)))
+                       (progn
+                         ;; Horse body (armored steel barding in Era 2-4!)
+                         (r:draw-box surf *tex-wood* ox oy base-z 24 10 14
+                                     (if (>= era 2) 144 134) (if (>= era 2) 148 100) (if (>= era 2) 156 70))
+                         (r:draw-box surf *tex-cloth* ox oy (+ base-z 14f0) 10 10 18 cr cg cb)
+                         (r:draw-box surf *tex-skin*  ox oy (+ base-z 32f0) 7 7 7 218 188 154)
+                         (when (or cap-p (>= era 3))
+                           (r:draw-cone surf *tex-rock* ox oy (+ base-z 39f0) 6 7 232 192 92))
+                         (when cap-p
+                           (r:draw-box surf *tex-cloth* (- ox (* dir 4f0)) oy (+ base-z 43f0) 9 3 5 cr cg cb))
+                         (when (eq uid :dragoon)
+                           (r:draw-box surf *tex-rock* (+ ox (* dir 12f0)) oy (+ base-z 22f0) 14 3 3 196 156 76)))))
                   (:siege
                    (case uid
                      (:bombard
@@ -2759,11 +2777,23 @@
                    (when (or cap-p (>= era 3))
                      (r:sprite surf *tex-mist* ox oy (+ base-z 48f0) 24f0 136 244 218 :mode :add :alpha 190))
                    (when cap-p
-                     ;; Pulsing golden-jade War-Drum / Incense Aura Ring & expanding 8-segment acoustic wave!
+                     ;; Pulsing golden-jade War-Drum / Incense Aura Ring, expanding acoustic wave & P304 Bronze Ding Incense Censer (0 B/f)!
                      (let* ((prog (mod (* anim-phase 0.85f0) 1f0))
                             (rad (+ 22f0 (* 26f0 prog)))
-                            (ring-z (+ base-z 6f0)))
+                            (ring-z (+ base-z 6f0))
+                            (ix (+ ux (* dir 20f0)))
+                            (iy (- uy 15f0))
+                            (sm1 (mod (* anim-phase 22f0) 36f0))
+                            (sm2 (mod (+ 18f0 (* anim-phase 22f0)) 36f0)))
                        (r:sprite surf *tex-mist* ux uy ring-z (+ 22f0 (* 18f0 prog)) 142 234 196 :mode :add :alpha 95)
+                       ;; Antique-Bronze Tripod Ding Censer + Jade-Gold Burning Coals + Spiraling Incense Ribbon!
+                       (r:draw-box surf *tex-rock* ix iy base-z 9 9 6 168 134 62)
+                       (r:draw-box surf *tex-rock* ix iy (+ base-z 6f0) 12 12 7 196 158 74)
+                       (r:sprite surf *tex-mist* ix iy (+ base-z 16f0) 18f0 132 246 212 :mode :add :alpha 210)
+                       (r:sprite surf *tex-mist* (+ ix (* 5f0 (sin (+ (* anim-phase 3.2f0) (* 0.08f0 sm1))))) iy (+ base-z 18f0 sm1)
+                                 16f0 168 238 214 :mode :mix :alpha 145)
+                       (r:sprite surf *tex-mist* (+ ix (* 5f0 (cos (+ (* anim-phase 3.2f0) (* 0.08f0 sm2))))) iy (+ base-z 22f0 sm2)
+                                 19f0 226 232 198 :mode :mix :alpha 120)
                        (r:with-z-bias (surf 240f0)
                          (dotimes (wi 8)
                            (let* ((a0 (* wi (/ (* 2f0 (float pi 1f0)) 8f0)))
@@ -2805,12 +2835,22 @@
             (when (and (not (eq arena :water)) (member arm '(:cavalry :infantry)))
               (r:sprite surf *tex-mist* (- ux 6f0) (+ uy 8f0) (+ base-z 8f0) 28f0 198 184 148 :mode :mix :alpha 85)
               (when (eq arm :cavalry)
-                (let ((trail (* 8f0 (sin (+ (* anim-phase 9f0) (* 0.05f0 uy))))))
+                (let ((trail (* 8f0 (sin (+ (* anim-phase 9f0) (* 0.05f0 uy)))))
+                      (chariot-p (or (eq uid :bronze-chariot) (eq uid :salt-iron-chariot)))
+                      (remount-p (if (eq side :att) (b:battle-att-remount-p bat) (b:battle-def-remount-p bat))))
                   (r:sprite surf *tex-mist* (- ux (* dir 22f0)) (+ uy trail) (+ base-z 11f0) 22f0 206 190 152 :mode :mix :alpha 78)
+                  (when chariot-p
+                    ;; P304 Twin Parallel Spoked-Wheel Dust Plumes trailing War-Chariots!
+                    (r:sprite surf *tex-mist* (- ux (* dir 28f0)) (- uy 11f0) (+ base-z 7f0) 20f0 218 198 154 :mode :mix :alpha 105)
+                    (r:sprite surf *tex-mist* (- ux (* dir 28f0)) (+ uy 11f0) (+ base-z 7f0) 20f0 218 198 154 :mode :mix :alpha 105))
                   (r:streak surf *tex-ice* (- ux (* dir 8f0)) (- uy 12f0) (+ base-z 26f0)
-                            (- ux (* dir 36f0)) (- uy 14f0) (+ base-z 24f0) 3.5f0 1.2f0 242 214 134 :mode :add :alpha 135)
+                            (- ux (* dir (if remount-p 48f0 36f0))) (- uy 14f0) (+ base-z 24f0)
+                            (if remount-p 5.0f0 3.5f0) 1.4f0 252 (if remount-p 204 214) (if remount-p 92 134)
+                            :mode :add :alpha (if remount-p 185 135))
                   (r:streak surf *tex-ice* (- ux (* dir 8f0)) (+ uy 12f0) (+ base-z 22f0)
-                            (- ux (* dir 34f0)) (+ uy 14f0) (+ base-z 20f0) 3.5f0 1.2f0 242 214 134 :mode :add :alpha 135))))
+                            (- ux (* dir (if remount-p 46f0 34f0))) (+ uy 14f0) (+ base-z 20f0)
+                            (if remount-p 5.0f0 3.5f0) 1.4f0 252 (if remount-p 204 214) (if remount-p 92 134)
+                            :mode :add :alpha (if remount-p 185 135)))))
             (when (eq arm :siege)
               (let ((bx (- ux (* dir 24f0))))
                 (r:draw-box surf *tex-stone* bx (+ uy 14f0) base-z 8 8 6 92 88 82)
