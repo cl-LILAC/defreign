@@ -591,6 +591,23 @@
                (and (stringp res)
                     (= (- (s:house-lore ph) l0) 40)
                     (= (length (s:house-discovered-archives ph)) (1+ a0))
-                    (null (s:officer-captive-by foe)))))))))))
+                    (null (s:officer-captive-by foe)))))))
+
+  ;; 39. P42 Diplomacy Depth: Propose Formal Alliance & Demand Tribute
+  (let* ((dcamp (s:make-campaign* :seed 20261224))
+         (ph (s:player-house dcamp))
+         (r1 (second (s:camp-houses dcamp)))
+         (r2 (third (s:camp-houses dcamp))))
+    (s:set-treaty dcamp (s:house-id ph) (s:house-id r1) :trade)
+    (let ((c0 (s:house-coin ph)))
+      (check "propose-alliance spends 120 Coin and upgrades Trade Pact -> :alliance"
+             (and (s:propose-alliance dcamp (s:house-id r1))
+                  (= (- c0 (s:house-coin ph)) 120)
+                  (eq (s:house-treaty-with dcamp (s:house-id ph) (s:house-id r1)) :alliance))))
+    (s:set-treaty dcamp (s:house-id ph) (s:house-id r2) :vassal)
+    (let ((c1 (s:house-coin ph)))
+      (check "demand-tribute extracts +100 Coin cleanly from Vassal house"
+             (and (eq (s:demand-tribute dcamp (s:house-id r2)) :paid)
+                  (= (- (s:house-coin ph) c1) 100)))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
