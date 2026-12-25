@@ -617,9 +617,12 @@
        (put c (+ x 14) row +ink+ (format nil "Supply Tether: ~d%   Morale: ~d%" (s:army-supply a) (s:army-morale a))) (incf row 18)
        (paint-bar c (+ x 14) row (- w 28) 10 (s:army-supply a) (if (zerop (s:army-supply a)) +bad+ +ok+)) (incf row 18)
        (multiple-value-bind (pwr era) (s:army-combat-power camp a)
-         (put c (+ x 14) row +muted+
-              (format nil "Squads (~d) · Era ~a · Pwr ~d"
-                      (length (s:army-squads a)) (nth (max 0 (min 3 (1- era))) '("I" "II" "III" "IV")) pwr)))
+         (let* ((ahx (w:hex-at (s:camp-map camp) (s:army-q a) (s:army-r a)))
+                (hwy-p (and ahx (or (w:hex-road-p ahx) (w:hex-bridge-p ahx)))))
+           (put c (+ x 14) row (if hwy-p +gold+ +muted+)
+                (format nil "Squads (~d) · Era ~a · Pwr ~d~a"
+                        (length (s:army-squads a)) (nth (max 0 (min 3 (1- era))) '("I" "II" "III" "IV")) pwr
+                        (if hwy-p " [HWY +1]" "")))))
        (incf row 19)
        (dolist (uid (subseq (s:army-squads a) 0 (min 5 (length (s:army-squads a)))))
          (let ((ud (d:find-unit uid)))
