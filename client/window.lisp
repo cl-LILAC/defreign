@@ -1229,15 +1229,36 @@
                (put c (+ bx0 8) (+ by0 (max 2 (floor (- bh0 14) 2))) fg lbl)
                (push (list bx0 by0 (+ bx0 bw0) (+ by0 bh0) act) rrects)))
       (case tab
-        (0 ;; IMPERIAL CANON (56 Techs · Filterable by Lane + Live Tech Scholar Card!)
+        (0 ;; IMPERIAL CANON (56 Techs · Era I-IV Mastery Strip, Lane Filters & Live Tech Scholar Card!)
          (let* ((lf (mod (canon-lane-filter v) 5))
                 (lname (nth lf '("ALL (56)" "MARTIAL (14)" "CIVIC (14)" "STATECRAFT (14)" "OMEN & LORE (14)")))
-                (done-n (count-if (lambda (td) (member (d:tech-id td) (s:house-techs ph))) items)))
+                (done-n (count-if (lambda (td) (member (d:tech-id td) (s:house-techs ph))) items))
+                (list-w (- bw 374))
+                (cap-w (floor (- list-w 18) 4)))
            (put c (+ bx 18) ry +jade+
-                (format nil "Lane: ~a (~d/~d Mastered) · [X] Filter Lane · [A] Set Active Research"
+                (format nil "Lane: ~a (~d/~d Mastered) · [X] Filter · [G] Next Ready · [A] Research"
                         lname done-n cnt))
-           (incf ry 28)
-           (let* ((vis 14)
+           (incf ry 22)
+           ;; RotK X Era I-IV Mastery Progress Strip!
+           (loop for era from 1 to 4
+                 for ex from (+ bx 14) by (+ cap-w 6)
+                 for er-name in '("ERA I" "ERA II" "ERA III" "ERA IV") do
+             (let* ((er-tot 0) (er-done 0))
+               (dolist (td d:*canon-techs*)
+                 (when (= (d:tech-era td) era)
+                   (incf er-tot)
+                   (when (s:house-has-tech-p ph (d:tech-id td)) (incf er-done))))
+               (let ((epct (if (plusp er-tot) (floor (* 100 er-done) er-tot) 0)))
+                 (canvas-fill-rect c ex ry cap-w 26 (if (= er-done er-tot) #x172b24ff #x171d1cff))
+                 (canvas-fill-rect c ex ry cap-w 1 (if (= er-done er-tot) +ok+ +bronze-hi+))
+                 (canvas-fill-rect c ex (+ ry 25) cap-w 1 +bronze-lo+)
+                 (canvas-fill-rect c ex ry 1 26 +bronze-hi+)
+                 (canvas-fill-rect c (+ ex cap-w -1) ry 1 26 +bronze-lo+)
+                 (put c (+ ex 7) (+ ry 3) (if (= er-done er-tot) +ok+ (if (plusp er-done) +gold+ +muted+))
+                      (format nil "~a ~2d/~2d" er-name er-done er-tot))
+                 (paint-bar c (+ ex 7) (+ ry 19) (- cap-w 14) 4 epct (if (= er-done er-tot) +ok+ +gold+)))))
+           (incf ry 34)
+           (let* ((vis 13)
                   (start (max 0 (min (max 0 (- cnt vis)) (- sel (floor vis 2))))))
              (loop for i from start below (min cnt (+ start vis))
                    for td = (nth i items)
@@ -1257,7 +1278,7 @@
            ;; Right-side Live Imperial Canon Tech Scholar Card!
            (let ((sel-t (and (plusp cnt) (nth sel items))))
              (when sel-t
-               (let* ((cw-card 330) (ch-card 366)
+               (let* ((cw-card 330) (ch-card 398)
                       (cx-card (+ bx bw (- cw-card) -18))
                       (cy-card (+ by 76))
                       (known (member (d:tech-id sel-t) (s:house-techs ph)))
@@ -1309,7 +1330,8 @@
                            (incf ty 19))))))
                  (canvas-fill-rect c (+ cx-card 14) (+ cy-card 320) (- cw-card 28) 1 +inner+)
                  (lbtn (+ cx-card 14)  (+ cy-card 330) 146 26 "[A] Research"   #x1a2d28ee (if avail +gold+ +muted+) :a)
-                 (lbtn (+ cx-card 168) (+ cy-card 330) 148 26 "[X] Filter Lane" #x1b2624ee +jade+ :x))))))
+                 (lbtn (+ cx-card 168) (+ cy-card 330) 148 26 "[X] Filter Lane" #x1b2624ee +jade+ :x)
+                 (lbtn (+ cx-card 14)  (+ cy-card 362) 302 26 "[G] Jump to Next Ready Tech" #x262014ee +gold+ :gov))))))
         (1 ;; LOST ARCHIVES & RELIC VAULT (with Gilded Scholar & Ascendancy Card!)
          (let* ((wm (s:camp-map camp))
                 (monoliths (loop for hx across (w:wmap-hexes wm)
@@ -3941,6 +3963,25 @@
                      (setf (status-line v) "Spy Intrigue requires 90 Coin and a Rival House with cities."))))))
            (:gov
             (cond
+              ((= tab 0)
+               ;; [G] on Imperial Canon cycles directly to the next [READY] unlockable tech in the active lane!
+               (let* ((n (length items))
+                      (cur-idx (if (plusp n) (mod (ledger-idx v) n) 0))
+                      (found nil))
+                 (when (plusp n)
+                   (loop for step from 1 to n
+                         for i = (mod (+ cur-idx step) n)
+                         for td = (nth i items)
+                         when (and (not (s:house-has-tech-p ph (d:tech-id td)))
+                                   (every (lambda (pr) (s:house-has-tech-p ph pr)) (d:tech-prereqs td))) do
+                           (setf found i) (return)))
+                 (if found
+                     (let ((ftd (nth found items)))
+                       (setf (ledger-idx v) found
+                             (status-line v) (format nil "Ready Canon Tech: ~a (Era ~d · ~d Lore · [A] to Research)"
+                                                     (d:tech-name ftd) (d:tech-era ftd) (d:tech-cost ftd)))
+                       (au:play-sfx :click))
+                     (setf (status-line v) "All technologies in this Imperial Canon lane are mastered!"))))
               ((= tab 1)
                ;; [G] on Archives glides 3D camera directly to nearest unexcavated Ancient Monolith!
                (let* ((wm (s:camp-map camp))
