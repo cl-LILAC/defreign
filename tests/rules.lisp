@@ -196,6 +196,18 @@
     (sc:render-overland-3d gsurf camp 20 14 :cam-x 3800f0 :cam-y 2200f0 :orbit 0.55f0 :tilt 0.72f0 :zoom 1.0f0)
     (let ((tris (r:surface-tri-count gsurf)))
       (check "Frustum culling keeps visible GPU triangles crisp & lean (< 14000 tris at 800x450)"
-             (and (> tris 500) (< tris 14000))))))
+             (and (> tris 500) (< tris 14000)))))
+
+  ;; 17. P3 Officer Traits Mechanical Hooks (Iron Wall, Proud, Ford Warden)
+  (let* ((cap (first (s:house-cities camp (s:house-id ph))))
+         (gov (and cap (s:find-officer camp (s:city-governor-id cap))))
+         (ban (first (s:house-armies camp (s:house-id ph)))))
+    (when (and cap gov ban)
+      (setf (s:officer-traits gov) '(:iron-wall :master-builder))
+      (let ((b-wall (s::make-clash-battle camp ban nil cap (s:city-q cap) (s:city-r cap))))
+        (setf (s:officer-traits gov) nil)
+        (let ((b-plain (s::make-clash-battle camp ban nil cap (s:city-q cap) (s:city-r cap))))
+          (check "Officer Trait :iron-wall mechanically reinforces Siege Gate HP (+25%)"
+                 (> (b:battle-gate-max-hp b-wall) (b:battle-gate-max-hp b-plain))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

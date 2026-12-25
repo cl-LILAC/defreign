@@ -285,7 +285,10 @@
          (put c (+ x 118) (+ row 24) +muted+ (format nil "Age ~d · L ~d" (s:officer-age off) (s:officer-loyalty off)))
          (put c (+ x 118) (+ row 44) +gold+  (format nil "CMD ~d  VAL ~d" (s:officer-cmd off) (s:officer-val off)))
          (put c (+ x 118) (+ row 64) +jade+  (format nil "GUI ~d  STW ~d" (s:officer-gui off) (s:officer-stw off)))
-         (put c (+ x 118) (+ row 84) +muted+ (format nil "Ambition ~d" (s:officer-ambition off)))
+         (put c (+ x 118) (+ row 84) +muted+
+              (if (s:officer-traits off)
+                  (format nil "Trait: ~a" (string-capitalize (substitute #\Space #\- (symbol-name (first (s:officer-traits off))))))
+                  (format nil "Ambition ~d" (s:officer-ambition off))))
          (incf row 116))
        (put c (+ x 14) row +ink+ (format nil "Formation: ~a" (d:formation-name (d:find-formation (s:army-formation a))))) (incf row 20)
        (put c (+ x 14) row +jade+ (format nil "Ritual: ~a" (if (s:army-ritual a) (d:ritual-name (d:find-ritual (s:army-ritual a))) "None"))) (incf row 20)
@@ -314,7 +317,11 @@
               (format nil "Loyalty ~d · Amb ~d" (s:officer-loyalty off) (s:officer-ambition off)))
          (put c (+ x 118) (+ row 44) +gold+ (format nil "Mandate: ~a" (d:mandate-name (d:find-mandate (s:city-mandate ct)))))
          (put c (+ x 118) (+ row 64) +muted+ (format nil "STW ~d · CMD ~d" (s:officer-stw off) (s:officer-cmd off)))
-         (when (< (s:officer-loyalty off) 55) (put c (+ x 118) (+ row 84) +bad+ "REVOLT RISK!"))
+         (if (< (s:officer-loyalty off) 55)
+             (put c (+ x 118) (+ row 84) +bad+ "REVOLT RISK!")
+             (when (s:officer-traits off)
+               (put c (+ x 118) (+ row 84) +jade+
+                    (format nil "~a" (string-capitalize (substitute #\Space #\- (symbol-name (first (s:officer-traits off)))))))))
          (incf row 116))
        (put c (+ x 14) row +muted+ "City & Commandery Queue:") (incf row 20)
        (if (s:city-queue ct)
@@ -1251,6 +1258,20 @@
                   (s:save-campaign camp p)
                   (au:play-sfx :click)
                   (setf (status-line v) (format nil "Saved S-expr campaign to ~a" p))))
+         (:load (let* ((qp (merge-pathnames "quicksave.lisp" (data-dir)))
+                       (ap (merge-pathnames "autosave.lisp" (data-dir)))
+                       (p (cond ((probe-file qp) qp) ((probe-file ap) ap) (t nil))))
+                  (if p
+                      (progn
+                        (setf (camp v) (s:load-campaign p)
+                              (view-mode v) :overland (active-clash v) nil
+                              (bust-for v) nil (bust-foe-for v) nil (dirty-3d v) t)
+                        (snap-to-player-start v)
+                        (au:play-sfx :found)
+                        (setf (status-line v) (format nil "Loaded S-expr campaign from ~a (Year ~d ~a)."
+                                                      (file-namestring p) (s:camp-year (camp v))
+                                                      (d:season-label (s:camp-season (camp v))))))
+                      (setf (status-line v) "No quicksave.lisp or autosave.lisp found yet (press F5 to save)."))))
          (:a
           (let ((a (s:army-at camp (cur-q v) (cur-r v))))
             (cond
@@ -1279,7 +1300,7 @@
       ((#xff0d #xff8d) :start)
       (91 :orbit-l) (93 :orbit-r) (45 :tilt-d) (61 :tilt-u)
       (122 :zoom-in) (99 :zoom-out)
-      (109 :mute) (118 :snap) (#xffc2 :save))))
+      (109 :mute) (118 :snap) (#xffc2 :save) (#xffc6 :load))))
 
 (defun continuous-camera-key-p (act)
   (member act '(:up :down :left :right :orbit-l :orbit-r :tilt-u :tilt-d :zoom-in :zoom-out)))
