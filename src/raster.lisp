@@ -176,7 +176,7 @@
 (defun clip-near (s)
   (declare (type surface s) (optimize speed (safety 0)))
   (let ((in (surface-in s)) (out (surface-cut s)) (n (surface-count s)) (made 0))
-    (declare (type fixnum made n) (type (integer 0 12) n))
+    (declare (type (integer 0 16) made) (type (integer 0 12) n))
     (dotimes (a n made)
       (let* ((b (if (= (1+ a) n) 0 (1+ a)))
              (ai (* +stride+ a)) (bi (* +stride+ b))
@@ -194,7 +194,7 @@
           (incf made))))))
 
 (defun fill-triangle (s ai bi ci tex-data mode alpha bias)
-  (declare (type surface s) (type fixnum ai bi ci alpha bias)
+  (declare (type surface s) (type fixnum ai bi ci bias) (type (integer 0 255) alpha)
            (type (simple-array (unsigned-byte 8) (4096)) tex-data) (type symbol mode)
            (optimize speed (safety 0)))
   (let* ((c (surface-cut s)) (w (surface-w s)) (h (surface-h s))
@@ -333,7 +333,7 @@
   "Sort recorded GPU triangles back-to-front (largest view-space Z first) with zero allocation."
   (declare (type surface s) (optimize speed (safety 0)))
   (let ((n (surface-tri-count s)))
-    (declare (type fixnum n))
+    (declare (type (integer 0 200000) n))
     (when (zerop n) (return-from sort-gpu-triangles 0))
     (let ((ord (the (simple-array fixnum (*)) (surface-tri-order s)))
           (dep (the floats (surface-tri-depths s)))
