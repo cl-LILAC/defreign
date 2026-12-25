@@ -1738,41 +1738,123 @@
          (put c (+ bx 18) (+ by bh -28) +gold+ "[Left/Right or A/D] Switch Page  ·  [H / ? / B / Esc] Return to 3D Campaign")))
       (:victory
        (let* ((ph (s:player-house camp))
+              (pid (s:house-id ph))
+              (wm (s:camp-map camp))
               (hof (or (hof-entries v)
                        (setf (hof-entries v) (s:load-hall-of-fame (merge-pathnames "hall-of-fame.lisp" (data-dir))))))
-              (bw (min (- w 52) 780)) (bh (min (- h 108) 406))
+              (defeat-p (eq (s:camp-victory camp) :defeat))
+              (hero (car (sort (copy-list (s:house-officers camp pid)) #'>
+                               :key (lambda (o)
+                                      (+ (* 4 (s:officer-sieges o))
+                                         (* 3 (s:officer-duels o))
+                                         (* 2 (s:officer-wins o))
+                                         (floor (+ (s:officer-cmd o) (s:officer-val o) (s:officer-stw o)) 20))))))
+              (bw (min (- w 44) 860)) (bh (min (- h 78) 510))
               (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2))))
-         (lacquer-box c bx by bw bh #x181310f6)
-         (let ((defeat-p (eq (s:camp-victory camp) :defeat)))
-           (canvas-fill-rect c (+ bx 6) (+ by 6) (- bw 12) 3 (if defeat-p +lacquer+ +gold+))
-           (put c (+ bx 22) (+ by 20) (if defeat-p +lacquer+ +gold+)
-                (if defeat-p
-                    "DYNASTIC FALL · YOUR IMPERIAL SEAT HAS FALLEN"
-                    (format nil "IMPERIAL MANDATE ACHIEVED · ~a VICTORY!"
-                            (string-upcase (symbol-name (or (s:camp-victory camp) :score)))))))
-         (let ((ry (+ by 54)))
-           (dolist (ln (wrap-text (or (s:camp-victory-reason camp) "Your dynasty endures across the continent.") 72))
-             (put c (+ bx 22) ry +ink+ ln)
-             (incf ry 22)))
-         (put c (+ bx 22) (+ by 108) +jade+
-              (format nil "Dynastic Score: ~d · Year ~d · Cities: ~d/~d · Techs: ~d · Annals: ~d"
-                      (s:house-score camp ph) (s:camp-year camp)
-                      (length (s:house-cities camp (s:house-id ph))) (length (s:camp-cities camp))
-                      (length (s:house-techs ph)) (length (s:camp-chronicle camp))))
-         (canvas-fill-rect c (+ bx 20) (+ by 138) (- bw 40) 1 +inner+)
-         (put c (+ bx 22) (+ by 148) +gold+ "IMPERIAL HALL OF FAME · GREATEST DYNASTIC REIGNS:")
-         (let ((ry (+ by 174)))
-           (if hof
-               (loop for e in (subseq hof 0 (min 5 (length hof))) for rank from 1 do
-                 (put c (+ bx 24) ry (if (= rank 1) +gold+ +ink+)
-                      (format nil "#~d  ~22a  ~10a  Score ~5d  Y~2d  ~2dC  ~2dT"
-                              rank (getf e :dynasty) (string-upcase (symbol-name (getf e :victory)))
-                              (getf e :score) (getf e :year) (getf e :cities) (getf e :techs)))
-                 (incf ry 24))
-               (put c (+ bx 24) ry +muted+ "This reign inaugurates your Imperial Hall of Fame.")))
-         (canvas-fill-rect c (+ bx 20) (+ by bh -66) (- bw 40) 1 +inner+)
-         (put c (+ bx 22) (+ by bh -54) +jade+ "[C] Watch 48x32 Era Map History Replay   ·   [N / R] Begin New Dynasty")
-         (put c (+ bx 22) (+ by bh -28) +gold+ "[A / Space] Continue Playing Overland Campaign")))
+         (lacquer-box c bx by bw bh #x141210f7)
+         (canvas-fill-rect c (+ bx 6) (+ by 6) (- bw 12) 4 (if defeat-p +lacquer+ +gold+))
+         (put c (+ bx 22) (+ by 18) (if defeat-p +lacquer+ +gold+)
+              (if defeat-p
+                  "DYNASTIC FALL · YOUR IMPERIAL SEAT HAS FALLEN"
+                  (format nil "IMPERIAL MANDATE ACHIEVED · ~a VICTORY!"
+                          (string-upcase (symbol-name (or (s:camp-victory camp) :score))))))
+         (let* ((cw-m (max 8 (measure-text "M" :font :mono)))
+                (sc-badge (format nil "SCORE ~d · Y~d ~a"
+                                  (s:house-score camp ph) (s:camp-year camp) (d:season-label (s:camp-season camp)))))
+           (put c (- (+ bx bw -22) (* (length sc-badge) cw-m)) (+ by 18) +jade+ sc-badge))
+         (canvas-fill-rect c (+ bx 18) (+ by 42) (- bw 36) 1 +inner+)
+         ;; Top Hero Officer 3D Bust (left) + Dynasty Reason & Summary (center) + Final 48x32 Empire Map (right)
+         (let ((top-y (+ by 52)))
+           (when hero
+             (unless (stage-bust v) (setf (stage-bust v) (make-rgba-canvas +bust-w+ +bust-h+)))
+             (unless (eq (bust-for v) hero)
+               (setf (bust-for v) hero)
+               (sc:render-officer-bust-3d (surf-bust v) hero :yaw 0.24f0
+                                          :culture-id (s:house-culture-id ph))
+               (upload-surface (surf-bust v) (stage-bust v)))
+             (canvas-fill-rect c (+ bx 20) top-y 106 118 #x0a0f0eff)
+             (canvas-fill-rect c (+ bx 20) top-y 106 1 +gold+)
+             (canvas-fill-rect c (+ bx 20) (+ top-y 117) 106 1 +gold+)
+             (blit-nearest c (stage-bust v) (surf-bust v) (+ bx 23) (+ top-y 3) 100 112))
+           ;; Center summary block
+           (let ((tx (+ bx (if hero 140 22)))
+                 (ry top-y))
+             (when hero
+               (put c tx ry +gold+ (format nil "CHAMPION: ~a" (s:officer-name hero)))
+               (incf ry 20)
+               (put c tx ry +jade+ (format nil "~a · ~dW ~dD ~dS"
+                                           (s:officer-epithet hero)
+                                           (s:officer-wins hero) (s:officer-duels hero) (s:officer-sieges hero)))
+               (incf ry 24))
+             (dolist (ln (wrap-text (or (s:camp-victory-reason camp) "Your dynasty endures across the continent.") 48))
+               (when (< ry (+ top-y 114))
+                 (put c tx ry +ink+ ln)
+                 (incf ry 19)))
+             (put c tx (+ top-y 120) +muted+
+                  (format nil "Cities: ~d/~d · Techs: ~d · Annals: ~d"
+                          (length (s:house-cities camp pid)) (length (s:camp-cities camp))
+                          (length (s:house-techs ph)) (length (s:camp-chronicle camp)))))
+           ;; Right: Final 48x32 Continental Empire Snapshot (4x4px = 192x128)
+           (let* ((mw (w:wmap-w wm)) (mh (w:wmap-h wm))
+                  (scw 4) (sch 4)
+                  (mx (+ bx bw -214)) (my (+ top-y 2)))
+             (canvas-fill-rect c (- mx 2) (- my 2) (+ (* mw scw) 4) (+ (* mh sch) 4) +gold+)
+             (dotimes (hr mh)
+               (let ((py (+ my (* hr sch))))
+                 (dotimes (hq mw)
+                   (let* ((hx (w:hex-at wm hq hr))
+                          (ter (w:hex-terrain hx))
+                          (own (w:hex-owner hx))
+                          (col (cond
+                                 ((eq ter :sea) #x173e48ff)
+                                 ((eq ter :river) #x388c84ff)
+                                 ((eql own pid) #xcaa04aff)
+                                 (own #x3c5878ff)
+                                 ((eq ter :mountain) #x5c605cff)
+                                 ((eq ter :forest) #x2f5440ff)
+                                 (t #x586652ff))))
+                     (canvas-fill-rect c (+ mx (* hq scw)) py scw sch col)))))
+             (dolist (ct (s:camp-cities camp))
+               (let ((cx (+ mx (* (s:city-q ct) scw)))
+                     (cy (+ my (* (s:city-r ct) sch)))
+                     (ccol (if (eql (s:city-house-id ct) pid) #xffe88aff #xe06458ff)))
+                 (canvas-fill-rect c (- cx 1) (- cy 1) 6 6 #x0b0e0eff)
+                 (canvas-fill-rect c cx cy 4 4 ccol)))))
+         ;; Middle: Imperial Hall of Fame Top-5 Leaderboard
+         (let ((hy (+ by 204)))
+           (canvas-fill-rect c (+ bx 18) hy (- bw 36) 1 +inner+)
+           (put c (+ bx 22) (+ hy 10) +gold+ "IMPERIAL HALL OF FAME · GREATEST DYNASTIC REIGNS:")
+           (let ((ry (+ hy 36)))
+             (if hof
+                 (loop for e in (subseq hof 0 (min 5 (length hof))) for rank from 1 do
+                   (canvas-fill-rect c (+ bx 20) (- ry 3) (- bw 40) 24
+                                     (if (= rank 1) #x2b2214cc (if (oddp rank) #x1a201ecc #x141918cc)))
+                   (put c (+ bx 28) ry (if (= rank 1) +gold+ +ink+)
+                        (format nil "#~d  ~22a  ~10a  Score ~5d  Y~2d  ~2dC  ~2dT"
+                                rank (getf e :dynasty) (string-upcase (symbol-name (getf e :victory)))
+                                (getf e :score) (getf e :year) (getf e :cities) (getf e :techs)))
+                   (incf ry 28))
+                 (put c (+ bx 24) ry +muted+ "This reign inaugurates your Imperial Hall of Fame."))))
+         ;; Bottom: Clickable Lacquer Action Buttons (P86)
+         (let* ((btny (+ by bh -50))
+                (btns (list (list :zoom-out "[C] Watch Era Replay" 198 #x1a2d28ee +jade+)
+                            (list :rt       "[R] Export Annals"     176 #x242618ee +gold+)
+                            (list :new-game "[N] New Dynasty"       164 #x2c1c1aee +ink+)
+                            (list :a        "[A] Continue Reign"    184 #x2d2416ee +gold+)))
+                (cx (+ bx 22)))
+           (canvas-fill-rect c (+ bx 18) (- btny 10) (- bw 36) 1 +inner+)
+           (dolist (b btns)
+             (let ((act (first b)) (lbl (second b)) (btnw (third b))
+                   (bg (fourth b)) (fg (fifth b)))
+               (when (< (+ cx btnw) (+ bx bw -14))
+                 (canvas-fill-rect c cx btny btnw 30 bg)
+                 (canvas-fill-rect c cx btny btnw 1 +border+)
+                 (canvas-fill-rect c cx (+ btny 29) btnw 1 +border+)
+                 (canvas-fill-rect c cx btny 1 30 +border+)
+                 (canvas-fill-rect c (+ cx btnw -1) btny 1 30 +border+)
+                 (put c (+ cx 12) (+ btny 8) fg lbl)
+                 (push (list cx btny (+ cx btnw) (+ btny 30) :victory act) (modal-rects v))
+                 (incf cx (+ btnw 12))))))))
       (:dilemma
        (let* ((dl (s:camp-dilemma camp))
               (bw (min (- w 52) 780)) (bh (min (- h 110) 292))
@@ -2225,7 +2307,12 @@
           (setf (view-mode v) :ledger (ledger-tab v) 5 (ledger-idx v) 0
                 (replay-idx v) 0 (replay-playing-p v) (> (length (s:camp-snapshots camp)) 1)
                 (replay-ticks v) 0))
-         ((:rt :new-game) (open-new-campaign-setup v))))
+         (:rt
+          (let ((out (merge-pathnames (format nil "annals-Y~d.txt" (s:camp-year camp)) (data-dir))))
+            (s:export-dynasty-annals camp out)
+            (au:play-sfx :scroll)
+            (setf (status-line v) (format nil "Exported Imperial Annals Scroll to ~a" (namestring out)))))
+         (:new-game (open-new-campaign-setup v))))
       (:new-campaign
        (let ((nc (length d:*cultures*)))
          (case act
@@ -2701,8 +2788,8 @@
        (setf (drag-orbit-p v) (eql state 1)
              (drag-last-x v) sx (drag-last-y v) sy)
        t)
-      ;; Left click on Radial Wedges, City Build Queue rows, Court Decree cards, War Council, After-Action, Inspect, Setup or Save Slots!
-      ((and (eql state 1) (member button '(272 1)) (member (view-mode v) '(:radial :city-build :dilemma :clash-prompt :battle-result :inspect :new-campaign :save-slots)))
+      ;; Left click on Radial Wedges, City Build Queue rows, Court Decree cards, War Council, After-Action, Inspect, Victory, Setup or Save Slots!
+      ((and (eql state 1) (member button '(272 1)) (member (view-mode v) '(:radial :city-build :dilemma :clash-prompt :battle-result :inspect :victory :new-campaign :save-slots)))
        (let ((hit (find-if (lambda (r)
                              (and (eq (fifth r) (view-mode v))
                                   (<= (first r) sx (third r))
@@ -2717,6 +2804,7 @@
                  (:clash-prompt  (handle-action v (sixth hit)))
                  (:battle-result (handle-action v :a))
                  (:inspect       (handle-action v (sixth hit)))
+                 (:victory       (handle-action v (sixth hit)))
                  (:new-campaign  (setf (setup-culture-idx v) (sixth hit)) (au:play-sfx :click) (ui-invalidate v))
                  (:save-slots    (setf (save-slot-idx v) (sixth hit)) (au:play-sfx :click) (ui-invalidate v)))
                t)
