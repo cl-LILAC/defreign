@@ -776,8 +776,8 @@
             (let ((res (s:resolve-dilemma dcamp ch)))
               (unless (and (stringp res) (null (s:camp-dilemma dcamp)))
                 (setf all-ok nil)))))
-        (check "All 12 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
-               (and (= (length s::*court-dilemmas*) 12) all-ok)))
+        (check "All 14 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
+               (and (= (length s::*court-dilemmas*) 14) all-ok)))
 
       ;; 51. P60 Cartographic 48x32 Continent Scroll Map PPM Export
       (let* ((wcamp (s:make-campaign* :seed 20261224))
@@ -1575,5 +1575,28 @@
                       (= (s:house-coin ph) (- c0 70))
                       (w:hex-road-p rlx) (w:hex-bridge-p rrx)
                       (w:hex-passable-p rrx :summer))))))))
+
+(let* ((camp (s:make-campaign* :seed 15701))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph)))
+  (s:found-city camp (s:army-id (find :settler (s:house-armies camp pid) :key #'s:army-kind)))
+  (setf (s:house-coin ph) 500)
+  (let* ((sdil (find :silk-caravan s::*court-dilemmas* :key (lambda (x) (getf x :id))))
+         (vdil (find :ronin-vanguard s::*court-dilemmas* :key (lambda (x) (getf x :id))))
+         (g0 (s:house-grain ph)) (s0 (s:house-stone ph)) (l0 (s:house-lore ph))
+         (o0 (length (s:house-officers camp pid)))
+         (ban (find :banner (s:house-armies camp pid) :key #'s:army-kind))
+         (sq0 (length (s:army-squads ban))))
+    (setf (s:camp-dilemma camp) sdil)
+    (let ((r1 (s:resolve-dilemma camp :a)))
+      (setf (s:camp-dilemma camp) vdil)
+      (let ((r2 (s:resolve-dilemma camp :a)))
+        (check "Silk Caravan Bazaar & Veteran Vanguard dilemmas grant yields, recruit VAL 86+ Hero & reinforce Banner"
+               (and (stringp r1) (stringp r2)
+                    (= (s:house-grain ph) (+ g0 110))
+                    (= (s:house-stone ph) (+ s0 65))
+                    (= (s:house-lore ph) (+ l0 28))
+                    (= (length (s:house-officers camp pid)) (1+ o0))
+                    (= (length (s:army-squads ban)) (1+ sq0))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

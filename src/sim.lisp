@@ -961,7 +961,17 @@
      :title "Jade Pavilion Scholar Debate"
      :body "Court philosophers and commandery stewards gather beneath jade lanterns to debate statecraft, astronomy, and the Mandate of Heaven."
      :opt-a "Convene Scholar Debate (-55 Coin · Top Sage +5 GUI/+4 STW & +42 Lore!)"
-     :opt-b "Commission Imperial Tax Audit (+85 Coin & +25 Stone)")))
+     :opt-b "Commission Imperial Tax Audit (+85 Coin & +25 Stone)")
+    (:id :silk-caravan
+     :title "Grand Silk Caravan at the River Gate"
+     :body "Camel trains and painted river junks laden with western jade, salt, and lacquer silk arrive seeking an imperial market charter."
+     :opt-a "Charter Imperial Bazaar (-50 Coin · +110G, +65S, +28L & Top Gov +3 STW/+5 Loy!)"
+     :opt-b "Levy River Customs Duties (+120 Coin directly into Imperial Treasury)")
+    (:id :ronin-vanguard
+     :title "Wandering Veteran Spear-Captain Seeks Banner"
+     :body "A grizzled frontier captain and his sworn halberdiers bow before the throne, offering blades hardened in a dozen border sieges."
+     :opt-a "Enlist Veteran Vanguard (-95 Coin · Recruit VAL 86+ Hero & Era Infantry Squad!)"
+     :opt-b "Gift Travel Rations (-20 Grain · +22 Lore & +4 Loyalty across Court)")))
 
 (defun roll-court-dilemma (camp)
   (let ((d (d:rng-pick (camp-rng camp) *court-dilemmas*)))
@@ -1115,6 +1125,48 @@
                  (incf (house-coin ph) 85)
                  (incf (house-stone ph) 25)
                  (setf msg "Commissioned imperial commandery tax audits (+85 Coin, +25 Stone).")))))
+        (:silk-caravan
+         (if (and (eq choice :a) (>= (house-coin ph) 50))
+             (let ((gov (car (sort (copy-list (house-officers camp pid)) #'> :key #'officer-stw))))
+               (decf (house-coin ph) 50)
+               (incf (house-grain ph) 110)
+               (incf (house-stone ph) 65)
+               (incf (house-lore ph) 28)
+               (incf (house-tech-progress ph) 28)
+               (when gov
+                 (setf (officer-stw gov) (min 99 (+ (officer-stw gov) 3))
+                       (officer-loyalty gov) (min 100 (+ (officer-loyalty gov) 5))))
+               (setf msg (format nil "IMPERIAL SILK BAZAAR! +110G, +65S, +28L~a!"
+                                 (if gov (format nil " & ~a (+3 STW, +5 Loy)" (officer-name gov)) ""))))
+             (progn
+               (incf (house-coin ph) 120)
+               (setf msg "Levied Silk Caravan river customs duties (+120 Coin into Treasury)."))))
+        (:ronin-vanguard
+         (if (and (eq choice :a) (>= (house-coin ph) 95))
+             (let ((o (spawn-officer camp pid :age 34 :role :general))
+                   (ban (find-if (lambda (a) (and (eq (army-kind a) :banner) (< (length (army-squads a)) 6)))
+                                 (house-armies camp pid))))
+               (decf (house-coin ph) 95)
+               (setf (officer-val o) (max 86 (officer-val o))
+                     (officer-cmd o) (max 80 (officer-cmd o))
+                     (officer-loyalty o) 86
+                     (officer-wins o) 2
+                     (officer-traits o) '(:vanguard-hero :disciplined))
+               (let ((added nil))
+                 (when ban
+                   (let ((ud (or (d:best-unit-for-arm :infantry (house-techs ph)) (d:find-unit :bronze-spear))))
+                     (setf (army-squads ban) (append (army-squads ban) (list (d:unit-id ud)))
+                           added (d:unit-name ud))))
+                 (setf msg (format nil "VETERAN VANGUARD! Enlisted ~a (VAL ~d)~a!"
+                                   (officer-name o) (officer-val o)
+                                   (if added (format nil " & ~a into ~a" added (army-name ban)) "")))))
+             (progn
+               (setf (house-grain ph) (max 0 (- (house-grain ph) 20)))
+               (incf (house-lore ph) 22)
+               (incf (house-tech-progress ph) 22)
+               (dolist (o (house-officers camp pid))
+                 (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 4))))
+               (setf msg "Honored wandering veterans with travel rations (+22 Lore, +4 Court Loyalty)."))))
         (:rival-peace-offer
          (let* ((rid (getf dil :rival-id))
                 (rh (and rid (find-house camp rid)))

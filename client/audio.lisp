@@ -59,7 +59,7 @@
         (write-le16 buf (+ 44 (* i 2)) s)))))
 
 (defparameter *all-cues*
-  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate))
+  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge))
 
 (defun synthesize-cue-wav (cue)
   "Synthesize a procedural antiquity SFX cue to 16-bit mono PCM WAV bytes."
@@ -83,7 +83,9 @@
                 (:plunder 0.48f0)
                 (:blockade 0.62f0)
                 (:festival 0.64f0)
-                (:laureate 0.56f0)))
+                (:laureate 0.56f0)
+                (:bandit   0.46f0)
+                (:bridge   0.48f0)))
          (n (round (* dur *sample-rate*)))
          (samples (make-array n :element-type 'single-float :initial-element 0f0))
          (twopi (* 2.0d0 pi))
@@ -254,7 +256,25 @@
                          (env (* (min 1.0d0 (* lt 130.0d0)) (exp (* -10.0d0 lt)))))
                     (* 0.26d0 env (+ (sin (* twopi nf lt))
                                      (* 0.38d0 (sin (* twopi (* 2.0d0 nf) lt)))
-                                     (* 0.18d0 (sin (* twopi (* 3.0d0 nf) lt))))))))))
+                                     (* 0.18d0 (sin (* twopi (* 3.0d0 nf) lt)))))))
+                 (:bandit
+                  ;; Low ambush taiko double-hit + sharp bronze blade clash
+                  (let* ((drum-t (if (< ti 0.16d0) ti (- ti 0.16d0)))
+                         (df (+ 62.0d0 (* 48.0d0 (exp (* -26.0d0 drum-t)))))
+                         (drum (* (exp (* -11.0d0 drum-t)) (sin (* twopi df drum-t))))
+                         (clang (if (>= ti 0.16d0)
+                                    (* 0.42d0 (exp (* -14.0d0 (- ti 0.16d0)))
+                                       (+ (sin (* twopi 1420.0d0 ti)) (* 0.6d0 (sin (* twopi 2190.0d0 ti)))))
+                                    0.0d0)))
+                    (* 0.34d0 (+ (* 0.70d0 drum) clang))))
+                 (:bridge
+                  ;; Crisp timber-mallet & resonant jade stone-chime triad (C5 -> G5 -> C6)
+                  (let* ((nf (cond ((< ti 0.14d0) 523.3d0) ((< ti 0.28d0) 784.0d0) (t 1046.5d0)))
+                         (lt (cond ((< ti 0.14d0) ti) ((< ti 0.28d0) (- ti 0.14d0)) (t (- ti 0.28d0))))
+                         (env (* (min 1.0d0 (* lt 140.0d0)) (exp (* -11.0d0 lt))))
+                         (knock (* 0.45d0 (exp (* -38.0d0 lt)) (sin (* twopi 240.0d0 lt)))))
+                    (* 0.28d0 (+ (* env (+ (sin (* twopi nf lt)) (* 0.35d0 (sin (* twopi (* 2.0d0 nf) lt)))))
+                                 knock)))))))
         (setf (aref samples i) (float val 1f0))))
     (encode-pcm16-wav samples)))
 
