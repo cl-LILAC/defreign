@@ -206,10 +206,23 @@
       (r:with-z-bias (surf -28f0)
         (r:draw-box surf *tex-cloth* wx (- wy 6f0) (+ z0 74f0) 16f0 14f0 12f0 226 186 92)
         (r:draw-cone surf *tex-roof* wx (- wy 6f0) (+ z0 86f0) 18f0 14f0 52 58 64)))
-    ;; Mandate Grand Wonder gilded pagoda spire!
+    ;; Mandate Grand Wonder: Gilded 3-Tier Imperial Heaven Spire + Orbiting Golden Celestial Halo!
     (when (s:city-wonder-p c)
       (r:with-z-bias (surf -32f0)
-        (r:draw-cone surf *tex-cloth* wx (- wy 6f0) (+ z0 94f0) 22f0 52f0 236 192 92)))
+        (r:draw-box  surf *tex-cloth* wx (- wy 6f0) (+ z0 90f0) 26f0 24f0 12f0 232 190 92)
+        (r:draw-cone surf *tex-roof*  wx (- wy 6f0) (+ z0 102f0) 24f0 16f0 184 58 44)
+        (r:draw-box  surf *tex-cloth* wx (- wy 6f0) (+ z0 112f0) 14f0 14f0 12f0 242 204 104)
+        (r:draw-cone surf *tex-cloth* wx (- wy 6f0) (+ z0 124f0) 14f0 36f0 248 214 108)
+        ;; Slowly orbiting 6-segment Celestial Mandate Ring around the spire!
+        (let ((ang0 (* anim-phase 0.85f0))
+              (rz (+ z0 128f0))
+              (rad 30f0))
+          (dotimes (si 6)
+            (let* ((a0 (+ ang0 (* (float si 1f0) 1.0471976f0)))
+                   (a1 (+ ang0 (* (float (1+ si) 1f0) 1.0471976f0)))
+                   (x0 (+ wx (* rad (cos a0)))) (y0 (+ (- wy 6f0) (* rad (sin a0))))
+                   (x1 (+ wx (* rad (cos a1)))) (y1 (+ (- wy 6f0) (* rad (sin a1)))))
+              (r:draw-line-3d surf *tex-cloth* x0 y0 rz x1 y1 rz 6f0 250 218 112))))))
     ;; Coastal / River Port Harbor Pier, Moored Cargo Skiff & Tall Waterfront Lighthouse Beacon!
     (when (s:city-port-p c)
       (r:draw-box surf *tex-wood* (- wx 56f0) (+ wy 32f0) (+ z0 2f0) 26f0 46f0 8f0 132 98 66)
@@ -582,10 +595,19 @@
                       (when (or (w:hex-road-p hx) (w:hex-bridge-p hx))
                         (r:with-z-bias (surf 42f0)
                           (if (w:hex-bridge-p hx)
+                              ;; Sculpted 3-Span Arched Lacquer Moon Bridge with 4 vermilion lantern posts!
                               (progn
-                                (r:draw-box surf *tex-stone* wx wy (+ z1 6f0) 128f0 34f0 12f0 184 176 156)
-                                (r:draw-box surf *tex-stone* wx (- wy 15f0) (+ z1 18f0) 126f0 5f0 9f0 166 158 140)
-                                (r:draw-box surf *tex-stone* wx (+ wy 15f0) (+ z1 18f0) 126f0 5f0 9f0 166 158 140))
+                                (r:draw-box surf *tex-stone* (- wx 42f0) wy (+ z1 4f0) 44f0 34f0 10f0 176 168 148)
+                                (r:draw-box surf *tex-stone* (+ wx 42f0) wy (+ z1 4f0) 44f0 34f0 10f0 176 168 148)
+                                (r:draw-box surf *tex-stone* wx wy (+ z1 11f0) 56f0 34f0 10f0 192 184 162)
+                                (r:draw-box surf *tex-cloth* wx (- wy 15f0) (+ z1 21f0) 64f0 4f0 9f0 176 58 44)
+                                (r:draw-box surf *tex-cloth* wx (+ wy 15f0) (+ z1 21f0) 64f0 4f0 9f0 176 58 44)
+                                (r:draw-box surf *tex-cloth* (- wx 52f0) (- wy 15f0) (+ z1 12f0) 6f0 6f0 18f0 186 62 46)
+                                (r:draw-box surf *tex-cloth* (- wx 52f0) (+ wy 15f0) (+ z1 12f0) 6f0 6f0 18f0 186 62 46)
+                                (r:draw-box surf *tex-cloth* (+ wx 52f0) (- wy 15f0) (+ z1 12f0) 6f0 6f0 18f0 186 62 46)
+                                (r:draw-box surf *tex-cloth* (+ wx 52f0) (+ wy 15f0) (+ z1 12f0) 6f0 6f0 18f0 186 62 46)
+                                (r:sprite surf *tex-mist* (- wx 52f0) wy (+ z1 32f0) 20f0 250 196 92 :mode :add :alpha 165)
+                                (r:sprite surf *tex-mist* (+ wx 52f0) wy (+ z1 32f0) 20f0 250 196 92 :mode :add :alpha 165))
                               (r:draw-box surf *tex-stone* wx wy (+ z1 1f0) 118f0 22f0 3f0 172 162 138))))
 
                       ;; Multi-tier pine groves
