@@ -660,6 +660,16 @@
           (dotimes (i 10)
             (sc:render-overland-3d gsurf scamp (s:city-q cap) (s:city-r cap) :lens :supply :anim-phase (* 0.1f0 (float i 1f0))))
           (check ":supply lens terrain-hugging 3D ribbons, pulse & cut beacons preserve zero-GC (< 4096 B/frame)"
-                 (< (floor (- (sb-ext:get-bytes-consed) b0) 10) 4096))))))))))
+                 (< (floor (- (sb-ext:get-bytes-consed) b0) 10) 4096)))
+
+      ;; 43. P50 Full 40-Turn WeGo Campaign Bit-Determinism Guard
+      (let* ((strip-timing (lambda (pl)
+                             (loop for (k v) on pl by #'cddr
+                                   unless (member k '(:ms-total :ms-per-turn))
+                                   append (list k v))))
+             (r1 (funcall strip-timing (defreign.harness:run-bot-campaign :seed 20261224 :max-turns 40)))
+             (r2 (funcall strip-timing (defreign.harness:run-bot-campaign :seed 20261224 :max-turns 40))))
+        (check "40-turn WeGo campaign simulation is 100% bit-deterministic across identical seeds"
+               (equal r1 r2))))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
