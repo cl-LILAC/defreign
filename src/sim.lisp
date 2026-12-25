@@ -39,7 +39,7 @@
    ;; WeGo Turn & Battle resolution
    :end-turn-wego :apply-battle-outcome :build-battle-report
    ;; Persistence
-   :save-campaign :load-campaign :inspect-save-file :record-hall-of-fame :load-hall-of-fame))
+   :save-campaign :load-campaign :inspect-save-file :export-dynasty-annals :record-hall-of-fame :load-hall-of-fame))
 (in-package :defreign.sim)
 
 ;;; ==================== STRUCTS ====================
@@ -2486,6 +2486,38 @@
                   :cities (count-if (lambda (c) (eql (getf c :house) pid)) cities)
                   :total-cities (length cities)
                   :techs (length (and ph (getf ph :techs))))))))))
+
+(defun export-dynasty-annals (camp path)
+  "Export a human-readable Imperial Annals Scroll summarizing reign standings, hero officers & full Chronicle."
+  (ensure-directories-exist path)
+  (let* ((ph (player-house camp))
+         (pid (house-id ph))
+         (cdef (d:find-culture (house-culture-id ph))))
+    (with-open-file (out path :direction :output :if-exists :supersede)
+      (format out "====================================================================~%")
+      (format out "  IMPERIAL ANNALS OF ~a (~a)~%" (string-upcase (house-name ph)) (d:culture-name cdef))
+      (format out "  Year ~d ~a (Turn ~d) · Seed ~d · Dynastic Score ~d~%"
+              (camp-year camp) (d:season-label (camp-season camp)) (camp-turn camp)
+              (camp-seed camp) (house-score camp ph))
+      (format out "====================================================================~%~%")
+      (format out "CONTINENTAL POWER RANKINGS:~%")
+      (let ((ranked (sort (copy-list (camp-houses camp)) #'> :key (lambda (h) (house-score camp h)))))
+        (loop for rh in ranked for rk from 1 do
+          (format out "  ~d. ~22a | ~2d Cities | Power ~4d | Techs ~2d | Score ~4d~%"
+                  rk (house-name rh) (length (house-cities camp (house-id rh)))
+                  (house-military-power camp (house-id rh)) (length (house-techs rh))
+                  (house-score camp rh))))
+      (format out "~%MORTAL COURT & DISTINGUISHED OFFICERS:~%")
+      (dolist (o (house-officers camp pid))
+        (format out "  - ~a, ~a (Age ~d · CMD ~d VAL ~d GUI ~d STW ~d · ~dW/~dD/~dS)~%"
+                (officer-name o) (officer-epithet o) (officer-age o)
+                (officer-cmd o) (officer-val o) (officer-gui o) (officer-stw o)
+                (officer-wins o) (officer-duels o) (officer-sieges o)))
+      (format out "~%DYNASTY CHRONICLE (~d entries):~%" (length (camp-chronicle camp)))
+      (dolist (ent (reverse (camp-chronicle camp)))
+        (format out "  [Y~2d ~6a | ~7a] ~a~%"
+                (first ent) (d:season-label (second ent)) (string-upcase (symbol-name (third ent))) (fourth ent))))
+    path))
 
 (defun load-hall-of-fame (path)
   "Safely read top Dynastic Reigns from S-expr Hall of Fame file (*read-eval* NIL)."
