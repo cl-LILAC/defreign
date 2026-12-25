@@ -5,9 +5,9 @@
   (:use :cl)
   (:local-nicknames (:d :defreign.data))
   (:export
-   :bsquad :bsquad-side :bsquad-unit-id :bsquad-arm :bsquad-x :bsquad-y
+   :bsquad :bsquad-side :bsquad-unit-id :bsquad-arm :bsquad-era :bsquad-x :bsquad-y
    :bsquad-hp :bsquad-max-hp :bsquad-atk :bsquad-def :bsquad-range :bsquad-speed :bsquad-cd :bsquad-hit-flash
-   :bproj :bproj-side :bproj-x :bproj-y :bproj-vx :bproj-vy :bproj-life :bproj-max-life :bproj-fire-p
+   :bproj :bproj-side :bproj-x :bproj-y :bproj-vx :bproj-vy :bproj-life :bproj-max-life :bproj-fire-p :bproj-powder-p
    :battle :make-battle* :battle-seed :battle-arena :battle-season :battle-tick
    :battle-att-formation :battle-def-formation :battle-att-ritual :battle-def-ritual
    :battle-att-morale :battle-def-morale :battle-gate-hp :battle-gate-max-hp
@@ -24,6 +24,7 @@
   (side :att :type keyword)          ; :att or :def
   (unit-id :bronze-spear :type keyword)
   (arm :infantry :type keyword)
+  (era 1 :type fixnum)
   (x 0f0 :type single-float)
   (y 0f0 :type single-float)
   (hp 100f0 :type single-float)
@@ -43,7 +44,8 @@
   (vy 0f0 :type single-float)
   (life 40 :type fixnum)
   (max-life 40 :type fixnum)
-  (fire-p nil :type boolean))
+  (fire-p nil :type boolean)
+  (powder-p nil :type boolean))
 
 (defstruct battle
   (seed 1 :type (unsigned-byte 32))
@@ -111,6 +113,7 @@
                      :side side
                      :unit-id (d:unit-id udef)
                      :arm (d:unit-arm udef)
+                     :era (d:unit-era udef)
                      :x (* sign (float sx 1f0))
                      :y (float sy 1f0)
                      :hp hp :max-hp hp
@@ -291,14 +294,26 @@
                    (siege-gate (and (eq (battle-arena b) :siege) is-att (> (battle-gate-hp b) 0f0)
                                     (member (bsquad-arm u) '(:infantry :cavalry :siege)))))
               (cond
-                ;; Attacking an intact city gate first
-                ((and siege-gate (< (bsquad-x u) 18f0))
+                ;; Attacking an intact city gate first (Bombards & Trebuchets bombard from standoff range!)
+                ((and siege-gate
+                      (< (bsquad-x u) (if (member (bsquad-unit-id u) '(:bombard :trebuchet)) -120f0 18f0)))
                  (incf (bsquad-x u) (* 1.9f0 (bsquad-speed u)))
                  (incf (bsquad-y u) (* (- 0f0 (bsquad-y u)) 0.025f0)))
-                ((and siege-gate (>= (bsquad-x u) 18f0))
+                ((and siege-gate
+                      (>= (bsquad-x u) (if (member (bsquad-unit-id u) '(:bombard :trebuchet)) -120f0 18f0)))
                  (when (zerop (bsquad-cd u))
                    (setf (bsquad-cd u) 14)
-                   (let ((dmg (* (bsquad-atk u) (if (eq (bsquad-arm u) :siege) 2.4f0 0.85f0))))
+                   (let* ((powder-p (eq (bsquad-unit-id u) :bombard))
+                          (dmg (* (bsquad-atk u) (if (eq (bsquad-arm u) :siege) 2.4f0 0.85f0))))
+                     (when (member (bsquad-unit-id u) '(:bombard :trebuchet))
+                       (let* ((gx (- 42f0 (bsquad-x u))) (gy (- 0f0 (bsquad-y u)))
+                              (gd (max 1f0 (sqrt (+ (* gx gx) (* gy gy)))))
+                              (lf (max 8 (min 36 (round gd 9.5f0)))))
+                         (push (make-bproj :side (bsquad-side u) :x (bsquad-x u) :y (bsquad-y u)
+                                           :vx (* (/ gx gd) 9.5f0) :vy (* (/ gy gd) 9.5f0)
+                                           :life lf :max-life lf
+                                           :fire-p t :powder-p powder-p)
+                               (battle-projectiles b))))
                      (decf (battle-gate-hp b) dmg)
                      (when (<= (battle-gate-hp b) 0f0)
                        (setf (battle-gate-hp b) 0f0 (battle-breach-flash b) 28)
@@ -331,12 +346,15 @@
                         (dmg (max 3.5f0 (- raw mit))))
                    (decf (bsquad-hp tgt) dmg)
                    (setf (bsquad-hit-flash tgt) 5)
-                   (when (member (bsquad-arm u) '(:ranged :siege :ritualist))
-                     (let ((lf (max 8 (min 40 (round dist 8.5f0)))))
+                   (when (or (member (bsquad-arm u) '(:ranged :siege :ritualist))
+                             (eq (bsquad-unit-id u) :dragoon))
+                     (let ((lf (max 8 (min 40 (round dist 8.5f0))))
+                           (powder-p (not (null (member (bsquad-unit-id u) '(:fire-lancer :bombard :dragoon))))))
                        (push (make-bproj :side (bsquad-side u) :x (bsquad-x u) :y (bsquad-y u)
                                          :vx (* (/ dx dist) 8.5f0) :vy (* (/ dy dist) 8.5f0)
                                          :life lf :max-life lf
-                                         :fire-p (or fire-p (eq (bsquad-arm u) :siege)))
+                                         :fire-p (not (null (or fire-p powder-p (eq (bsquad-arm u) :siege))))
+                                         :powder-p powder-p)
                              (battle-projectiles b))))))))))))
 
     ;; Step projectiles

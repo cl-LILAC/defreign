@@ -882,7 +882,7 @@
          (r:draw-cone surf *tex-rock* -120 -185 0 38 36 122 124 114)
          (r:draw-cone surf *tex-rock*  160  185 0 42 32 118 122 112))))
 
-    ;; Sculpted 3D Squad Blocks standing crisply on terrain/deck BASE-Z (with white-gold hit-flash!)
+    ;; Sculpted 3D Squad Blocks with Era 1-4 Visual Evolution (Lamellar Guard, Bombards, Fire-Lancers!)
     (dolist (u (b:battle-squads bat))
       (when (> (b:bsquad-hp u) 0f0)
         (let* ((col (if (eq (b:bsquad-side u) :att) (b:battle-att-color bat) (b:battle-def-color bat)))
@@ -890,26 +890,66 @@
                (cr (if fl 252 (first col)))
                (cg (if fl 240 (second col)))
                (cb (if fl 198 (third col)))
+               (uid (b:bsquad-unit-id u))
+               (era (b:bsquad-era u))
                (ux (b:bsquad-x u)) (uy (b:bsquad-y u))
+               (dir (if (eq (b:bsquad-side u) :att) 1f0 -1f0))
                (cnt (max 1 (min 4 (ceiling (* 4f0 (/ (b:bsquad-hp u) (b:bsquad-max-hp u))))))))
           (dotimes (i cnt)
             (let ((ox (+ ux (if (evenp i) -13f0 13f0)))
                   (oy (+ uy (if (< i 2) -11f0 11f0))))
               (case (b:bsquad-arm u)
                 (:cavalry
-                 (r:draw-box surf *tex-wood*  ox oy base-z 24 10 14 134 100 70)
+                 ;; Horse body (armored steel barding in Era 2-4!)
+                 (r:draw-box surf *tex-wood* ox oy base-z 24 10 14
+                             (if (>= era 2) 144 134) (if (>= era 2) 148 100) (if (>= era 2) 156 70))
                  (r:draw-box surf *tex-cloth* ox oy (+ base-z 14f0) 10 10 18 cr cg cb)
-                 (r:draw-box surf *tex-skin*  ox oy (+ base-z 32f0) 7 7 7 218 188 154))
+                 (r:draw-box surf *tex-skin*  ox oy (+ base-z 32f0) 7 7 7 218 188 154)
+                 (when (>= era 3)
+                   (r:draw-cone surf *tex-rock* ox oy (+ base-z 39f0) 6 6 218 182 88))
+                 (when (eq uid :dragoon)
+                   (r:draw-box surf *tex-rock* (+ ox (* dir 12f0)) oy (+ base-z 22f0) 14 3 3 196 156 76)))
                 (:siege
-                 (r:draw-box surf *tex-wood*  ox oy base-z 32 20 22 132 96 64)
-                 (r:draw-cone surf *tex-roof* ox oy (+ base-z 22f0) 18 10 86 68 50))
+                 (case uid
+                   (:bombard
+                    ;; Era 4 Cast-Bronze Bombard on Timber Gun Carriage with Glowing Match!
+                    (r:draw-box surf *tex-wood* ox oy base-z 30 16 11 118 84 52)
+                    (r:draw-box surf *tex-rock* (+ ox (* dir 4f0)) oy (+ base-z 11f0) 32 10 10 198 158 76)
+                    (r:draw-box surf *tex-rock* (+ ox (* dir 18f0)) oy (+ base-z 11f0) 6 12 12 172 132 58)
+                    (r:sprite surf *tex-mist* (+ ox (* dir 22f0)) oy (+ base-z 17f0) 20f0 255 178 68 :mode :add :alpha 180))
+                   (:trebuchet
+                    ;; Era 3 Tall Timber Counterweight Trebuchet Frame
+                    (r:draw-box surf *tex-wood* ox oy base-z 32 20 14 128 92 60)
+                    (r:draw-box surf *tex-wood* ox oy (+ base-z 14f0) 6 6 34 114 82 54)
+                    (r:draw-box surf *tex-stone* (- ox (* dir 8f0)) oy (+ base-z 22f0) 10 10 10 148 144 136))
+                   (t
+                    (r:draw-box surf *tex-wood*  ox oy base-z 32 20 22 132 96 64)
+                    (r:draw-cone surf *tex-roof* ox oy (+ base-z 22f0) 18 10 86 68 50))))
                 (:ritualist
                  (r:draw-box surf *tex-cloth* ox oy base-z 14 14 28 70 134 120)
-                 (r:draw-cone surf *tex-cloth* ox oy (+ base-z 28f0) 11 16 46 52 54))
-                (t
+                 (r:draw-cone surf *tex-cloth* ox oy (+ base-z 28f0) 11 16 46 52 54)
+                 (when (>= era 3)
+                   (r:sprite surf *tex-mist* ox oy (+ base-z 48f0) 24f0 136 244 218 :mode :add :alpha 190)))
+                (:ranged
                  (r:draw-box surf *tex-cloth* ox oy base-z 12 12 22 cr cg cb)
                  (r:draw-box surf *tex-skin*  ox oy (+ base-z 22f0) 8 8 8 220 190 156)
-                 (r:draw-box surf *tex-stone* (+ ox 7f0) oy (+ base-z 5f0) 4 10 14 176 154 112)))))
+                 (if (eq uid :fire-lancer)
+                     ;; Era 4 Black-Powder Fire-Lance Tube with glowing ember muzzle!
+                     (progn
+                       (r:draw-box surf *tex-rock* (+ ox (* dir 10f0)) oy (+ base-z 14f0) 18 4 4 196 154 74)
+                       (r:sprite surf *tex-mist* (+ ox (* dir 19f0)) oy (+ base-z 16f0) 16f0 255 154 58 :mode :add :alpha 190))
+                     (r:draw-box surf *tex-wood* (+ ox (* dir 7f0)) oy (+ base-z 10f0) 4 12 14 146 112 72)))
+                (t
+                 (r:draw-box surf *tex-cloth* ox oy base-z 12 12 22 cr cg cb)
+                 (when (>= era 3)
+                   ;; Era 3-4 Imperial Guard / Bastion Pike gilded lamellar cuirass & long pike!
+                   (r:draw-box surf *tex-rock* ox oy (+ base-z 10f0) 13 13 8 224 186 92)
+                   (r:draw-box surf *tex-wood* (+ ox (* dir 6f0)) oy (+ base-z 4f0) 2 2 44 188 184 176))
+                 (r:draw-box surf *tex-skin*  ox oy (+ base-z 22f0) 8 8 8 220 190 156)
+                 (when (>= era 3)
+                   (r:draw-cone surf *tex-rock* ox oy (+ base-z 30f0) 7 6 168 174 182))
+                 (r:draw-box surf *tex-stone* (+ ox (* dir 7f0)) oy (+ base-z 5f0) 4 10 14
+                             (if (>= era 3) 212 176) (if (>= era 3) 184 154) (if (>= era 3) 104 112))))))
           ;; Subtle battlefield dust plumes beneath charging cavalry & infantry (land arenas only!)
           (when (and (not (eq arena :water)) (member (b:bsquad-arm u) '(:cavalry :infantry)))
             (r:sprite surf *tex-mist* (- ux 6f0) (+ uy 8f0) (+ base-z 8f0) 28f0 198 184 148 :mode :mix :alpha 85))
@@ -955,19 +995,30 @@
               (my (* 38f0 (cos (+ (* anim-phase 2.4f0) k)))))
           (r:sprite surf *tex-mist* mx my (+ base-z 36f0 (* 7f0 k)) 98f0 162 234 218 :mode :mix :alpha 165))))
 
-    ;; True Parabolic Flaming Arrow & Siege Volley Arcs through the 3D Sky!
+    ;; True Parabolic Flaming Arrow, Siege & Era 4 Black-Powder Bombard Volley Arcs!
     (dolist (p (b:battle-projectiles bat))
       (let* ((px (b:bproj-x p)) (py (b:bproj-y p))
              (ml (max 1 (b:bproj-max-life p)))
              (u0 (max 0f0 (min 1f0 (/ (float (- ml (b:bproj-life p)) 1f0) (float ml 1f0)))))
              (u1 (max 0f0 (min 1f0 (/ (float (max 0 (- ml (b:bproj-life p) 2)) 1f0) (float ml 1f0)))))
-             (arc-h (if (b:bproj-fire-p p) 82f0 56f0))
+             (pw (b:bproj-powder-p p))
+             (arc-h (cond (pw 64f0) ((b:bproj-fire-p p) 82f0) (t 56f0)))
              (z0 (+ base-z 24f0 (* arc-h (sin (* (float pi 1f0) u0)))))
              (z1 (+ base-z 24f0 (* arc-h (sin (* (float pi 1f0) u1))))))
-        (r:streak surf *tex-cloth* px py z0
-                  (- px (* 2.6f0 (b:bproj-vx p))) (- py (* 2.6f0 (b:bproj-vy p))) z1
-                  (if (b:bproj-fire-p p) 10f0 4.5f0) 2f0
-                  (if (b:bproj-fire-p p) 254 244) (if (b:bproj-fire-p p) 176 236) (if (b:bproj-fire-p p) 64 208))))
+        (cond
+          (pw
+           ;; Era 4 Black-Powder Cannonball / Fire-Lance Burst + Trailing Powder Smoke Plume!
+           (r:streak surf *tex-cloth* px py z0
+                     (- px (* 3.2f0 (b:bproj-vx p))) (- py (* 3.2f0 (b:bproj-vy p))) z1
+                     13f0 4f0 255 134 46)
+           (r:sprite surf *tex-mist* px py z0 28f0 255 186 78 :mode :add :alpha 225)
+           (r:sprite surf *tex-mist* (- px (* 2.8f0 (b:bproj-vx p))) (- py (* 2.8f0 (b:bproj-vy p))) z1
+                     42f0 214 218 216 :mode :mix :alpha 165))
+          (t
+           (r:streak surf *tex-cloth* px py z0
+                     (- px (* 2.6f0 (b:bproj-vx p))) (- py (* 2.6f0 (b:bproj-vy p))) z1
+                     (if (b:bproj-fire-p p) 10f0 4.5f0) 2f0
+                     (if (b:bproj-fire-p p) 254 244) (if (b:bproj-fire-p p) 176 236) (if (b:bproj-fire-p p) 64 208))))))
 
     ;; Live Seasonal Weather Particles over the 3D Battle Arena!
     (draw-seasonal-weather surf 0f0 0f0 season anim-phase))))
