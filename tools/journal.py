@@ -7,7 +7,18 @@ LEDGER_JSON = JOURNAL_DIR / "entries.json"
 OUT_HTML = JOURNAL_DIR / "index.html"
 
 def png_to_webp_bytes(png_path: pathlib.Path, max_w: int = 760, quality: float = 70.0) -> bytes:
-    """Decode RGBA/RGB PNG purely with stdlib zlib, downsample cleanly, and WebP-encode via libwebp."""
+    """Fast native ffmpeg WebP downscaler (with stdlib zlib+libwebp fallback)."""
+    import shutil, tempfile
+    if shutil.which("ffmpeg"):
+        with tempfile.NamedTemporaryFile(suffix=".webp") as tmp:
+            res = subprocess.run(
+                ["ffmpeg", "-y", "-v", "error", "-i", str(png_path),
+                 "-vf", f"scale='min({max_w},iw)':-2", "-c:v", "libwebp",
+                 "-quality", str(int(round(quality))), tmp.name],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            if res.returncode == 0 and pathlib.Path(tmp.name).stat().st_size > 0:
+                return pathlib.Path(tmp.name).read_bytes()
     data = png_path.read_bytes()
     assert data[:8] == b"\x89PNG\r\n\x1a\n"
     pos = 8
