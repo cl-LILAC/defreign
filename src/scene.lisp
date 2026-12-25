@@ -160,38 +160,83 @@
                        (if (eq cid :steppe-horselords) 148 74)
                        (if (eq cid :steppe-horselords) 84  80)))))
     ;; Distinct Regional Inner Commandery Citadel Keep!
-    (case cid
-      (:steppe-horselords
-       ;; Grand Khan Yurt Pavilion: golden-ochre felt cylinder + crimson trim + sweeping cone dome
-       (r:draw-box surf *tex-cloth* wx (- wy 6f0) (+ z0 8f0) 50f0 46f0 28f0 222 204 166)
-       (r:with-z-bias (surf -20f0)
-         (r:draw-box surf *tex-cloth* wx (- wy 6f0) (+ z0 36f0) 52f0 48f0 6f0 cr cg cb)
-         (r:draw-cone surf *tex-cloth* wx (- wy 6f0) (+ z0 42f0) 40f0 28f0 232 192 98)))
-      (:mountain-smiths
-       ;; Heavy Basalt Ziggurat Iron-Keep + twin glowing amber Foundry Forge Chimneys!
-       (r:draw-box surf *tex-rock* wx (- wy 6f0) (+ z0 8f0) 52f0 46f0 30f0 108 112 120)
-       (r:with-z-bias (surf -20f0)
-         (r:draw-box surf *tex-rock* wx (- wy 6f0) (+ z0 38f0) 36f0 32f0 24f0 94 98 108)
-         (r:draw-box surf *tex-rock* (- wx 14f0) (- wy 12f0) (+ z0 62f0) 10f0 10f0 18f0 78 82 90)
-         (r:draw-box surf *tex-rock* (+ wx 14f0) (- wy 12f0) (+ z0 62f0) 10f0 10f0 18f0 78 82 90)
-         (r:sprite surf *tex-mist* (- wx 14f0) (- wy 12f0) (+ z0 84f0) 32f0 250 144 52 :mode :add :alpha 185)
-         (r:sprite surf *tex-mist* (+ wx 14f0) (- wy 12f0) (+ z0 84f0) 28f0 246 128 46 :mode :add :alpha 165)))
-      (:marsh-starseers
-       ;; Stilted Pale-Celadon Observatory Spire + hovering glowing Jade Astrolabe Orb!
-       (r:draw-box surf *tex-stone* wx (- wy 6f0) (+ z0 8f0) 42f0 38f0 34f0 162 184 176)
-       (r:with-z-bias (surf -20f0)
-         (r:draw-cone surf *tex-roof* wx (- wy 6f0) (+ z0 42f0) 34f0 22f0 54 88 86)
-         (r:draw-box surf *tex-cloth* wx (- wy 6f0) (+ z0 56f0) 20f0 18f0 18f0 84 148 136)
-         (r:draw-cone surf *tex-ice* wx (- wy 6f0) (+ z0 74f0 (* 3f0 (sin (* anim-phase 3f0)))) 14f0 22f0 118 232 216)
-         (r:sprite surf *tex-mist* wx (- wy 6f0) (+ z0 86f0) 44f0 112 238 218 :mode :add :alpha 175)))
-      (t
-       ;; River Bureaucrats: Classic Jade-Lacquer Two-Tier Imperial Pagoda Keep!
-       (r:draw-box surf *tex-wood* wx (- wy 6f0) (+ z0 8f0) 44f0 38f0 32f0 164 146 118)
-       (r:with-z-bias (surf -20f0)
-         (r:draw-cone surf *tex-roof* wx (- wy 6f0) (+ z0 40f0) 38f0 20f0 62 68 74))
-       (r:with-z-bias (surf -26f0)
-         (r:draw-box surf *tex-cloth* wx (- wy 6f0) (+ z0 50f0) 24f0 20f0 16f0 cr cg cb)
-         (r:draw-cone surf *tex-roof* wx (- wy 6f0) (+ z0 66f0) 24f0 16f0 56 62 68))))
+    (let ((dusk-alpha (if (member (s:camp-season camp) '(:autumn :winter)) 215 155))
+          (grand-p (or (>= (s:city-wall-level c) 2) (>= (s:city-pop c) 6))))
+      (case cid
+        (:steppe-horselords
+         ;; Grand Khan Yurt Pavilion: golden-ochre felt cylinder + crimson trim + sweeping cone dome
+         (r:draw-box surf *tex-cloth* wx (- wy 6f0) (+ z0 8f0) 50f0 46f0 28f0 222 204 166)
+         ;; Warm hearth-lantern entrance slit
+         (r:draw-box surf *tex-cloth* wx (+ wy 17f0) (+ z0 12f0) 10f0 4f0 14f0 248 188 84)
+         (r:sprite surf *tex-mist* wx (+ wy 20f0) (+ z0 20f0) 22f0 252 192 88 :mode :add :alpha dusk-alpha)
+         (r:with-z-bias (surf -20f0)
+           (r:draw-box surf *tex-cloth* wx (- wy 6f0) (+ z0 36f0) 52f0 48f0 6f0 cr cg cb)
+           (r:draw-cone surf *tex-cloth* wx (- wy 6f0) (+ z0 42f0) 40f0 28f0 232 192 98))
+         ;; Lv.2+ Steppe Grand Monument: Twin Horse-Tail Tug Standards flanking the southern gate!
+         (when grand-p
+           (r:draw-box surf *tex-wood* (- wx 22f0) (+ wy 52f0) (+ z0 8f0) 4f0 4f0 36f0 124 88 54)
+           (r:draw-box surf *tex-wood* (+ wx 22f0) (+ wy 52f0) (+ z0 8f0) 4f0 4f0 36f0 124 88 54)
+           (r:draw-cone surf *tex-cloth* (- wx 22f0) (+ wy 52f0) (+ z0 44f0) 6f0 10f0 242 204 98)
+           (r:draw-cone surf *tex-cloth* (+ wx 22f0) (+ wy 52f0) (+ z0 44f0) 6f0 10f0 242 204 98)
+           (r:draw-box surf *tex-cloth* (- wx 22f0) (+ wy 54f0 (* 0.5f0 wave)) (+ z0 32f0) 8f0 4f0 12f0 238 228 202)
+           (r:draw-box surf *tex-cloth* (+ wx 22f0) (+ wy 54f0 (* -0.5f0 wave)) (+ z0 32f0) 8f0 4f0 12f0 238 228 202)))
+        (:mountain-smiths
+         ;; Heavy Basalt Ziggurat Iron-Keep + twin glowing amber Foundry Forge Chimneys!
+         (r:draw-box surf *tex-rock* wx (- wy 6f0) (+ z0 8f0) 52f0 46f0 30f0 108 112 120)
+         ;; Glowing molten foundry window slits along basalt keep face
+         (r:draw-box surf *tex-cloth* (- wx 12f0) (+ wy 17f0) (+ z0 16f0) 8f0 3f0 10f0 252 146 52)
+         (r:draw-box surf *tex-cloth* (+ wx 12f0) (+ wy 17f0) (+ z0 16f0) 8f0 3f0 10f0 252 146 52)
+         (r:sprite surf *tex-mist* wx (+ wy 20f0) (+ z0 22f0) 24f0 254 148 56 :mode :add :alpha dusk-alpha)
+         (r:with-z-bias (surf -20f0)
+           (r:draw-box surf *tex-rock* wx (- wy 6f0) (+ z0 38f0) 36f0 32f0 24f0 94 98 108)
+           (r:draw-box surf *tex-rock* (- wx 14f0) (- wy 12f0) (+ z0 62f0) 10f0 10f0 18f0 78 82 90)
+           (r:draw-box surf *tex-rock* (+ wx 14f0) (- wy 12f0) (+ z0 62f0) 10f0 10f0 18f0 78 82 90)
+           (r:sprite surf *tex-mist* (- wx 14f0) (- wy 12f0) (+ z0 84f0) 32f0 250 144 52 :mode :add :alpha 185)
+           (r:sprite surf *tex-mist* (+ wx 14f0) (- wy 12f0) (+ z0 84f0) 28f0 246 128 46 :mode :add :alpha 165))
+         ;; Lv.2+ Mountain Grand Monument: Heavy Basalt Gate Buttresses & Twin Forge Braziers!
+         (when grand-p
+           (r:draw-box surf *tex-rock* (- wx 19f0) (+ wy 50f0) (+ z0 8f0) 12f0 12f0 28f0 92 96 106)
+           (r:draw-box surf *tex-rock* (+ wx 19f0) (+ wy 50f0) (+ z0 8f0) 12f0 12f0 28f0 92 96 106)
+           (r:sprite surf *tex-mist* (- wx 19f0) (+ wy 50f0) (+ z0 40f0) 22f0 254 146 54 :mode :add :alpha dusk-alpha)
+           (r:sprite surf *tex-mist* (+ wx 19f0) (+ wy 50f0) (+ z0 40f0) 22f0 254 146 54 :mode :add :alpha dusk-alpha)))
+        (:marsh-starseers
+         ;; Stilted Pale-Celadon Observatory Spire + hovering glowing Jade Astrolabe Orb!
+         (r:draw-box surf *tex-stone* wx (- wy 6f0) (+ z0 8f0) 42f0 38f0 34f0 162 184 176)
+         ;; Glowing celadon star-lantern portal
+         (r:draw-box surf *tex-cloth* wx (+ wy 13f0) (+ z0 16f0) 10f0 3f0 14f0 116 238 214)
+         (r:sprite surf *tex-mist* wx (+ wy 16f0) (+ z0 22f0) 22f0 112 242 218 :mode :add :alpha dusk-alpha)
+         (r:with-z-bias (surf -20f0)
+           (r:draw-cone surf *tex-roof* wx (- wy 6f0) (+ z0 42f0) 34f0 22f0 54 88 86)
+           (r:draw-box surf *tex-cloth* wx (- wy 6f0) (+ z0 56f0) 20f0 18f0 18f0 84 148 136)
+           (r:draw-cone surf *tex-ice* wx (- wy 6f0) (+ z0 74f0 (* 3f0 (sin (* anim-phase 3f0)))) 14f0 22f0 118 232 216)
+           (r:sprite surf *tex-mist* wx (- wy 6f0) (+ z0 86f0) 44f0 112 238 218 :mode :add :alpha 175))
+         ;; Lv.2+ Marsh Grand Monument: Twin Celadon-Gold Astrolabe Pillars flanking southern approach!
+         (when grand-p
+           (let ((bob (* 2.5f0 (sin (+ (* anim-phase 3.2f0) (* 0.02f0 wx))))))
+             (r:draw-box surf *tex-stone* (- wx 22f0) (+ wy 52f0) (+ z0 8f0) 7f0 7f0 28f0 148 176 168)
+             (r:draw-box surf *tex-stone* (+ wx 22f0) (+ wy 52f0) (+ z0 8f0) 7f0 7f0 28f0 148 176 168)
+             (r:draw-cone surf *tex-ice* (- wx 22f0) (+ wy 52f0) (+ z0 38f0 bob) 6f0 10f0 124 242 222)
+             (r:draw-cone surf *tex-ice* (+ wx 22f0) (+ wy 52f0) (+ z0 38f0 (- bob)) 6f0 10f0 124 242 222)
+             (r:sprite surf *tex-mist* (- wx 22f0) (+ wy 52f0) (+ z0 44f0 bob) 20f0 118 244 222 :mode :add :alpha dusk-alpha)
+             (r:sprite surf *tex-mist* (+ wx 22f0) (+ wy 52f0) (+ z0 44f0 (- bob)) 20f0 118 244 222 :mode :add :alpha dusk-alpha))))
+        (t
+         ;; River Bureaucrats: Classic Jade-Lacquer Two-Tier Imperial Pagoda Keep!
+         (r:draw-box surf *tex-wood* wx (- wy 6f0) (+ z0 8f0) 44f0 38f0 32f0 164 146 118)
+         ;; Warm paper-lantern courtyard windows on pagoda face
+         (r:draw-box surf *tex-cloth* (- wx 10f0) (+ wy 13f0) (+ z0 16f0) 7f0 3f0 11f0 250 198 92)
+         (r:draw-box surf *tex-cloth* (+ wx 10f0) (+ wy 13f0) (+ z0 16f0) 7f0 3f0 11f0 250 198 92)
+         (r:sprite surf *tex-mist* wx (+ wy 16f0) (+ z0 22f0) 24f0 252 200 94 :mode :add :alpha dusk-alpha)
+         (r:with-z-bias (surf -20f0)
+           (r:draw-cone surf *tex-roof* wx (- wy 6f0) (+ z0 40f0) 38f0 20f0 62 68 74))
+         (r:with-z-bias (surf -26f0)
+           (r:draw-box surf *tex-cloth* wx (- wy 6f0) (+ z0 50f0) 24f0 20f0 16f0 cr cg cb)
+           (r:draw-cone surf *tex-roof* wx (- wy 6f0) (+ z0 66f0) 24f0 16f0 56 62 68))
+         ;; Lv.2+ River Grand Monument: Ceremonial Vermilion & Gold Pailou Archway at southern approach!
+         (when grand-p
+           (r:draw-box surf *tex-cloth* (- wx 20f0) (+ wy 54f0) (+ z0 8f0) 5f0 5f0 30f0 176 52 40)
+           (r:draw-box surf *tex-cloth* (+ wx 20f0) (+ wy 54f0) (+ z0 8f0) 5f0 5f0 30f0 176 52 40)
+           (r:draw-box surf *tex-cloth* wx (+ wy 54f0) (+ z0 34f0) 48f0 6f0 6f0 226 188 92)
+           (r:draw-box surf *tex-roof*  wx (+ wy 54f0) (+ z0 40f0) 52f0 9f0 4f0 56 96 86)))))
     ;; Inner Imperial Granary & Jade Court Academy buildings!
     (when (s:city-granary-p c)
       (r:draw-box surf *tex-wood* (- wx 24f0) (+ wy 16f0) (+ z0 8f0) 22f0 18f0 18f0 186 156 102)
