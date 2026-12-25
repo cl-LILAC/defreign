@@ -1924,4 +1924,34 @@
     (check "Imperial Highway Strategic Redeployment grants +1 free step along connected Stone Roads (3 vs 2 hexes)"
            (and (= q-road 13) (= (s:army-q ban) 12)))))
 
+;; 141. P194 RotK X Imperial Grand Census & Military Draft Edict (-40G -30C -> +25 Prod/city, +15 Morale, 12T CD, v2 save)
+(let* ((camp (s:make-campaign* :seed 19401))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (set (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+       (ban (find :banner (s:house-armies camp pid) :key #'s:army-kind))
+       (refuse-0 (s:imperial-census-edict camp pid)))
+  (let* ((c1 (s:found-city camp (s:army-id set)))
+         (c2 (find-if (lambda (ct) (/= (s:city-id ct) (s:city-id c1))) (s:camp-cities camp))))
+    (setf (s:city-house-id c2) pid
+          (s:house-grain ph) 200 (s:house-coin ph) 200
+          (s:city-prod-bank c1) 10 (s:city-prod-bank c2) 4
+          (s:army-morale ban) 68)
+    (multiple-value-bind (ok msg) (s:imperial-census-edict camp pid)
+      (let* ((refuse-cd (s:imperial-census-edict camp pid))
+             (tmp "/tmp/defreign_p194_census_save.lisp")
+             (_ (s:save-campaign camp tmp))
+             (reloaded (s:load-campaign tmp)))
+        (declare (ignore _))
+        (s:end-turn-wego reloaded)
+        (check "Imperial Grand Census Edict boosts all cities (+25 Prod) & Banners (+15 Morale), enforces 12T CD & saves v2"
+               (and (null refuse-0) ok (stringp msg) (null refuse-cd)
+                    (= (s:house-grain ph) 160) (= (s:house-coin ph) 170)
+                    (= (s:city-prod-bank c1) 35) (= (s:city-prod-bank c2) 29)
+                    (= (s:army-morale ban) 83)
+                    (= (s:camp-census-cd camp) 12)
+                    (= (s:camp-census-cd reloaded) 11)
+                    (some (lambda (e) (and (eq (third e) :decree) (search "GRAND CENSUS" (fourth e))))
+                          (s:camp-chronicle camp))))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
