@@ -368,6 +368,23 @@
         (sc:render-overland-3d gsurf camp 20 14 :cam-x 3800f0 :cam-y 2200f0 :orbit 0.55f0 :tilt 0.72f0 :zoom 1.0f0))
       (let ((per-frame (floor (- (sb-ext:get-bytes-consed) b0) 10)))
         (check "Active 3D Overland render stays near zero-GC (< 4096 B/frame)"
-               (< per-frame 4096)))))))
+               (< per-frame 4096)))))
+
+  ;; 28. P23 Zero-GC 3D Battle Render & Persistent Dynastic Hall of Fame
+  (let ((gsurf (r:make-surface* 800 450 :snap-p t :gpu-mode-p t))
+        (bat (b:make-battle* :seed 777 :arena :ford :att-formation :crane-wing :def-formation :iron-wedge)))
+    (dotimes (i 40) (b:step-battle bat))
+    (sc:render-battle-3d gsurf bat 0.5f0)
+    (let ((b0 (sb-ext:get-bytes-consed)))
+      (dotimes (i 10) (sc:render-battle-3d gsurf bat 0.5f0))
+      (check "Active 3D Auto-Battle render stays near zero-GC (< 2048 B/frame)"
+             (< (floor (- (sb-ext:get-bytes-consed) b0) 10) 2048))))
+  (let ((hof-p "build/test-hof.lisp"))
+    (setf (s:camp-victory camp) :mandate)
+    (let* ((recorded (s:record-hall-of-fame camp hof-p))
+           (loaded   (s:load-hall-of-fame hof-p)))
+      (check "Hall of Fame persists and ranks Dynastic Reigns safely via S-expressions"
+             (and (plusp (length recorded)) (plusp (length loaded))
+                  (eq (getf (first loaded) :victory) :mandate)))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

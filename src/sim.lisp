@@ -35,7 +35,7 @@
    ;; WeGo Turn & Battle resolution
    :end-turn-wego :apply-battle-outcome :build-battle-report
    ;; Persistence
-   :save-campaign :load-campaign :inspect-save-file))
+   :save-campaign :load-campaign :inspect-save-file :record-hall-of-fame :load-hall-of-fame))
 (in-package :defreign.sim)
 
 ;;; ==================== STRUCTS ====================
@@ -1903,3 +1903,41 @@
                   :cities (count-if (lambda (c) (eql (getf c :house) pid)) cities)
                   :total-cities (length cities)
                   :techs (length (and ph (getf ph :techs))))))))))
+
+(defun load-hall-of-fame (path)
+  "Safely read top Dynastic Reigns from S-expr Hall of Fame file (*read-eval* NIL)."
+  (when (probe-file path)
+    (ignore-errors
+      (let* ((*read-eval* nil)
+             (form (with-open-file (in path :direction :input :external-format :utf-8)
+                     (with-standard-io-syntax
+                       (let ((*read-eval* nil)) (read in nil nil))))))
+        (when (and (consp form) (eq (first form) :defreign-hall-of-fame))
+          (sort (copy-list (second form)) #'> :key (lambda (e) (or (getf e :score) 0))))))))
+
+(defun record-hall-of-fame (camp path)
+  "Record a completed Dynastic Reign into the persistent S-expr Hall of Fame (top 10 by Score)."
+  (ensure-directories-exist path)
+  (let* ((ph (player-house camp))
+         (pid (house-id ph))
+         (entry (list :dynasty (house-name ph)
+                      :culture (d:culture-name (d:find-culture (house-culture-id ph)))
+                      :victory (or (camp-victory camp) :score)
+                      :year (camp-year camp)
+                      :cities (length (house-cities camp pid))
+                      :total-cities (length (camp-cities camp))
+                      :techs (length (house-techs ph))
+                      :score (house-score camp ph)
+                      :seed (camp-seed camp)))
+         (prev (remove-if (lambda (e)
+                            (and (eql (getf e :seed) (camp-seed camp))
+                                 (eql (getf e :year) (camp-year camp))
+                                 (eq  (getf e :victory) (getf entry :victory))))
+                          (or (load-hall-of-fame path) nil)))
+         (merged (subseq (sort (cons entry prev) #'> :key (lambda (e) (or (getf e :score) 0)))
+                         0 (min 10 (1+ (length prev))))))
+    (with-open-file (out path :direction :output :if-exists :supersede :external-format :utf-8)
+      (with-standard-io-syntax
+        (let ((*print-pretty* t))
+          (prin1 (list :defreign-hall-of-fame merged) out))))
+    merged))
