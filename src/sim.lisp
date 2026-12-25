@@ -303,7 +303,7 @@
   (or (eq (camp-season camp) :winter)
       (eq (camp-omen camp) :early-frost)))
 
-(defun refresh-supply-tethers (camp)
+(defun refresh-supply-tethers (camp &key preserve-supply-p)
   (let ((wm (camp-map camp))
         (forts-by-house nil))
     ;; Single lightweight pass over map hexes to gather forward :frontier-fort supply depots
@@ -325,14 +325,17 @@
                             unless (eql (army-house-id other) hid)
                               collect (cons (army-q other) (army-r other)))))
         (if (null sources)
-            (setf (army-supply a) 100 (army-supply-path a) nil) ; Lone Settler before Capital founded
+            (progn
+              (unless preserve-supply-p (setf (army-supply a) 100))
+              (setf (army-supply-path a) nil)) ; Lone Settler before Capital founded
             (multiple-value-bind (pct path)
                 (w:compute-supply-tether wm hid (army-q a) (army-r a) sources
                                          (if (rivers-frozen-p camp) :winter (camp-season camp))
                                          :max-range (house-supply-range camp h)
                                          :can-embark-river (house-can-embark-river-p camp h)
                                          :blocked-coords blocked)
-              (setf (army-supply a) pct (army-supply-path a) path)))))))
+              (unless preserve-supply-p (setf (army-supply a) pct))
+              (setf (army-supply-path a) path)))))))
 
 (defun roll-omen-for-season (rng season)
   "Deterministically roll an eligible Celestial Omen keyword for SEASON."
@@ -2392,11 +2395,12 @@
                  when (or (w:hex-improvement hx) (w:hex-road-p hx) (w:hex-bridge-p hx)
                           (not (eq (w:hex-ruin-state hx) :unexcavated))
                           (plusp (w:hex-explored hx))
-                          (w:hex-battle-memorial hx))
+                          (w:hex-battle-memorial hx)
+                          (w:hex-owner hx))
                    collect (list (w:hex-q hx) (w:hex-r hx)
                                  (w:hex-improvement hx) (w:hex-road-p hx) (w:hex-bridge-p hx)
                                  (w:hex-ruin-state hx) (w:hex-explored hx)
-                                 (w:hex-battle-memorial hx)))))
+                                 (w:hex-battle-memorial hx) (w:hex-owner hx)))))
     (with-open-file (out path :direction :output :if-exists :supersede :external-format :utf-8)
       (with-standard-io-syntax
         (let ((*print-pretty* t))
@@ -2406,6 +2410,7 @@
                  :year (camp-year camp) :season (camp-season camp) :turn (camp-turn camp)
                  :omen (camp-omen camp) :next-omen (camp-next-omen camp) :next-id (camp-next-id camp)
                  :chronicle (camp-chronicle camp) :snapshots (camp-snapshots camp)
+                 :dispatch (camp-dispatch camp)
                  :dilemma (camp-dilemma camp)
                  :victory (camp-victory camp) :victory-reason (camp-victory-reason camp)
                  :hex-deltas hex-deltas
@@ -2432,7 +2437,7 @@
                                          :tq (army-target-q a) :tr (army-target-r a)
                                          :gen (army-general-id a) :lt1 (army-lt1-id a) :lt2 (army-lt2-id a)
                                          :squads (army-squads a) :form (army-formation a) :rit (army-ritual a)
-                                         :morale (army-morale a) :embarked (army-embarked-p a)))
+                                         :morale (army-morale a) :supply (army-supply a) :embarked (army-embarked-p a)))
                                  (camp-armies camp))
                  :officers (mapcar (lambda (o)
                                      (list :id (officer-id o) :name (officer-name o) :house (officer-house-id o)
@@ -2447,9 +2452,10 @@
   path)
 
 (defun load-campaign (path)
-  "Reload a DEFREIGN S-expression save file (v1 and v2 compatible)."
+  "Reload a DEFREIGN S-expression save file safely (*READ-EVAL* strictly NIL; v1 and v2 compatible)."
   (let* ((form (with-open-file (in path :direction :input :external-format :utf-8)
-                 (with-standard-io-syntax (read in))))
+                 (with-standard-io-syntax
+                   (let ((*read-eval* nil)) (read in)))))
          (pl (cddr form))
          (seed (getf pl :seed))
          (wm (w:make-world-map* seed))
@@ -2471,6 +2477,7 @@
                  :year (getf pl :year) :season (getf pl :season) :turn (getf pl :turn)
                  :omen (getf pl :omen) :next-omen (or (getf pl :next-omen) :clear-heavens) :next-id (getf pl :next-id)
                  :chronicle (getf pl :chronicle) :snapshots (getf pl :snapshots)
+                 :dispatch (getf pl :dispatch)
                  :dilemma (getf pl :dilemma)
                  :victory (getf pl :victory) :victory-reason (getf pl :victory-reason)
                  :houses (mapcar (lambda (h)
@@ -2497,7 +2504,8 @@
                                               :target-q (getf a :tq) :target-r (getf a :tr)
                                               :general-id (getf a :gen) :lt1-id (getf a :lt1) :lt2-id (getf a :lt2)
                                               :squads (getf a :squads) :formation (getf a :form) :ritual (getf a :rit)
-                                              :morale (getf a :morale) :embarked-p (getf a :embarked)))
+                                              :morale (getf a :morale) :supply (or (getf a :supply) 100)
+                                              :embarked-p (getf a :embarked)))
                                  (getf pl :armies))
                  :officers (mapcar (lambda (o)
                                      (make-officer :id (getf o :id) :name (getf o :name) :house-id (getf o :house)
@@ -2510,7 +2518,11 @@
                                                    :sieges (or (getf o :sieges) 0)))
                                    (getf pl :officers)))))
       (dolist (c (camp-cities camp)) (claim-commandery camp c))
-      (refresh-supply-tethers camp)
+      ;; Re-apply exact saved hex ownership (for overlapping borders & forward Frontier Forts)
+      (dolist (hd (getf pl :hex-deltas))
+        (when (and (>= (length hd) 9) (ninth hd) (w:in-bounds-p wm (first hd) (second hd)))
+          (setf (w:hex-owner (w:hex-at wm (first hd) (second hd))) (ninth hd))))
+      (refresh-supply-tethers camp :preserve-supply-p t)
       camp)))
 
 (defun inspect-save-file (path)
