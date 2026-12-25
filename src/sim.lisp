@@ -29,7 +29,7 @@
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
-   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :city-port-blockaded-p :city-trade-winds-bonus :city-festival-p :city-counter-spy-strength :city-counter-spy-p :house-has-deposit-p
+   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :army-ambush-ready-p :city-port-blockaded-p :city-trade-winds-bonus :city-festival-p :city-counter-spy-strength :city-counter-spy-p :house-has-deposit-p
    :count-bandit-camps :maybe-spawn-bandit-camp :suppress-bandit-camp :resolve-bandit-raids
    :house-treaty-with :house-diplomacy-summary :house-warlord-personality :run-continental-diplomacy
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :choose-tactical-formation
@@ -2990,6 +2990,20 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
        (d:formation-id counter-def))
       (t base))))
 
+(defun army-ambush-ready-p (camp a)
+  "True when Banner A is staged in :forest or :hill cover under an :ambusher or GUI>=82 commander (or :ambusher lieutenant)."
+  (when (and a (eq (army-kind a) :banner))
+    (let* ((hx (w:hex-at (camp-map camp) (army-q a) (army-r a)))
+           (tr (and hx (w:hex-terrain hx))))
+      (when (or (eq tr :forest) (eq tr :hill))
+        (let ((g   (and (army-general-id a) (find-officer camp (army-general-id a))))
+              (lt1 (and (army-lt1-id a) (find-officer camp (army-lt1-id a))))
+              (lt2 (and (army-lt2-id a) (find-officer camp (army-lt2-id a)))))
+          (and (or (and g (or (officer-has-trait-p g :ambusher) (>= (officer-gui g) 82)))
+                   (officer-has-trait-p lt1 :ambusher)
+                   (officer-has-trait-p lt2 :ambusher))
+               t))))))
+
 (defun make-clash-battle (camp att-a def-a def-c q r)
   (let* ((hx (w:hex-at (camp-map camp) q r))
          (ah (find-house camp (army-house-id att-a)))
@@ -3020,9 +3034,10 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                        (append (list inf inf rng)
                                (when (>= (city-wall-level def-c) 2) (list inf))
                                (when (>= (city-pop def-c) 6) (list rng))))))
-         ;; Apply Canon, Lost Archive, Officer Trait & Sworn Brotherhood Oath modifiers deterministically!
+         ;; Apply Canon, Lost Archive, Officer Trait, Ambush Surprise & Sworn Brotherhood Oath modifiers deterministically!
          (att-oath-p (army-oath-bonus-p camp att-a))
          (def-oath-p (and def-a (army-oath-bonus-p camp def-a)))
+         (ambush-p (and (not def-c) (army-ambush-ready-p camp att-a)))
          (att-hp-m (* (if (house-has-tech-p ah :blood-bronze-plates) 1.15f0 1.0f0)
                       (if (house-has-tech-p ah :imperial-drills) 1.10f0 1.0f0)
                       (if (officer-has-trait-p ag :disciplined) 1.10f0 1.0f0)
@@ -3052,6 +3067,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                        (if (house-has-deposit-p camp (house-id ah) :horses) 1.08f0 1.0f0)
                        (if (and ag (>= (officer-rank ag) 2)) 1.06f0 1.0f0)
                        (case (officer-veteran-tier ag) (2 1.08f0) (1 1.04f0) (t 1.0f0))
+                       (if ambush-p 1.10f0 1.0f0)
                        (if att-oath-p 1.10f0 1.0f0)))
          (def-atk-m (* (if (and (eq arena :water) (house-has-tech-p dh :deep-water-fleets)) 1.15f0 1.0f0)
                        (if (and (eq arena :ford) (house-has-tech-p dh :river-ambush-lore)) 1.10f0 1.0f0)
@@ -3109,7 +3125,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
      :att-atk-mult att-atk-m :def-atk-mult def-atk-m
      :att-ritual-shock att-shock :def-ritual-shock def-shock
      :gate-hp-mult gate-m
-     :wall-level (if def-c (city-wall-level def-c) 0))))
+     :wall-level (if def-c (city-wall-level def-c) 0)
+     :ambush-p ambush-p)))
 
 (defun build-battle-report (camp clash)
   "Build a deterministic After-Action Battle Report plist for CLASH (works for both Watch & Instant Skip)."
@@ -3145,6 +3162,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                          (when (and win-p gate-br) :gate-breaker)
                          (when (and win-p (= att-srv (max 1 att-all))) :flawless-line)
                          (when (and win-p (eq ctr :win)) :tactical-master)
+                         (when (and win-p (b:battle-ambush-p bat)) :ambush-strike)
                          (when cap-o :captive-seized)
                          (when loot-rid :relic-trophy)
                          (when (not win-p) :iron-defense)))))

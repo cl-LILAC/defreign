@@ -10,7 +10,7 @@
    :bproj :bproj-side :bproj-x :bproj-y :bproj-vx :bproj-vy :bproj-life :bproj-max-life :bproj-fire-p :bproj-powder-p
    :battle :make-battle* :battle-seed :battle-arena :battle-terrain :battle-season :battle-omen :battle-tick
    :battle-att-formation :battle-def-formation :battle-att-ritual :battle-def-ritual
-   :battle-att-morale :battle-def-morale :battle-gate-hp :battle-gate-max-hp
+   :battle-att-morale :battle-def-morale :battle-gate-hp :battle-gate-max-hp :battle-ambush-p
    :battle-att-ritual-fired :battle-def-ritual-fired :battle-att-ritual-timer :battle-def-ritual-timer
    :battle-squads :battle-projectiles
    :battle-att-gen-name :battle-def-gen-name :battle-att-val :battle-def-val
@@ -80,6 +80,7 @@
   (def-init-hp 1f0 :type single-float)
   (gate-hp 0f0 :type single-float)
   (gate-max-hp 0f0 :type single-float)
+  (ambush-p nil :type boolean)
   (att-ritual-fired nil :type boolean)
   (def-ritual-fired nil :type boolean)
   (att-ritual-timer 0 :type fixnum)
@@ -158,7 +159,8 @@
                           (att-atk-mult 1f0) (def-atk-mult 1f0)
                           (att-ritual-shock 0f0) (def-ritual-shock 0f0)
                           (gate-hp-mult 1f0)
-                          (wall-level 0))
+                          (wall-level 0)
+                          (ambush-p nil))
   (let* ((omen-shock (if (member omen '(:amber-comet :blood-eclipse)) 6f0 0f0))
          ;; Overland Tactical Geography in :field battles (Forest Cover +15% Def HP, High Ground +12% Def ATK)!
          (terr-def-hp (if (and (eq arena :field) (eq terrain :forest)) 1.15f0 1.0f0))
@@ -174,7 +176,8 @@
          (d-hp (max 1f0 (loop for s in dsq sum (bsquad-max-hp s))))
          (gate (if (eq arena :siege) (* 160f0 (float (max 1 wall-level) 1f0) (float gate-hp-mult 1f0)) 0f0))
          (a-mor (cond ((<= att-supply 0) 64f0) ((< att-supply 80) 84f0) (t 100f0)))
-         (d-mor (cond ((<= def-supply 0) 64f0) ((< def-supply 80) 84f0) (t 100f0))))
+         (d-mor-base (cond ((<= def-supply 0) 64f0) ((< def-supply 80) 84f0) (t 100f0)))
+         (d-mor (if ambush-p (max 40f0 (- d-mor-base 12f0)) d-mor-base)))
     (make-battle
      :seed seed :rng (d:make-rng* seed) :arena arena :terrain terrain :season season :omen omen
      :att-name att-name :def-name def-name
@@ -187,12 +190,16 @@
      :def-ritual-shock (+ (float def-ritual-shock 1f0) omen-shock)
      :att-cmd att-cmd :def-cmd def-cmd :att-val att-val :def-val def-val :att-gui att-gui :def-gui def-gui
      :att-morale a-mor :def-morale d-mor :att-init-hp a-hp :def-init-hp d-hp
-     :gate-hp gate :gate-max-hp gate
+     :gate-hp gate :gate-max-hp gate :ambush-p (and ambush-p t)
      :squads all
-     :log (list (format nil "~a (~a) engages ~a (~a) at ~a."
-                        att-name (d:formation-name (d:find-formation att-formation))
-                        def-name (d:formation-name (d:find-formation def-formation))
-                        (string-downcase (symbol-name arena)))))))
+     :log (list (if ambush-p
+                    (format nil "AMBUSH! ~a (~a) strikes ~a (~a) from hidden cover (-12% foe morale)!"
+                            att-name (d:formation-name (d:find-formation att-formation))
+                            def-name (d:formation-name (d:find-formation def-formation)))
+                    (format nil "~a (~a) engages ~a (~a) at ~a."
+                            att-name (d:formation-name (d:find-formation att-formation))
+                            def-name (d:formation-name (d:find-formation def-formation))
+                            (string-downcase (symbol-name arena))))))))
 
 (declaim (inline arm-counter-mult))
 (defun arm-counter-mult (att-arm def-arm)
