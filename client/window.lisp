@@ -476,7 +476,7 @@
               (dep (w:hex-deposit hx))
               (own (w:hex-owner hx))
               (oh  (and own (s:find-house camp own)))
-              (srange (s:house-supply-range camp pid))
+              (srange (s:house-supply-range camp ph))
               (near-d nil)
               (max-y (+ y h -202)))
          ;; Nearest friendly City or Frontier Fort supply source distance
@@ -503,13 +503,13 @@
                           ((and (eq ter :river) (s:rivers-frozen-p camp))
                            (cons +ok+ "FROZEN ICE: Crossable this season!"))
                           ((eq ter :river)
-                           (cons (if (s:house-can-embark-river-p camp pid) +jade+ +bad+)
-                                 (if (s:house-can-embark-river-p camp pid)
+                           (cons (if (s:house-can-embark-river-p camp ph) +jade+ +bad+)
+                                 (if (s:house-can-embark-river-p camp ph)
                                      "River: Crossable via River Barges"
                                      "River: Needs Bridge, Barges, or Ice")))
                           ((eq ter :sea)
-                           (cons (if (s:house-can-embark-sea-p camp pid) +jade+ +muted+)
-                                 (if (s:house-can-embark-sea-p camp pid)
+                           (cons (if (s:house-can-embark-sea-p camp ph) +jade+ +muted+)
+                                 (if (s:house-can-embark-sea-p camp ph)
                                      "Sea: Navigable (Deep-Water Fleets)"
                                      "Sea: Requires Deep-Water Fleets")))
                           ((eq ter :mountain) (cons +muted+ "Impassable Peaks · Natural Barrier"))
