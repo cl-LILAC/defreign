@@ -56,6 +56,7 @@
    (inspect-idx :initform 0 :accessor inspect-idx)
    (queue-idx   :initform 0 :accessor queue-idx)
    (active-clash :initform nil :accessor active-clash)
+   (battle-report :initform nil :accessor battle-report)
    (battle-speed :initform 1 :accessor battle-speed)
    (march-from-id :initform nil :accessor march-from-id)
    (place-city-id :initform nil :accessor place-city-id)
@@ -679,8 +680,8 @@
            (put c (+ bx 18) ry +gold+ "4 IMPERIAL VICTORY PATHS:") (incf ry 24)
            (put c (+ bx 22) ry +ink+ (format nil "1. Hegemony: ~d% / 65% of Continent Cities (~d/~d)" heg-pct my-c all-c))
            (paint-bar c (+ bx 460) (+ ry 2) 220 12 (min 100 (floor (* 100 heg-pct) 65)) +lacquer+) (incf ry 22)
-           (put c (+ bx 22) ry +ink+ (format nil "2. Mandate Grand Wonder: ~d / 8 Seasons Defended" wonder-max))
-           (paint-bar c (+ bx 460) (+ ry 2) 220 12 (min 100 (floor (* 100 wonder-max) 8)) +gold+) (incf ry 22)
+           (put c (+ bx 22) ry +ink+ (format nil "2. Mandate Grand Wonder: ~d / 12 Seasons Defended" wonder-max))
+           (paint-bar c (+ bx 460) (+ ry 2) 220 12 (min 100 (floor (* 100 wonder-max) 12)) +gold+) (incf ry 22)
            (put c (+ bx 22) ry +ink+ (format nil "3. Lost Archive Ascendancy: ~d / 5 Archives Mastered" arch-done))
            (paint-bar c (+ bx 460) (+ ry 2) 220 12 (min 100 (floor (* 100 arch-done) 5)) +jade+) (incf ry 22)
            (put c (+ bx 22) ry +ink+ (format nil "4. Era Cap Score: Turn ~d / 160 (Year ~d of 40)" (s:camp-turn camp) (s:camp-year camp)))
@@ -942,6 +943,56 @@
          (canvas-fill-rect c (+ bx 16) (+ by bh -60) (- bw 32) 1 +inner+)
          (put c (+ bx 22) (+ by bh -50) +jade+ "[Q/E or Left/Right] Switch Formation   ·   [W/S] Cycle Battle Ritual")
          (put c (+ bx 22) (+ by bh -26) +gold+ "[A / Space] Sound War Horn & Watch 3D Auto-Battle      [X] Instant Skip (Bit-Identical)")))
+      (:battle-result
+       (let* ((rep (battle-report v))
+              (win-p (and rep (eq (getf rep :winner) :attacker)))
+              (bw (min (- w 52) 780)) (bh (min (- h 108) 388))
+              (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2)))
+              (ry (+ by 58)))
+         (lacquer-box c bx by bw bh (if win-p #x111a16f6 #x1c1212f6))
+         (canvas-fill-rect c (+ bx 4) (+ by 4) (- bw 8) 3 (if win-p +gold+ +bad+))
+         (put c (+ bx 20) (+ by 16) (if win-p +gold+ +bad+)
+              (if win-p
+                  (format nil "AFTER-ACTION VICTORY · ~a ARENA" (string-upcase (symbol-name (getf rep :arena))))
+                  (format nil "AFTER-ACTION REPORT · ASSAULT REPULSED (~a)" (string-upcase (symbol-name (getf rep :arena))))))
+         (canvas-fill-rect c (+ bx 18) (+ by 42) (- bw 36) 1 +inner+)
+         (when rep
+           (put c (+ bx 22) ry +gold+
+                (format nil "~a (Gen. ~a)   vs   ~a (Gen. ~a)"
+                        (getf rep :att-name) (getf rep :att-gen) (getf rep :def-name) (getf rep :def-gen)))
+           (incf ry 26)
+           (put c (+ bx 22) ry
+                (ecase (getf rep :counter) (:win +ok+) (:lose +bad+) (:even +jade+))
+                (format nil "Formations: ~a vs ~a  (~a)"
+                        (getf rep :att-formation) (getf rep :def-formation)
+                        (ecase (getf rep :counter) (:win "+18% Counter Advantage") (:lose "Countered -18%") (:even "Even Matchup"))))
+           (incf ry 26)
+           (put c (+ bx 22) ry +ink+
+                (format nil "Surviving Squads:  ~d / ~d  (Morale ~d%)   |   Enemy: ~d / ~d  (Morale ~d%)"
+                        (getf rep :att-surviving) (getf rep :att-total) (getf rep :att-morale)
+                        (getf rep :def-surviving) (getf rep :def-total) (getf rep :def-morale)))
+           (incf ry 28)
+           (when (getf rep :duel-done-p)
+             (put c (+ bx 22) ry +gold+
+                  (format nil "1v1 OFFICER DUEL: ~a triumphed in single combat!"
+                          (if (eq (getf rep :duel-winner) :attacker) (getf rep :att-gen) (getf rep :def-gen))))
+             (incf ry 24))
+           (when (getf rep :gate-breached-p)
+             (put c (+ bx 22) ry +jade+ "SIEGE BREACH: Citadel gatehouse shattered under assault!")
+             (incf ry 24))
+           (when (getf rep :captured-city)
+             (put c (+ bx 22) ry +ok+ (format nil "CONQUEST: Walled Commandery City of ~a captured!" (getf rep :captured-city)))
+             (incf ry 24))
+           (when (getf rep :captured-officer)
+             (put c (+ bx 22) ry +gold+ (format nil "PRISONER OF WAR: Captured ~a — judge in Court Ledger!" (getf rep :captured-officer)))
+             (incf ry 24))
+           (incf ry 8)
+           (put c (+ bx 22) ry +muted+ "BATTLE CHRONICLE BEATS:") (incf ry 22)
+           (dolist (hl (getf rep :highlights))
+             (when (< ry (+ by bh -46))
+               (put c (+ bx 26) ry +ink+ (format nil "- ~a" hl))
+               (incf ry 20))))
+         (put c (+ bx 20) (+ by bh -30) +gold+ "[A / Space / Enter] Continue Campaign")))
       (:help
        (let* ((bw (min (- w 52) 820)) (bh (min (- h 108) 440))
               (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2)))
@@ -966,7 +1017,7 @@
          (put c (+ bx 20) ry +gold+ "STRATEGIC PILLARS:") (incf ry 22)
          (put c (+ bx 20) ry +muted+ "- Cut enemy Grain Supply Tethers to starve Banner Morale; Winter freezes rivers crossable!") (incf ry 20)
          (put c (+ bx 20) ry +muted+ "- Match Formations in War Council (+18% counter) & watch Valor-driven 1v1 Officer Duels!") (incf ry 20)
-         (put c (+ bx 20) ry +muted+ "- Win via Hegemony (65%), Mandate Wonder (8 seasons), Lost Archive Ascendancy, or Year 40 Score.")
+         (put c (+ bx 20) ry +muted+ "- Win via Hegemony (65%), Mandate Wonder (12 seasons), Lost Archive Ascendancy, or Year 40 Score.")
          (put c (+ bx 18) (+ by bh -28) +gold+ "[H / ? / B / Esc] Return to 3D Campaign")))
       (:victory
        (let* ((ph (s:player-house camp))
@@ -1173,7 +1224,7 @@
                     for idx from 0
                     do (put c (+ tx 16) (+ ty 8 (* idx 20))
                             (if (or (search "DUEL" ln) (search "shatters" ln)) +gold+ +jade+) ln)))))
-        (unless (member (view-mode v) '(:clash-prompt :dilemma :dispatch :inspect :help :victory :ledger :city-build))
+        (unless (member (view-mode v) '(:clash-prompt :battle-result :dilemma :dispatch :inspect :help :victory :ledger :city-build))
           (let ((dw (min 340 (floor (* w 34) 100))))
             (paint-side-drawer v c (- (+ x w) dw 10) (+ y 52) dw (- h 106)))))
 
@@ -1255,9 +1306,23 @@
            (case act
              ((:x :a :start)
               (b:resolve-battle-instant bat)
-              (s:apply-battle-outcome camp (active-clash v))
-              (setf (active-clash v) nil (view-mode v) :dispatch (dirty-3d v) t))
+              (let ((rep (s:build-battle-report camp (active-clash v))))
+                (s:apply-battle-outcome camp (active-clash v))
+                (au:play-sfx (if (eq (getf rep :winner) :attacker) :found :breach))
+                (setf (battle-report v) rep
+                      (active-clash v) nil
+                      (view-mode v) :battle-result
+                      (dirty-3d v) t)))
              (:rb (setf (battle-speed v) (ecase (battle-speed v) (1 2) (2 4) (4 1))))))))
+      (:battle-result
+       (when (member act '(:a :b :start :x))
+         (let ((next-cl (first (s:camp-pending-clashes camp))))
+           (setf (battle-report v) nil
+                 (active-clash v) next-cl
+                 (view-mode v) (cond (next-cl :clash-prompt)
+                                     ((s:camp-dilemma camp) :dilemma)
+                                     (t :dispatch))
+                 (dirty-3d v) t))))
       (:clash-prompt
        (let* ((cl (active-clash v))
               (bat (and cl (s:clash-battle cl))))
@@ -1284,11 +1349,14 @@
                 (setf (dirty-3d v) t))))
            (:a (au:play-sfx :horn) (setf (view-mode v) :battle (dirty-3d v) t))
            (:x (when cl
-                 (s:apply-battle-outcome camp cl)
-                 (setf (active-clash v) nil
-                       (view-mode v) (if (s:camp-pending-clashes camp) :clash-prompt :dispatch)
-                       (active-clash v) (first (s:camp-pending-clashes camp))
-                       (dirty-3d v) t))))))
+                 (b:resolve-battle-instant (s:clash-battle cl))
+                 (let ((rep (s:build-battle-report camp cl)))
+                   (s:apply-battle-outcome camp cl)
+                   (au:play-sfx (if (eq (getf rep :winner) :attacker) :found :breach))
+                   (setf (battle-report v) rep
+                         (active-clash v) nil
+                         (view-mode v) :battle-result
+                         (dirty-3d v) t)))))))
       (:help
        (when (member act '(:b :help :a))
          (setf (view-mode v) :overland)))
@@ -1777,9 +1845,12 @@
             (au:play-sfx :breach))
           (incf (anim-phase v) 0.06f0)
           (when (b:battle-done-p bat)
-            (s:apply-battle-outcome (camp v) (active-clash v))
-            (setf (active-clash v) (first (s:camp-pending-clashes (camp v)))
-                  (view-mode v) (if (active-clash v) :clash-prompt :dispatch)))
+            (let ((rep (s:build-battle-report (camp v) (active-clash v))))
+              (s:apply-battle-outcome (camp v) (active-clash v))
+              (au:play-sfx (if (eq (getf rep :winner) :attacker) :found :breach))
+              (setf (battle-report v) rep
+                    (active-clash v) nil
+                    (view-mode v) :battle-result)))
           (setf (dirty-3d v) t)
           (ui-invalidate v))))))
 
