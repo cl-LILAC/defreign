@@ -1836,7 +1836,10 @@
              ;; Right Wing: Defender General & Stats
              (put c (+ mid 14) (+ by 48) +rival+ (b:battle-def-name bat))
              (put c (+ mid 14) (+ by 70) +ink+   (format nil "Gen. ~a" (b:battle-def-gen-name bat)))
-             (put c (+ mid 14) (+ by 92) +muted+ (format nil "VAL ~d · Morale ~d%" (b:battle-def-val bat) (round (b:battle-def-morale bat))))
+             (put c (+ mid 14) (+ by 92) (if (and def-a (s:army-entrenched-p def-a)) +ok+ +muted+)
+                  (format nil "VAL ~d · Morale ~d%~a"
+                          (b:battle-def-val bat) (round (b:battle-def-morale bat))
+                          (if (and def-a (s:army-entrenched-p def-a)) " · ENTRENCH +20%" "")))
              (put c (+ mid 14) (+ by 114) +muted+ (format nil "Formation: ~a" (d:formation-name def-f)))
              (put c (+ mid 14) (+ by 134) +muted+ (format nil "Ritual: ~a" (if (b:battle-def-ritual bat) (d:ritual-name (d:find-ritual (b:battle-def-ritual bat))) "None")))
              ;; Center Counter-Triangle Matchup Strip!
@@ -2071,14 +2074,15 @@
             (put c (+ bx 20) ry +gold+ "HYBRID MOUSE SHORTCUTS:") (incf ry 22)
             (put c (+ bx 20) ry +muted+ "- Click any 3D hex or the Continent Mini-Map to glide smoothly; Right-Drag orbits & tilts freely.") (incf ry 20)
             (put c (+ bx 20) ry +muted+ "- All 6 Ledger tabs, War Council, Battle Playback, City Build Queue & Inspect Modal are clickable!") (incf ry 20)
-            (put c (+ bx 20) ry +muted+ "- Press [F] (or click the Banner/City bar) when a Banner garrisons inside a friendly Commandery."))
+            (put c (+ bx 20) ry +muted+ "- Press [F] to toggle Banner/City · [T] cycles City Tribute (:light/:standard/:heavy) · [G] Entrenches Banner."))
            (1
             (put c (+ bx 20) ry +gold+ "FORMATION COUNTER-TRIANGLE (+18% Attack & Morale Advantage in War Council):") (incf ry 24)
             (put c (+ bx 24) ry +jade+ "MAIN LINE:   Crane Wing  >  Iron Wedge  >  Tortoise Wall  >  Crane Wing") (incf ry 22)
             (put c (+ bx 24) ry +jade+ "MANEUVER:    Crescent    >  Fish Scale  >  River Ambush   >  Crescent") (incf ry 26)
-            (put c (+ bx 20) ry +gold+ "SWORN BROTHERHOOD OATHS & EMERGENCY LEVIES:") (incf ry 22)
+            (put c (+ bx 20) ry +gold+ "SWORN OATHS, ENTRENCHED CAMPS & EMERGENCY LEVIES:") (incf ry 22)
             (put c (+ bx 24) ry +ink+  "- Sworn Oath: Victorious General + Lieutenant organically swear an Oath (+6 Loyalty & +10% ATK/HP!).") (incf ry 20)
-            (put c (+ bx 24) ry +ink+  "- Emergency Garrison Levy: Spend 140C in Radial [L] to rally instant Era troops into a besieged Banner.") (incf ry 26)
+            (put c (+ bx 24) ry +ink+  "- Entrenched Camp [G]: Raise 3D Timber Palisade (+20% Def HP, +14 Morale/T, silences Idle queue).") (incf ry 20)
+            (put c (+ bx 24) ry +ink+  "- Emergency Garrison Levy: Spend 140C in Radial [L] to rally instant Era troops into a besieged Banner.") (incf ry 22)
             (put c (+ bx 20) ry +gold+ "SEASONAL & CELESTIAL OMEN BATTLE MODIFIERS (Watch == Instant Skip Bit-Identical):") (incf ry 22)
             (dolist (ol '("- Winter / Early Frost:   Rivers freeze crossable; Ranged reach -12%, Infantry HP +6%."
                           "- Amber Comet / Eclipse:  Fierce heavens grant +6% Battle ATK & +6 Ritual shock damage."
