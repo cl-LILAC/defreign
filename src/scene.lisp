@@ -646,7 +646,13 @@
                                 (r:draw-box surf *tex-cloth* (+ wx 52f0) (+ wy 15f0) (+ z1 12f0) 6f0 6f0 18f0 186 62 46)
                                 (r:sprite surf *tex-mist* (- wx 52f0) wy (+ z1 32f0) 20f0 250 196 92 :mode :add :alpha 165)
                                 (r:sprite surf *tex-mist* (+ wx 52f0) wy (+ z1 32f0) 20f0 250 196 92 :mode :add :alpha 165))
-                              (r:draw-box surf *tex-stone* wx wy (+ z1 1f0) 118f0 22f0 3f0 172 162 138))))
+                              ;; Cobbled Imperial Roadway + carved stone milestone & wayside lantern post!
+                              (progn
+                                (r:draw-box surf *tex-stone* wx wy (+ z1 1f0) 118f0 22f0 3f0 172 162 138)
+                                (when (null (s:city-at camp hq hr))
+                                  (r:draw-box surf *tex-stone* (+ wx 24f0) (+ wy 17f0) (+ z1 2f0) 8f0 8f0 16f0 184 176 158)
+                                  (r:draw-cone surf *tex-roof* (+ wx 24f0) (+ wy 17f0) (+ z1 18f0) 8f0 6f0 74 78 82)
+                                  (r:sprite surf *tex-mist* (+ wx 24f0) (+ wy 17f0) (+ z1 25f0) 14f0 250 194 92 :mode :add :alpha 135))))))
 
                       ;; Multi-tier pine groves
                       (when (and (eq (w:hex-terrain hx) :forest) (null (s:city-at camp hq hr)))
@@ -890,6 +896,21 @@
                               (r:draw-box surf *tex-wood* tx ty tz 4f0 4f0 56f0 134 102 68)
                               (r:draw-box surf *tex-cloth* (+ tx 14f0) ty (+ tz 36f0) 22f0 4f0 16f0 232 94 64)
                               (r:sprite surf *tex-mist* tx ty (+ tz 18f0) 34f0 248 210 98 :mode :add :alpha 165))))
+                        ;; Kinetic WeGo marching dust / snow kick plumes (or river barge wake!) while moving!
+                        (when (and (plusp wego-t)
+                                   (or (/= (s:army-q a) (s:army-prev-q a))
+                                       (/= (s:army-r a) (s:army-prev-r a))))
+                          (let* ((dx (- x0 x1)) (dy (- y0 y1))
+                                 (dl (max 1f0 (sqrt (+ (* dx dx) (* dy dy)))))
+                                 (ux (/ dx dl)) (uy (/ dy dl))
+                                 (emb (s:army-embarked-p a))
+                                 (win (eq season :winter)))
+                            (r:sprite surf *tex-mist* (+ wx (* ux 24f0)) (+ wy (* uy 24f0)) (+ z0 16f0)
+                                      38f0 (if emb 212 (if win 228 206)) (if emb 238 (if win 236 188)) (if emb 234 (if win 242 146))
+                                      :mode :mix :alpha 135)
+                            (r:sprite surf *tex-mist* (+ wx (* ux 46f0)) (+ wy (* uy 46f0)) (+ z0 24f0)
+                                      50f0 (if emb 196 (if win 218 198)) (if emb 232 (if win 228 182)) (if emb 226 (if win 236 142))
+                                      :mode :mix :alpha 95)))
                         (draw-army-3d surf wx wy z0 a camp anim-phase)))))))
 
             ;; Live Ghost WeGo March Preview Arc while selecting a destination hex!
