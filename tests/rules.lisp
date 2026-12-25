@@ -498,6 +498,25 @@
       (let* ((rc (s:load-campaign sp))
              (rgen (s:find-officer rc (s:officer-id gen))))
         (check "Officer Career Honors (Wins/Duels/Sieges) persist cleanly across v2 S-expr saves"
-               (and rgen (= (s:officer-wins rgen) 4) (= (s:officer-duels rgen) 2) (= (s:officer-sieges rgen) 1))))))))))
+               (and rgen (= (s:officer-wins rgen) 4) (= (s:officer-duels rgen) 2) (= (s:officer-sieges rgen) 1))))))
+
+  ;; 35. P36 Allied Siege Relief AI & Army Combat Power Readout
+  (let* ((acamp (s:make-campaign* :seed 20261224))
+         (ph (s:player-house acamp))
+         (ally (second (s:camp-houses acamp)))
+         (st (find :settler (s:house-armies acamp (s:house-id ph)) :key #'s:army-kind))
+         (cap (s:found-city acamp (s:army-id st)))
+         (aban (find :banner (s:house-armies acamp (s:house-id ally)) :key #'s:army-kind))
+         (pban (find :banner (s:house-armies acamp (s:house-id ph)) :key #'s:army-kind)))
+    (s:set-treaty acamp (s:house-id ph) (s:house-id ally) :alliance)
+    (setf (s:city-besieged-turns cap) 2)
+    (defreign.sim::run-rival-ai acamp ally)
+    (check "Allied Rival House dispatches healthy Banner Army to relieve besieged player city"
+           (and aban (= (s:army-target-q aban) (s:city-q cap)) (= (s:army-target-r aban) (s:city-r cap))))
+    (multiple-value-bind (p1 e1) (s:army-combat-power acamp pban)
+      (setf (s:army-squads pban) '(:bastion-pike :bombard :fire-lancer :dragoon))
+      (multiple-value-bind (p4 e4) (s:army-combat-power acamp pban)
+        (check "army-combat-power scales cleanly with Era 4 squads & reports Era IV"
+               (and (> p4 p1) (= e1 1) (= e4 4))))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
