@@ -776,8 +776,8 @@
             (let ((res (s:resolve-dilemma dcamp ch)))
               (unless (and (stringp res) (null (s:camp-dilemma dcamp)))
                 (setf all-ok nil)))))
-        (check "All 24 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
-               (and (= (length s::*court-dilemmas*) 24) all-ok)))
+        (check "All 26 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
+               (and (= (length s::*court-dilemmas*) 26) all-ok)))
 
       ;; 51. P60 Cartographic 48x32 Continent Scroll Map PPM Export
       (let* ((wcamp (s:make-campaign* :seed 20261224))
@@ -2253,5 +2253,30 @@
                       (= (- (s:house-lore ph) l0) 25)
                       (= (s:officer-loyalty po) 76)
                       (= (s:house-title-tier lph) 4))))))))
+
+;; 153. P226 Mountain Pass Scouts (:ambusher +4 GUI) & Sunken Bronze Tripod (+55 Lore, +8 Loy, Relic) Dilemmas (26 total)
+(let* ((camp (s:make-campaign* :seed 22601))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (st (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+       (cap (s:found-city camp (s:army-id st)))
+       (top (car (sort (copy-list (s:house-officers camp pid)) #'> :key #'s:officer-gui)))
+       (mdil (find :mountain-pass-scouts s::*court-dilemmas* :key (lambda (x) (getf x :id))))
+       (tdil (find :sunken-bronze-tripod s::*court-dilemmas* :key (lambda (x) (getf x :id)))))
+  (declare (ignore cap))
+  (setf (s:house-coin ph) 300 (s:house-grain ph) 150
+        (s:officer-gui top) 74 (s:officer-loyalty top) 70
+        (s:officer-traits top) '(:disciplined))
+  (let ((l0 (s:house-lore ph)) (r0 (length (s:house-relics ph))))
+    (setf (s:camp-dilemma camp) mdil)
+    (s:resolve-dilemma camp :a)
+    (setf (s:camp-dilemma camp) tdil)
+    (s:resolve-dilemma camp :a)
+    (check "Mountain Pass Scouts (:ambusher/+4 GUI) & Sunken Tripod (+55L/+8 Loy/Relic) resolve cleanly"
+           (and (member :ambusher (s:officer-traits top))
+                (= (s:officer-gui top) 78)
+                (= (- (s:house-lore ph) l0) 80)
+                (= (s:officer-loyalty top) 78)
+                (> (length (s:house-relics ph)) r0)))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

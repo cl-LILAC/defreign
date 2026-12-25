@@ -1203,7 +1203,17 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
      :title "Imperial River-Armada Drydock"
      :body "Master cedar shipwrights propose expanding the capital slipways to launch armored river war-junks and grain barges."
      :opt-a "Commission Cedar Drydocks (-65 Coin -40 Stone · Capital Port, +35 Prod & +8 Mor!)"
-     :opt-b "Levy Shipwright Guild Tax (+90 Coin & +55 Grain into Imperial Treasury)")))
+     :opt-b "Levy Shipwright Guild Tax (+90 Coin & +55 Grain into Imperial Treasury)")
+    (:id :mountain-pass-scouts
+     :title "Mountain Pass Ambush Intelligence"
+     :body "Frontier rangers return from mist-shrouded defiles bearing secret maps of hidden forest trails and hill ambush hollows."
+     :opt-a "Train Ambush Rangers (-45 Coin · Top Strategist gains :Ambusher & +4 GUI, +25 Lore!)"
+     :opt-b "Fortify Mountain Watch-Posts (+60 Stone & +25 Prod to Capital)")
+    (:id :sunken-bronze-tripod
+     :title "Sunken Imperial Bronze Tripod"
+     :body "Fishermen pull a carved antiquity ritual bronze tripod from the river silt — an auspicious sign of Heaven's Mandate."
+     :opt-a "Dredge & Enshrine the Tripod (-70 Coin -30 Grain · +55 Lore, +8 Court Loy & Relic!)"
+     :opt-b "Record the Auspicious Omen (+95 Coin & +30 Lore into Imperial Annals)")))
 
 (defun roll-court-dilemma (camp)
   (let ((d (d:rng-pick (camp-rng camp) *court-dilemmas*)))
@@ -1585,6 +1595,45 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
                (incf (house-coin ph) 90)
                (incf (house-grain ph) 55)
                (setf msg "Levied river shipwright guild tax (+90 Coin, +55 Grain into Imperial Treasury)."))))
+        (:mountain-pass-scouts
+         (if (and (eq choice :a) (>= (house-coin ph) 45))
+             (let* ((offs (house-officers camp pid))
+                    (top (car (sort (copy-list offs) #'> :key #'officer-gui))))
+               (decf (house-coin ph) 45)
+               (incf (house-lore ph) 25)
+               (when top
+                 (setf (officer-gui top) (min 99 (+ (officer-gui top) 4)))
+                 (pushnew :ambusher (officer-traits top)))
+               (dolist (a (house-armies camp pid))
+                 (when (eq (army-kind a) :banner)
+                   (setf (army-morale a) (min 100 (+ (army-morale a) 8)))))
+               (setf msg (format nil "AMBUSH RANGERS TRAINED! ~a mastered :Ambusher (+4 GUI), +25 Lore & +8 Morale!"
+                                 (if top (officer-name top) "Your vanguard"))))
+             (progn
+               (incf (house-stone ph) 60)
+               (let ((cap (first (house-cities camp pid))))
+                 (when cap (incf (city-prod-bank cap) 25)))
+               (setf msg "Fortified frontier mountain watch-posts (+60 Stone, +25 Capital Prod)."))))
+        (:sunken-bronze-tripod
+         (if (and (eq choice :a) (>= (house-coin ph) 70) (>= (house-grain ph) 30))
+             (let* ((avail (remove-if (lambda (r) (member (d:relic-id r) (house-relics ph))) d:*relics*))
+                    (rel (first avail)))
+               (decf (house-coin ph) 70)
+               (decf (house-grain ph) 30)
+               (incf (house-lore ph) 55)
+               (dolist (o (house-officers camp pid))
+                 (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 8))))
+               (if rel
+                   (progn
+                     (pushnew (d:relic-id rel) (house-relics ph))
+                     (setf msg (format nil "IMPERIAL TRIPOD ENSHRINED! +55 Lore, +8 Court Loy & recovered ~a!" (d:relic-name rel))))
+                   (progn
+                     (incf (house-coin ph) 120)
+                     (setf msg "IMPERIAL TRIPOD ENSHRINED! +55 Lore, +8 Court Loy & +120 Coin noble tribute!"))))
+             (progn
+               (incf (house-coin ph) 95)
+               (incf (house-lore ph) 30)
+               (setf msg "Recorded the auspicious bronze tripod omen (+95 Coin, +30 Lore into Imperial Annals)."))))
         (:rival-ransom-offer
          (let* ((rid (getf dil :rival-id))
                 (rh (and rid (find-house camp rid)))
