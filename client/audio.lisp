@@ -59,7 +59,7 @@
         (write-le16 buf (+ 44 (* i 2)) s)))))
 
 (defparameter *all-cues*
-  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil :highway :decree))
+  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil :highway :decree :market :veteran))
 
 (defun synthesize-cue-wav (cue)
   "Synthesize a procedural antiquity SFX cue to 16-bit mono PCM WAV bytes."
@@ -93,7 +93,9 @@
                 (:treaty    0.58f0)
                 (:anvil     0.50f0)
                 (:highway   0.46f0)
-                (:decree    0.64f0)))
+                (:decree    0.64f0)
+                (:market    0.42f0)
+                (:veteran   0.56f0)))
          (n (round (* dur *sample-rate*)))
          (samples (make-array n :element-type 'single-float :initial-element 0f0))
          (twopi (* 2.0d0 pi))
@@ -370,7 +372,33 @@
                                       (* 0.32d0 ce (+ (sin (* twopi cf lt))
                                                       (* 0.30d0 (sin (* twopi (* 2.0d0 cf) lt))))))
                                     0.0d0)))
-                    (* 0.28d0 (+ gong chime)))))))
+                    (* 0.28d0 (+ gong chime))))
+                 (:market
+                  ;; RotK X Rice & Coin Exchange: crisp triple wooden abacus bead-clacks + bright copper-coin chime
+                  (let* ((bt (mod ti 0.08d0))
+                         (beads (if (< ti 0.24d0)
+                                    (* 0.38d0 (exp (* -62.0d0 bt))
+                                       (+ (sin (* twopi 1380.0d0 bt)) (* 0.45d0 (sin (* twopi 2420.0d0 bt)))))
+                                    0.0d0))
+                         (chime (if (> ti 0.18d0)
+                                    (let ((tc (- ti 0.18d0)))
+                                      (* 0.34d0 (min 1.0d0 (* tc 140.0d0)) (exp (* -9.0d0 tc))
+                                         (+ (sin (* twopi 1046.5d0 tc))
+                                            (* 0.35d0 (sin (* twopi 1568.0d0 tc))))))
+                                    0.0d0)))
+                    (* 0.30d0 (+ beads chime))))
+                 (:veteran
+                  ;; Battle-Hardened Veteran Command: twin bronze war-drum beats + heroic E4->B4->E5 brass flourish
+                  (let* ((dt (if (< ti 0.14d0) ti (- ti 0.14d0)))
+                         (drum (if (< ti 0.28d0)
+                                   (* 0.45d0 (exp (* -18.0d0 dt)) (sin (* twopi (+ 92.0d0 (* 45.0d0 (exp (* -25.0d0 dt)))) dt)))
+                                   0.0d0))
+                         (bf (cond ((< ti 0.20d0) 329.6d0) ((< ti 0.36d0) 493.9d0) (t 659.3d0)))
+                         (bl (cond ((< ti 0.20d0) ti) ((< ti 0.36d0) (- ti 0.20d0)) (t (- ti 0.36d0))))
+                         (be (* (min 1.0d0 (* bl 55.0d0)) (exp (* -5.5d0 bl))))
+                         (brass (* 0.30d0 be (+ (sin (* twopi bf bl))
+                                                (* 0.42d0 (sin (* twopi (* 2.0d0 bf) bl)))))))
+                    (* 0.30d0 (+ drum brass)))))))
         (setf (aref samples i) (float val 1f0))))
     (encode-pcm16-wav samples)))
 
