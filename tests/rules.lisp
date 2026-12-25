@@ -1734,4 +1734,33 @@
                             (> co1 co0) (> lo1 lo0)
                             (zerop alloc)))))))))))
 
+(let* ((camp (s:make-campaign* :seed 17501))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph)))
+  (s:found-city camp (s:army-id (find :settler (s:house-armies camp pid) :key #'s:army-kind)))
+  (let* ((ban (find :banner (s:house-armies camp pid) :key #'s:army-kind))
+         (bid (s:army-id ban)))
+    (setf (s:house-coin ph) 250
+          (s:house-stone ph) 150
+          (s:army-morale ban) 80
+          (s:army-squads ban) (list :bronze-spear :composite-bow :timber-ram))
+    (pushnew :imperial-drills (s:house-techs ph))
+    (pushnew :repeating-crossbows (s:house-techs ph))
+    (pushnew :bronze-bombards (s:house-techs ph))
+    (multiple-value-bind (pwr0 era0) (s:army-combat-power camp ban)
+      (multiple-value-bind (rcnt rcc rsc near-p) (s:banner-refit-count camp bid)
+        (multiple-value-bind (n msg) (s:refit-banner-arms camp bid)
+          (multiple-value-bind (pwr1 era1) (s:army-combat-power camp ban)
+            (check "Veteran Banner Armory Refit upgrades Era I->IV squads (-45C/-25S near city, +8 Morale, higher Power)"
+                   (and (= rcnt 3) near-p (= rcc 45) (= rsc 25)
+                        (= n 3) (stringp msg)
+                        (= (s:house-coin ph) 205)
+                        (= (s:house-stone ph) 125)
+                        (= (s:army-morale ban) 88)
+                        (member :imperial-guard (s:army-squads ban))
+                        (member :repeating-crossbow (s:army-squads ban))
+                        (member :bombard (s:army-squads ban))
+                        (> pwr1 pwr0) (> era1 era0)
+                        (zerop (s:banner-refit-count camp bid))))))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
