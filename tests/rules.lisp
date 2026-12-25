@@ -1372,4 +1372,42 @@
                     (= (b:battle-tick b-fo) (b:battle-tick b-f2))
                     (= consed 0)))))))
 
+(let* ((camp (s:make-campaign* :seed 134134))
+       (wm (s:camp-map camp))
+       (pid (s:house-id (s:player-house camp)))
+       (st (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+       (ct (s:found-city camp (s:army-id st)))
+       (bn (find :banner (s:house-armies camp pid) :key #'s:army-kind))
+       (foe (find-if (lambda (a) (and (/= (s:army-house-id a) pid) (eq (s:army-kind a) :banner)))
+                     (s:camp-armies camp)))
+       (ring-hxs (remove-if-not (lambda (hx) (eql (w:hex-owner hx) pid))
+                                (w:hex-ring-within wm (s:city-q ct) (s:city-r ct) 2))))
+  ;; Clear deposits inside commandery ring first for clean baseline
+  (dolist (hx ring-hxs) (setf (w:hex-deposit hx) nil))
+  (let* ((b0 (s::make-clash-battle camp bn foe nil (s:army-q bn) (s:army-r bn)))
+         (hp0 (b::battle-att-init-hp b0))
+         (atk0 (loop for sq in (b:battle-squads b0) when (eq (b:bsquad-side sq) :att) sum (b:bsquad-atk sq)))
+         (sh0 (b::battle-att-ritual-shock b0)))
+    (multiple-value-bind (g0 s0 c0 l0 r0) (s:estimate-house-income camp pid)
+      (declare (ignore g0 s0 l0 r0))
+      (setf (w:hex-deposit (first ring-hxs))  :iron
+            (w:hex-deposit (second ring-hxs)) :horses
+            (w:hex-deposit (third ring-hxs))  :ley-stone
+            (w:hex-deposit (fourth ring-hxs)) :salt-silk)
+      (let* ((b1 (s::make-clash-battle camp bn foe nil (s:army-q bn) (s:army-r bn)))
+             (hp1 (b::battle-att-init-hp b1))
+             (atk1 (loop for sq in (b:battle-squads b1) when (eq (b:bsquad-side sq) :att) sum (b:bsquad-atk sq)))
+             (sh1 (b::battle-att-ritual-shock b1)))
+        (multiple-value-bind (g1 s1 c1 l1 r1) (s:estimate-house-income camp pid)
+          (declare (ignore g1 s1 l1 r1))
+          (check "Strategic Deposit Mastery (:iron +8% HP, :horses +8% ATK, :ley-stone +5 Shock, :salt-silk +10% Coin)"
+                 (and (s:house-has-deposit-p camp pid :iron)
+                      (s:house-has-deposit-p camp pid :horses)
+                      (s:house-has-deposit-p camp pid :ley-stone)
+                      (s:house-has-deposit-p camp pid :salt-silk)
+                      (> hp1 (* 1.07f0 hp0))
+                      (> atk1 (* 1.07f0 atk0))
+                      (>= sh1 (+ sh0 5f0))
+                      (> c1 c0))))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

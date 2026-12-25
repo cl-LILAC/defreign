@@ -29,7 +29,7 @@
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
-   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :city-port-blockaded-p :city-festival-p
+   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :city-port-blockaded-p :city-festival-p :house-has-deposit-p
    :house-treaty-with :house-diplomacy-summary :run-continental-diplomacy
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :choose-tactical-formation
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
@@ -224,6 +224,16 @@
              (not (eq (city-tax-rate c) :heavy)) (city-governor-id c))
     (let ((gov (find-officer camp (city-governor-id c))))
       (and gov (>= (officer-loyalty gov) 85)))))
+
+(defun house-has-deposit-p (camp house-id deposit-id)
+  "Zero-alloc predicate: T when HOUSE-ID controls any commandery hex containing DEPOSIT-ID (:iron/:horses/:salt-silk/:ley-stone)."
+  (let ((wm (camp-map camp)))
+    (dolist (c (camp-cities camp) nil)
+      (when (eql (city-house-id c) house-id)
+        (w:do-hex-ring-within (hx wm (city-q c) (city-r c) 2)
+          (when (and (eql (w:hex-owner hx) house-id)
+                     (eq (w:hex-deposit hx) deposit-id))
+            (return-from house-has-deposit-p t)))))))
 
 (defun house-vision-range (h)
   (+ 3
@@ -713,6 +723,7 @@
           (:marsh-starseers   (setf lo (floor (* lo 115) 100))))
         (when (house-has-tech-p h :coin-minting) (setf co (floor (* co 120) 100)))
         (when (house-has-tech-p h :imperial-bureaucracy) (setf co (floor (* co 120) 100)))
+        (when (house-has-deposit-p camp house-id :salt-silk) (setf co (floor (* co 110) 100)))
         (setf co (max 2 (- co (* banners (if (house-has-tech-p h :war-commissariat) 6 8)))))
         (let* ((at (house-active-tech h))
                (td (and at (d:find-tech at)))
@@ -1648,6 +1659,7 @@
          (att-hp-m (* (if (house-has-tech-p ah :blood-bronze-plates) 1.15f0 1.0f0)
                       (if (house-has-tech-p ah :imperial-drills) 1.10f0 1.0f0)
                       (if (officer-has-trait-p ag :disciplined) 1.10f0 1.0f0)
+                      (if (house-has-deposit-p camp (house-id ah) :iron) 1.08f0 1.0f0)
                       (if att-oath-p 1.10f0 1.0f0)))
          (near-fort-p (some (lambda (fhx)
                               (and (eq (w:hex-improvement fhx) :frontier-fort)
@@ -1659,25 +1671,30 @@
                       (if (officer-has-trait-p dg :iron-wall) 1.15f0 1.0f0)
                       (if near-fort-p 1.15f0 1.0f0)
                       (if (and def-a (army-entrenched-p def-a)) 1.20f0 1.0f0)
+                      (if (house-has-deposit-p camp (house-id dh) :iron) 1.08f0 1.0f0)
                       (if def-oath-p 1.10f0 1.0f0)))
          (att-atk-m (* (if (and (eq arena :water) (house-has-tech-p ah :deep-water-fleets)) 1.15f0 1.0f0)
                        (if (and (eq arena :ford) (house-has-tech-p ah :river-ambush-lore)) 1.10f0 1.0f0)
                        (if (and (eq arena :ford) (officer-has-trait-p ag :ford-warden)) 1.12f0 1.0f0)
                        (if (and (eq arena :water) (officer-has-trait-p ag :river-rat)) 1.12f0 1.0f0)
                        (if (officer-has-trait-p ag :shock-rider) 1.10f0 1.0f0)
+                       (if (house-has-deposit-p camp (house-id ah) :horses) 1.08f0 1.0f0)
                        (if att-oath-p 1.10f0 1.0f0)))
          (def-atk-m (* (if (and (eq arena :water) (house-has-tech-p dh :deep-water-fleets)) 1.15f0 1.0f0)
                        (if (and (eq arena :ford) (house-has-tech-p dh :river-ambush-lore)) 1.10f0 1.0f0)
                        (if (and (eq arena :ford) (officer-has-trait-p dg :ford-warden)) 1.12f0 1.0f0)
                        (if (and (eq arena :water) (officer-has-trait-p dg :river-rat)) 1.12f0 1.0f0)
                        (if (officer-has-trait-p dg :shock-rider) 1.10f0 1.0f0)
+                       (if (house-has-deposit-p camp (house-id dh) :horses) 1.08f0 1.0f0)
                        (if def-oath-p 1.10f0 1.0f0)))
          (att-shock (+ (if (house-has-tech-p ah :eclipsed-banners) 10f0 0f0)
                        (if (house-has-tech-p ah :star-cartography) 4f0 0f0)
                        (if (and (eq (army-ritual att-a) :wind-fire) (house-has-tech-p ah :ashen-wind-sails)) 6f0 0f0)
+                       (if (house-has-deposit-p camp (house-id ah) :ley-stone) 5f0 0f0)
                        (if (officer-has-trait-p ag :wind-caller) 8f0 0f0)))
          (def-shock (+ (if (house-has-tech-p dh :eclipsed-banners) 10f0 0f0)
                        (if (house-has-tech-p dh :star-cartography) 4f0 0f0)
+                       (if (house-has-deposit-p camp (house-id dh) :ley-stone) 5f0 0f0)
                        (if (officer-has-trait-p dg :wind-caller) 8f0 0f0)))
          (siege-starv (if def-c (max 0.45f0 (- 1.0f0 (* 0.15f0 (float (city-besieged-turns def-c) 1f0)))) 1.0f0))
          (gate-m (* siege-starv
@@ -2382,6 +2399,7 @@
           (:marsh-starseers   (setf lo (floor (* lo 115) 100))))
         (when (house-has-tech-p h :coin-minting) (setf co (floor (* co 120) 100)))
         (when (house-has-tech-p h :imperial-bureaucracy) (setf co (floor (* co 120) 100)))
+        (when (house-has-deposit-p camp hid :salt-silk) (setf co (floor (* co 110) 100)))
         (let* ((upkeep-per (if (house-has-tech-p h :war-commissariat) 6 8))
                (upkeep (* banners upkeep-per)))
           (setf co (max 2 (- co upkeep))))
