@@ -224,7 +224,8 @@
          (wm (s:camp-map camp))
          (cities (s:house-cities camp pid))
          (armies (s:house-armies camp pid))
-         (market-traded 0))
+         (market-traded 0)
+         (banquets-hosted 0))
     ;; 1. Found Capital / Frontier Cities with any Settler Expedition
     (dolist (a (copy-list armies))
       (when (eq (s:army-kind a) :settler)
@@ -271,7 +272,25 @@
                                    (w:do-hex-ring-within (hx wm (s:city-q c) (s:city-r c) 2)
                                      (when (s:valid-tile-build-p camp (s:city-id c) :frontier-fort (w:hex-q hx) (w:hex-r hx))
                                        (return-from bot-ftile hx)))
-                                   nil))))
+                                   nil)))
+                 (road-tile
+                  (and (>= (length cities) 2)
+                       (s:city-granary-p c)
+                       (not (s:city-road-connected-p camp c))
+                       (let* ((nearest-oc
+                               (car (sort (remove c (copy-list cities)) #'<
+                                          :key (lambda (oc) (w:hex-distance (s:city-q c) (s:city-r c) (s:city-q oc) (s:city-r oc))))))
+                              (best-hx nil) (best-d 999))
+                         (when (and nearest-oc
+                                    (<= (w:hex-distance (s:city-q c) (s:city-r c) (s:city-q nearest-oc) (s:city-r nearest-oc)) 8))
+                           (w:do-hex-ring-within (hx wm (s:city-q c) (s:city-r c) 2)
+                             (when (and (not (w:hex-road-p hx))
+                                        (not (w:hex-bridge-p hx))
+                                        (s:valid-tile-build-p camp (s:city-id c) :stone-road (w:hex-q hx) (w:hex-r hx)))
+                               (let ((d (w:hex-distance (w:hex-q hx) (w:hex-r hx) (s:city-q nearest-oc) (s:city-r nearest-oc))))
+                                 (when (< d best-d)
+                                   (setf best-hx hx best-d d))))))
+                         best-hx))))
             (cond
               ((and (= strategy 0)
                     (member :imperial-foundry (s:house-techs ph))
@@ -283,6 +302,7 @@
               ((and (< (length cities) 2) (not (some (lambda (a) (eq (s:army-kind a) :settler)) armies)))
                (s:queue-city-build camp (s:city-id c) :settler-expedition))
               ((not (s:city-academy-p c)) (s:queue-city-build camp (s:city-id c) :academy))
+              (road-tile (s:queue-city-build camp (s:city-id c) :stone-road (w:hex-q road-tile) (w:hex-r road-tile)))
               ((and (< (length cities) 7) (= (mod (+ (s:camp-turn camp) (s:city-id c)) 10) 0))
                (s:queue-city-build camp (s:city-id c) :settler-expedition))
               ((and (< (s:city-wall-level c) 2) (>= (s:camp-turn camp) 14))
@@ -323,12 +343,26 @@
           (t
            (s:resolve-captive camp (s:officer-id cap-off) :ransom)))))
 
-    ;; 3b. Active Diplomacy, Coalition, Vassal Integration, Reparations, Spy Intrigue, Grand Census, Seasonal Rice Exchange, Reforging & Court!
+    ;; 3b. Active Diplomacy, Coalition, Vassal Integration, Reparations, Spy Intrigue, Grand Census, Imperial Banquet, Rice Exchange, Reforging & Court!
     (when (and (>= (length cities) 2)
                (zerop (s:camp-census-cd camp))
                (>= (s:house-grain ph) 120)
                (>= (s:house-coin ph) 90))
       (s:imperial-census-edict camp pid))
+    ;; RotK X Imperial Grand Court Banquet: rally low-loyalty court or boost lore/loyalty with surplus Coin!
+    (when (and (zerop (s:camp-banquet-cd camp))
+               (>= (s:house-coin ph) 110))
+      (let* ((offs (s:house-officers camp pid))
+             (low-cnt (count-if (lambda (o) (and (null (s:officer-captive-by o)) (< (s:officer-loyalty o) 74))) offs))
+             (low-gov-p (some (lambda (c)
+                                (let ((g (and (s:city-governor-id c) (s:find-officer camp (s:city-governor-id c)))))
+                                  (and g (< (s:officer-loyalty g) 64))))
+                              cities))
+             (surplus-p (and (>= (s:house-coin ph) 280)
+                             (>= (count-if (lambda (o) (and (null (s:officer-captive-by o)) (< (s:officer-loyalty o) 86))) offs) 2))))
+        (when (or (>= low-cnt 2) low-gov-p surplus-p)
+          (when (s:host-imperial-banquet camp pid)
+            (incf banquets-hosted)))))
     ;; Seasonal Imperial Rice & Coin Exchange valve: sell surplus Grain at Winter peak, buy cheap Grain in Autumn!
     (let ((seas (s:camp-season camp)))
       (cond
@@ -414,11 +448,12 @@
                                  (s:camp-armies camp)))
                          cities)))
            (wonder-threat
-            (find-if (lambda (ec)
-                       (and (s:city-wonder-p ec)
-                            (not (eql (s:city-house-id ec) pid))
-                            (not (member (s:house-treaty-with camp pid (s:city-house-id ec)) '(:vassal :alliance)))))
-                     (s:camp-cities camp))))
+            (or (s:rival-mandate-threat camp)
+                (find-if (lambda (ec)
+                           (and (s:city-wonder-p ec)
+                                (not (eql (s:city-house-id ec) pid))
+                                (not (member (s:house-treaty-with camp pid (s:city-house-id ec)) '(:vassal :alliance)))))
+                         (s:camp-cities camp)))))
       (dolist (a (s:house-armies camp pid))
         (when (eq (s:army-kind a) :banner)
           ;; Veteran Banner Armory Refit when >= 2 outdated squads can upgrade to unlocked Era II-IV arms!
@@ -458,7 +493,7 @@
               (monolith      (s:order-army-march camp (s:army-id a) (w:hex-q monolith) (w:hex-r monolith)))
               ((and rcity (>= (length (s:army-squads a)) 3))
                (s:order-army-march camp (s:army-id a) (s:city-q rcity) (s:city-r rcity))))))))
-    market-traded))
+    (values market-traded banquets-hosted)))
 
 (defun campaign-summary-plist (camp)
   (let* ((ph (s:player-house camp))
@@ -483,9 +518,11 @@
   "Play up to MAX-TURNS autonomously and return detailed pacing & balance telemetry."
   (let* ((camp (s:make-campaign* :seed seed :player-culture player-culture))
          (t0 (get-internal-real-time))
-         (battles 0) (ambushes 0) (first-clash nil) (first-archive nil) (rumors 0) (revolts 0) (supply-cuts 0) (oaths 0) (market-trades 0))
+         (battles 0) (ambushes 0) (first-clash nil) (first-archive nil) (rumors 0) (revolts 0) (supply-cuts 0) (oaths 0) (market-trades 0) (banquets 0))
     (loop while (and (null (s:camp-victory camp)) (< (s:camp-turn camp) max-turns)) do
-      (incf market-trades (bot-step-player camp))
+      (multiple-value-bind (mt bq) (bot-step-player camp)
+        (incf market-trades mt)
+        (incf banquets bq))
       (s:end-turn-wego camp)
       ;; Resolve any player pending clashes immediately via deterministic skip (with smart War Council counter-formation!)
       (dolist (cl (copy-list (s:camp-pending-clashes camp)))
@@ -520,8 +557,11 @@
     (let* ((elapsed-ms (* 1000.0d0 (/ (- (get-internal-real-time) t0)
                                       (float internal-time-units-per-second 1.0d0))))
            (turns-run (max 1 (1- (s:camp-turn camp))))
+           (pid (s:house-id (s:player-house camp)))
            (veterans (count-if (lambda (o) (plusp (s:officer-veteran-tier o)))
-                               (s:house-officers camp (s:house-id (s:player-house camp))))))
+                               (s:house-officers camp pid)))
+           (road-net (count-if (lambda (c) (s:city-road-connected-p camp c))
+                               (s:house-cities camp pid))))
       (append (campaign-summary-plist camp)
               (list :battles battles
                     :ambushes ambushes
@@ -533,6 +573,8 @@
                     :supply-cuts supply-cuts
                     :oaths oaths
                     :market-trades market-trades
+                    :banquets banquets
+                    :road-net-cities road-net
                     :veterans veterans
                     :kinships (length (s:house-kinship-ids (s:player-house camp)))
                     :ms-total (round elapsed-ms)
@@ -558,7 +600,7 @@
         (tot-turns 0) (tot-battles 0) (rows nil))
     (format t "~&=== DEFREIGN 4-Culture Matrix (~d seeds x 4 cultures, max ~d turns) ===~%" count max-turns)
     (dolist (cul '(:river-bureaucrats :steppe-horselords :mountain-smiths :marsh-starseers))
-      (let ((m 0) (h 0) (a 0) (sc 0) (df 0) (tsum 0) (bsum 0) (ambsum 0) (osum 0) (msum 0) (vsum 0) (ksum 0) (empsum 0))
+      (let ((m 0) (h 0) (a 0) (sc 0) (df 0) (tsum 0) (bsum 0) (ambsum 0) (osum 0) (msum 0) (bqsum 0) (rnsum 0) (vsum 0) (ksum 0) (empsum 0))
         (dotimes (i count)
           (let* ((seed (+ 7000 (* i 37)))
                  (res (run-bot-campaign :seed seed :player-culture cul :max-turns max-turns)))
@@ -567,6 +609,8 @@
             (incf ambsum (or (getf res :ambushes) 0))
             (incf osum (or (getf res :oaths) 0))
             (incf msum (or (getf res :market-trades) 0))
+            (incf bqsum (or (getf res :banquets) 0))
+            (incf rnsum (or (getf res :road-net-cities) 0))
             (incf vsum (or (getf res :veterans) 0))
             (incf ksum (or (getf res :kinships) 0))
             (when (>= (or (getf res :title-tier) 1) 4) (incf empsum))
@@ -580,10 +624,10 @@
               (t (incf df)))))
         (let ((win-pct (floor (* 100 (+ m h a sc)) (max 1 count)))
               (avg-t (/ (float tsum 1.0) (float (max 1 count) 1.0))))
-          (format t "  ~18a | Win=~3d% (~2dM ~2dH ~2dA ~2dS ~2dD) | AvgT=~5,1f | B=~5d | Amb=~3d | Emp=~2d | Oath=~3d | Vet=~3d | Kin=~2d~%"
-                  cul win-pct m h a sc df avg-t bsum ambsum empsum osum vsum ksum)
+          (format t "  ~18a | Win=~3d% (~2dM ~2dH ~2dA ~2dS ~2dD) | AvgT=~5,1f | B=~5d | Amb=~3d | Bnq=~3d | Net=~3d | Emp=~2d | Oath=~3d | Vet=~3d~%"
+                  cul win-pct m h a sc df avg-t bsum ambsum bqsum rnsum empsum osum vsum)
           (push (list :culture cul :win-pct win-pct :mandate m :hegemony h :ascendancy a :score sc :defeat df
-                      :avg-turns avg-t :battles bsum :ambushes ambsum :emperors empsum
+                      :avg-turns avg-t :battles bsum :ambushes ambsum :banquets bqsum :road-net-cities rnsum :emperors empsum
                       :oaths osum :market-trades msum :veterans vsum :kinships ksum)
                 rows))))
     (let* ((el (/ (float (- (get-internal-real-time) t0) 1.0d0)
