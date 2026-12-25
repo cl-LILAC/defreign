@@ -776,8 +776,8 @@
             (let ((res (s:resolve-dilemma dcamp ch)))
               (unless (and (stringp res) (null (s:camp-dilemma dcamp)))
                 (setf all-ok nil)))))
-        (check "All 22 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
-               (and (= (length s::*court-dilemmas*) 22) all-ok)))
+        (check "All 24 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
+               (and (= (length s::*court-dilemmas*) 24) all-ok)))
 
       ;; 51. P60 Cartographic 48x32 Continent Scroll Map PPM Export
       (let* ((wcamp (s:make-campaign* :seed 20261224))
@@ -2129,5 +2129,24 @@
                (and (= c1 4) (= l1 2)
                     (= c2 6) (= l2 2)
                     (= c3 0) (= l3 0)))))))
+
+;; 149. P216 Royal Betrothal Envoy & Imperial Armada Drydock Dilemmas (24 total)
+(let* ((camp (s:make-campaign* :seed 21601))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (st (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+       (cap (s:found-city camp (s:army-id st)))
+       (rdil (find :royal-betrothal-envoy s::*court-dilemmas* :key (lambda (x) (getf x :id))))
+       (ndil (find :armada-drydock s::*court-dilemmas* :key (lambda (x) (getf x :id)))))
+  (setf (s:city-port-p cap) nil (s:house-coin ph) 250 (s:house-stone ph) 150)
+  (let ((l0 (s:house-lore ph)) (p0 (s:city-prod-bank cap)))
+    (setf (s:camp-dilemma camp) rdil)
+    (s:resolve-dilemma camp :a)
+    (setf (s:camp-dilemma camp) ndil)
+    (s:resolve-dilemma camp :a)
+    (check "Royal Betrothal (+40 Lore) & Armada Drydock (Capital Port, +35 Prod) resolve cleanly"
+           (and (= (- (s:house-lore ph) l0) 40)
+                (s:city-port-p cap)
+                (= (- (s:city-prod-bank cap) p0) 35)))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

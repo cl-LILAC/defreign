@@ -59,7 +59,7 @@
         (write-le16 buf (+ 44 (* i 2)) s)))))
 
 (defparameter *all-cues*
-  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil :highway :decree :market :veteran))
+  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil :highway :decree :market :veteran :marriage :spy))
 
 (defun synthesize-cue-wav (cue)
   "Synthesize a procedural antiquity SFX cue to 16-bit mono PCM WAV bytes."
@@ -95,7 +95,9 @@
                 (:highway   0.46f0)
                 (:decree    0.64f0)
                 (:market    0.42f0)
-                (:veteran   0.56f0)))
+                (:veteran   0.56f0)
+                (:marriage  0.66f0)
+                (:spy       0.48f0)))
          (n (round (* dur *sample-rate*)))
          (samples (make-array n :element-type 'single-float :initial-element 0f0))
          (twopi (* 2.0d0 pi))
@@ -398,7 +400,26 @@
                          (be (* (min 1.0d0 (* bl 55.0d0)) (exp (* -5.5d0 bl))))
                          (brass (* 0.30d0 be (+ (sin (* twopi bf bl))
                                                 (* 0.42d0 (sin (* twopi (* 2.0d0 bf) bl)))))))
-                    (* 0.30d0 (+ drum brass)))))))
+                    (* 0.30d0 (+ drum brass))))
+                 (:marriage
+                  ;; RotK X Royal Marriage: shimmering ascending jade-harp & silk-bell fanfare (D5 -> F#5 -> A5 -> D6)
+                  (let* ((nf (cond ((< ti 0.14d0) 587.3d0) ((< ti 0.28d0) 740.0d0)
+                                   ((< ti 0.42d0) 880.0d0) (t 1174.7d0)))
+                         (lt (cond ((< ti 0.14d0) ti) ((< ti 0.28d0) (- ti 0.14d0))
+                                   ((< ti 0.42d0) (- ti 0.28d0)) (t (- ti 0.42d0))))
+                         (env (* (min 1.0d0 (* lt 130.0d0)) (exp (* -6.5d0 lt))))
+                         (bell (* 0.35d0 (exp (* -3.2d0 ti)) (sin (* twopi 293.7d0 ti)))))
+                    (* 0.28d0 (+ bell (* env (+ (sin (* twopi nf lt))
+                                                (* 0.42d0 (sin (* twopi (* 2.0d0 nf) lt)))
+                                                (* 0.18d0 (sin (* twopi (* 3.0d0 nf) lt)))))))))
+                 (:spy
+                  ;; Clandestine Spy Intrigue: hushed nocturnal bamboo-flute descent (E5 -> C5 -> A4) + subtle pulse
+                  (let* ((nf (cond ((< ti 0.16d0) 659.3d0) ((< ti 0.32d0) 523.3d0) (t 440.0d0)))
+                         (lt (mod ti 0.16d0))
+                         (env (* (min 1.0d0 (* lt 55.0d0)) (exp (* -8.0d0 lt))))
+                         (flute (* env (+ (sin (* twopi nf ti)) (* 0.28d0 (sin (* twopi (* 2.0d0 nf) ti))))))
+                         (tap (* 0.25d0 (exp (* -45.0d0 lt)) (sin (* twopi 190.0d0 lt)))))
+                    (* 0.26d0 (+ flute tap)))))))
         (setf (aref samples i) (float val 1f0))))
     (encode-pcm16-wav samples)))
 

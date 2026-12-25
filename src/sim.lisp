@@ -1152,7 +1152,17 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
      :title "Imperial Comet Divination Altar"
      :body "Court diviners urge a midnight incense rite atop the high altar to read a pale comet streaking across the northern peaks."
      :opt-a "Hold Midnight Altar Rite (-45 Coin -35 Grain · +48 Lore & Banners +10 Morale!)"
-     :opt-b "Distribute Altar Offerings to Troops (+60 Grain & +40 Coin Civic Relief)")))
+     :opt-b "Distribute Altar Offerings to Troops (+60 Grain & +40 Coin Civic Relief)")
+    (:id :royal-betrothal-envoy
+     :title "Border Clan Noble Marriage Proposal"
+     :body "A prestigious river-valley noble house sends jade betrothal tokens seeking dynastic kinship with your Immortal Throne."
+     :opt-a "Host Silk Betrothal Banquet (-50 Coin · +40 Lore, +60 Grain & Court +6 Loyalty!)"
+     :opt-b "Accept Frontier Tribute Gifts (+85 Coin & +40 Stone into Imperial Stores)")
+    (:id :armada-drydock
+     :title "Imperial River-Armada Drydock"
+     :body "Master cedar shipwrights propose expanding the capital slipways to launch armored river war-junks and grain barges."
+     :opt-a "Commission Cedar Drydocks (-65 Coin -40 Stone · Capital Port, +35 Prod & +8 Mor!)"
+     :opt-b "Levy Shipwright Guild Tax (+90 Coin & +55 Grain into Imperial Treasury)")))
 
 (defun roll-court-dilemma (camp)
   (let ((d (d:rng-pick (camp-rng camp) *court-dilemmas*)))
@@ -1444,7 +1454,7 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
         (:outlaw-amnesty
          (if (and (eq choice :a) (>= (house-grain ph) 60))
              (let* ((rng (camp-rng camp))
-                    (chief (make-officer :id (incf (camp-next-id camp))
+                    (chief (make-officer :id (fresh-id camp)
                                          :name (format nil "~a ~a"
                                                        (d:rng-pick rng #("Yan" "Zang" "Liao" "Guan" "Ma" "Zhang"))
                                                        (d:rng-pick rng #("Ba" "Hua" "Kui" "Xiong" "Tie" "Fei")))
@@ -1504,6 +1514,36 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
                  (incf (house-grain ph) 60)
                  (incf (house-coin ph) 40)
                  (setf msg "Distributed high altar offerings to frontier garrisons (+60 Grain, +40 Coin).")))))
+        (:royal-betrothal-envoy
+         (if (and (eq choice :a) (>= (house-coin ph) 50))
+             (progn
+               (decf (house-coin ph) 50)
+               (incf (house-lore ph) 40)
+               (incf (house-tech-progress ph) 40)
+               (incf (house-grain ph) 60)
+               (dolist (o (house-officers camp pid))
+                 (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 6))))
+               (setf msg "NOBLE BETROTHAL BANQUET! Kinship ties enriched the realm (+40 Lore, +60 Grain & +6 Court Loyalty)!"))
+             (progn
+               (incf (house-coin ph) 85)
+               (incf (house-stone ph) 40)
+               (setf msg "Accepted noble frontier tribute into Imperial Stores (+85 Coin, +40 Stone)."))))
+        (:armada-drydock
+         (if (and (eq choice :a) (>= (house-coin ph) 65) (>= (house-stone ph) 40))
+             (progn
+               (decf (house-coin ph) 65)
+               (decf (house-stone ph) 40)
+               (let ((pcs (house-cities camp pid)))
+                 (when (first pcs) (setf (city-port-p (first pcs)) t))
+                 (dolist (c pcs) (incf (city-prod-bank c) 35)))
+               (dolist (a (house-armies camp pid))
+                 (when (eq (army-kind a) :banner)
+                   (setf (army-morale a) (min 100 (+ (army-morale a) 8)))))
+               (setf msg "ARMADA DRYDOCK LAUNCHED! Capital gained Imperial Port, all cities +35 Prod & Banners +8 Morale!"))
+             (progn
+               (incf (house-coin ph) 90)
+               (incf (house-grain ph) 55)
+               (setf msg "Levied river shipwright guild tax (+90 Coin, +55 Grain into Imperial Treasury)."))))
         (:rival-peace-offer
          (let* ((rid (getf dil :rival-id))
                 (rh (and rid (find-house camp rid)))
