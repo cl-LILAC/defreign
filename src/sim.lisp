@@ -25,7 +25,7 @@
    :player-can-forecast-omen-p :rivers-frozen-p
    :camp-map :camp-houses :camp-cities :camp-armies :camp-officers
    :camp-pending-clashes :camp-dispatch :camp-victory :camp-victory-reason :camp-history
-   :camp-chronicle :camp-snapshots :camp-dilemma :camp-census-cd :camp-banquet-cd :camp-jubilee-cd :camp-exam-cd :camp-foundry-cd :camp-remount-cd :record-chronicle :record-map-snapshot
+   :camp-chronicle :camp-snapshots :camp-dilemma :camp-census-cd :camp-banquet-cd :camp-jubilee-cd :camp-exam-cd :camp-foundry-cd :camp-remount-cd :camp-conclave-cd :record-chronicle :record-map-snapshot
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
@@ -35,7 +35,7 @@
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :rival-mandate-threat :choose-tactical-formation
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
-   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :launch-fire-ships :imperial-census-edict :host-imperial-banquet :declare-tax-holiday :hold-imperial-exam :mobilize-imperial-foundry :remount-muster-cost :muster-imperial-remounts :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
+   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :launch-fire-ships :imperial-census-edict :host-imperial-banquet :declare-tax-holiday :hold-imperial-exam :mobilize-imperial-foundry :remount-muster-cost :muster-imperial-remounts :imperial-conclave-cost :convene-imperial-conclave :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
    :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :toggle-army-forced-march :requisition-field-rations :banner-refit-count :refit-banner-arms :banner-pave-hex :adjacent-hostile-walled-city :dig-siege-sap :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :royal-marriage-pact :call-ally-to-war :integrate-vassal :demand-tribute :negotiate-reparations-peace :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
@@ -173,6 +173,7 @@
   (exam-cd 0 :type fixnum)          ; Imperial Keju Palace Examination cooldown (10 seasons)
   (foundry-cd 0 :type fixnum)       ; Imperial Arsenal & Foundry Mobilization cooldown (12 seasons)
   (remount-cd 0 :type fixnum)       ; Imperial War-Horse Remount & Cavalry Muster cooldown (10 seasons)
+  (conclave-cd 0 :type fixnum)      ; Imperial Library Scholar Conclave cooldown (8 seasons)
   (next-id 1 :type fixnum))
 
 (defun record-chronicle (camp kind text)
@@ -3057,6 +3058,71 @@ with :siege-breaker or Counterweight Siege, +6 Morale, and logs SIEGE SAP! Retur
              (record-chronicle camp :decree msg)
              (values bolstered msg added-cav))))))))
 
+(defun imperial-conclave-cost (camp &optional house-id)
+  "Return (values coin-cost progress-gain discounted-p) for RotK X Imperial Library Scholar Conclave."
+  (let* ((h (if house-id (find-house camp house-id) (player-house camp)))
+         (hid (and h (house-id h)))
+         (has-acad (and hid (some #'city-academy-p (house-cities camp hid))))
+         (disc-p (and h (or (eq (house-culture-id h) :marsh-starseers)
+                            has-acad
+                            (house-has-deposit-p camp hid :ley-stone))))
+         (prog-gain (if (or has-acad (and h (eq (house-culture-id h) :marsh-starseers))) 54 38)))
+    (values (if disc-p 60 80) prog-gain (not (null disc-p)))))
+
+(defun convene-imperial-conclave (camp &optional house-id)
+  "RotK X / Civ II Imperial Library Canon Copying & Grand Scholar Conclave (-80C, or -60C w/ Court Academy,
+   Ley-Stone deposit, or Marsh Star-Seers heritage; 8-season CD persisted in v2 saves):
+   immediately accelerates active Tech research by +38 progress (+54 w/ Academy or Marsh Star-Seers,
+   completing the tech immediately on breakthrough!), grants +18 Lore & elevates top-GUI Court Scholar
+   by +2 GUI & +6 Loyalty."
+  (let* ((h (if house-id (find-house camp house-id) (player-house camp)))
+         (hid (and h (house-id h)))
+         (td (and h (house-active-tech h) (d:find-tech (house-active-tech h)))))
+    (multiple-value-bind (ccost pgain) (imperial-conclave-cost camp hid)
+      (cond
+        ((null h) (values nil "Invalid dynasty."))
+        ((null td) (values nil "Imperial Scholar Conclave requires an active Canon or Archive research target."))
+        ((and (house-player-p h) (plusp (camp-conclave-cd camp)))
+         (values nil (format nil "Imperial Scholar Conclave recovers in ~d season~:p." (camp-conclave-cd camp))))
+        ((< (house-coin h) ccost)
+         (values nil (format nil "Imperial Scholar Conclave requires ~d Coin." ccost)))
+        (t
+         (decf (house-coin h) ccost)
+         (incf (house-lore h) 18)
+         (incf (house-tech-progress h) pgain)
+         (let ((completed-name nil)
+               (scholar (car (sort (copy-list (house-officers camp hid)) #'> :key #'officer-gui))))
+           (when scholar
+             (setf (officer-gui scholar) (min 99 (+ (officer-gui scholar) 2))
+                   (officer-loyalty scholar) (min 100 (+ (officer-loyalty scholar) 6))))
+           (when (>= (house-tech-progress h) (d:tech-cost td))
+             (decf (house-tech-progress h) (d:tech-cost td))
+             (pushnew (d:tech-id td) (house-techs h))
+             (setf completed-name (d:tech-name td))
+             (let ((next (or (when (and (member :crown-of-silent-star (house-discovered-archives h))
+                                        (not (house-has-tech-p h :crown-of-silent-star)))
+                               (d:find-tech :crown-of-silent-star))
+                             (find-if (lambda (nt)
+                                        (and (not (house-has-tech-p h (d:tech-id nt)))
+                                             (every (lambda (pr) (house-has-tech-p h pr)) (d:tech-prereqs nt))))
+                                      d:*canon-techs*))))
+               (setf (house-active-tech h) (and next (d:tech-id next)))))
+           (when (house-player-p h)
+             (setf (camp-conclave-cd camp) 8))
+           (let ((msg (if completed-name
+                          (format nil "IMPERIAL CONCLAVE BREAKTHROUGH! Mastered ~a (+~d Prog, +18L~a, -~dC)!"
+                                  completed-name pgain
+                                  (if scholar (format nil ", ~a +2 GUI/+6 Loy" (officer-name scholar)) "")
+                                  ccost)
+                          (format nil "IMPERIAL SCHOLAR CONCLAVE! ~a +~d Prog, +18L~a (-~dC)!"
+                                  (d:tech-name td) pgain
+                                  (if scholar (format nil ", ~a +2 GUI/+6 Loy" (officer-name scholar)) "")
+                                  ccost))))
+             (when (house-player-p h)
+               (push msg (camp-dispatch camp)))
+             (record-chronicle camp :tech msg)
+             (values pgain msg completed-name))))))))
+
 (defun imperial-market-rates (camp &optional house-id)
   "Return (values buy-coin-cost buy-grain-gain sell-grain-cost sell-coin-gain) for the RotK X seasonal Rice Exchange:
    Autumn harvest yields cheap Grain (+105G/-60C); Winter frost yields premium Coin (+80C/-90G)."
@@ -4953,6 +5019,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
     (decf (camp-foundry-cd camp)))
   (when (plusp (camp-remount-cd camp))
     (decf (camp-remount-cd camp)))
+  (when (plusp (camp-conclave-cd camp))
+    (decf (camp-conclave-cd camp)))
   (dolist (c (camp-cities camp))
     (when (plusp (city-fire-ship-cd c))
       (decf (city-fire-ship-cd c))))
@@ -5583,6 +5651,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                  :exam-cd (camp-exam-cd camp)
                  :foundry-cd (camp-foundry-cd camp)
                  :remount-cd (camp-remount-cd camp)
+                 :conclave-cd (camp-conclave-cd camp)
                  :victory (camp-victory camp) :victory-reason (camp-victory-reason camp)
                  :hex-deltas hex-deltas
                  :houses (mapcar (lambda (h)
@@ -5667,6 +5736,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                  :exam-cd (or (getf pl :exam-cd) 0)
                  :foundry-cd (or (getf pl :foundry-cd) 0)
                  :remount-cd (or (getf pl :remount-cd) 0)
+                 :conclave-cd (or (getf pl :conclave-cd) 0)
                  :victory (getf pl :victory) :victory-reason (getf pl :victory-reason)
                  :houses (mapcar (lambda (h)
                                    (make-house :id (getf h :id) :name (getf h :name) :culture-id (getf h :culture)

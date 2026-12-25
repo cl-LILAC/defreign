@@ -3008,4 +3008,37 @@
                         (= (s:camp-remount-cd reloaded) 10)
                         (= (s:army-remount-turns rban2) 3)))))))))
 
+;; 177. P303 RotK X Imperial Library Scholar Conclave Decree (-60/-80C -> +54/+38 Prog + Breakthrough, +18L, +2 GUI/+6 Loy, 8T CD & v2 Save)
+(let* ((camp (s:make-campaign* :seed 30301 :player-culture :marsh-starseers))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (set (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+       (cap (s:found-city camp (s:army-id set)))
+       (top-s (car (sort (copy-list (s:house-officers camp pid)) #'> :key #'s:officer-gui)))
+       (gui0 (s:officer-gui top-s))
+       (loy0 (s:officer-loyalty top-s))
+       (tid0 (s:house-active-tech ph)))
+  (declare (ignore cap))
+  (setf (s:house-coin ph) 200 (s:house-lore ph) 10
+        (s:house-tech-progress ph) 0
+        (s:officer-loyalty top-s) (min 90 loy0))
+  (let ((loy-pre (s:officer-loyalty top-s)))
+    (multiple-value-bind (cc pg disc-p) (s:imperial-conclave-cost camp pid)
+      (multiple-value-bind (ok msg done-name) (s:convene-imperial-conclave camp pid)
+        (let ((cd-ref (s:convene-imperial-conclave camp pid))
+              (sv-path "/tmp/defreign-test-p303-conclave.sexp"))
+          (s:save-campaign camp sv-path)
+          (let ((reloaded (s:load-campaign sv-path)))
+            (check "Imperial Library Scholar Conclave (-60C Marsh -> +54 Prog/Breakthrough, +18L, +2 GUI/+6 Loy, 8T CD & v2 Save) works cleanly"
+                   (and disc-p (= cc 60) (= pg 54)
+                        ok (search "CONCLAVE" msg) done-name
+                        (s:house-has-tech-p ph tid0)
+                        (= (s:house-coin ph) 140)
+                        (= (s:house-lore ph) 28)
+                        (= (s:officer-gui top-s) (min 99 (+ gui0 2)))
+                        (= (s:officer-loyalty top-s) (min 100 (+ loy-pre 6)))
+                        (= (s:camp-conclave-cd camp) 8)
+                        (null cd-ref)
+                        (= (s:camp-conclave-cd reloaded) 8)))))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
