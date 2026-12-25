@@ -376,6 +376,10 @@
                      (s:camp-cities camp))))
       (dolist (a (s:house-armies camp pid))
         (when (eq (s:army-kind a) :banner)
+          ;; Veteran Banner Armory Refit when >= 2 outdated squads can upgrade to unlocked Era II-IV arms!
+          (when (and (>= (s:house-coin ph) 120) (>= (s:house-stone ph) 65)
+                     (>= (s:banner-refit-count camp (s:army-id a)) 2))
+            (s:refit-banner-arms camp (s:army-id a)))
           ;; Emergency Field Rations for cut-off or fatigued Banners + Forced March for Siege/Wonder Relief!
           (when (and (or (zerop (s:army-supply a)) (< (s:army-morale a) 58))
                      (>= (s:house-coin ph) 160))
