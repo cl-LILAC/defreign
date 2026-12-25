@@ -35,7 +35,7 @@
    ;; WeGo Turn & Battle resolution
    :end-turn-wego :apply-battle-outcome :build-battle-report
    ;; Persistence
-   :save-campaign :load-campaign))
+   :save-campaign :load-campaign :inspect-save-file))
 (in-package :defreign.sim)
 
 ;;; ==================== STRUCTS ====================
@@ -1880,3 +1880,26 @@
       (dolist (c (camp-cities camp)) (claim-commandery camp c))
       (refresh-supply-tethers camp)
       camp)))
+
+(defun inspect-save-file (path)
+  "Safely read lightweight metadata plist from a DEFREIGN S-expr save file without eval."
+  (when (probe-file path)
+    (ignore-errors
+      (let* ((*read-eval* nil)
+             (form (with-open-file (in path :direction :input :external-format :utf-8)
+                     (with-standard-io-syntax
+                       (let ((*read-eval* nil)) (read in nil nil))))))
+        (when (and (consp form) (eq (first form) :defreign-save))
+          (let* ((pl (cddr form))
+                 (houses (getf pl :houses))
+                 (ph (find-if (lambda (h) (getf h :player)) houses))
+                 (pid (and ph (getf ph :id)))
+                 (cities (getf pl :cities)))
+            (list :year (or (getf pl :year) 1)
+                  :season (or (getf pl :season) :spring)
+                  :turn (or (getf pl :turn) 1)
+                  :seed (or (getf pl :seed) 0)
+                  :dynasty (or (and ph (getf ph :name)) "Imperial House")
+                  :cities (count-if (lambda (c) (eql (getf c :house) pid)) cities)
+                  :total-cities (length cities)
+                  :techs (length (and ph (getf ph :techs))))))))))

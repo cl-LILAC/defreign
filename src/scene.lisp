@@ -381,11 +381,40 @@
                                   (+ wx (* rad (float (cos a1) 1f0))) (+ wy (* rad (float (sin a1) 1f0))) rz
                                   10f0 br bg bb))))))))))
 
+(defun draw-omen-sky-3d (surf cx cy orbit zoom omen anim-phase)
+  "Render subtle celestial omen phenomena (Amber Comet, Blood Eclipse, Pale Aurora) in distant upper sky."
+  (let* ((ang (float orbit 1f0))
+         (dist (* 1350f0 (float zoom 1f0)))
+         ;; Place celestial phenomenon far ahead in camera view direction, high above horizon ridges
+         (sx (- cx (* dist (sin ang))))
+         (sy (- cy (* dist (cos ang))))
+         (rx (cos ang)) (ry (- (sin ang)))
+         (sz (* 420f0 (float zoom 1f0))))
+    (case omen
+      (:amber-comet
+       (let ((hx (+ sx (* 180f0 rx))) (hy (+ sy (* 180f0 ry))) (hz (+ sz 45f0)))
+         (r:streak surf *tex-mist* hx hy hz (- hx (* 380f0 rx)) (- hy (* 380f0 ry)) (+ hz 110f0)
+                   34f0 4f0 250 176 74 :mode :add :alpha 210)
+         (r:sprite surf *tex-mist* hx hy hz 92f0 255 216 112 :mode :add :alpha 235)))
+      (:blood-eclipse
+       (let ((hx (+ sx (* 120f0 rx))) (hy (+ sy (* 120f0 ry))) (hz (+ sz 55f0)))
+         (r:sprite surf *tex-mist* hx hy hz 175f0 232 82 52 :mode :add :alpha 220)
+         (r:sprite surf *tex-mist* hx hy hz 98f0 250 154 78 :mode :add :alpha 210)
+         (r:sprite surf *tex-cloth* hx hy (+ hz 2f0) 64f0 24 14 16 :mode :mix :alpha 235)))
+      (:pale-aurora
+       (dotimes (i 5)
+         (let* ((off (* (- i 2) 145f0))
+                (wave (* 28f0 (sin (+ (* anim-phase 1.8f0) (* i 0.9f0)))))
+                (px (+ sx (* off rx))) (py (+ sy (* off ry))) (pz (+ sz 35f0 wave)))
+           (r:streak surf *tex-mist* px py pz (+ px (* 95f0 rx)) (+ py (* 95f0 ry)) (+ pz 120f0)
+                     68f0 28f0 112 232 210 :mode :add :alpha 145)))))))
+
 ;;; ==================== 1. OVERLAND 3D HEX DIORAMA ====================
 (defun render-overland-3d (surf camp cur-q cur-r &key cam-x cam-y (orbit 0.55f0) (tilt 0.72f0) (zoom 1.0f0) (lens :clean) (wego-t 0f0) (anim-phase 0f0) place-city-id place-build-id march-from-id)
   "Render early-PS2 3D hex diorama with decoupled continuous 3D camera (CAM-X, CAM-Y, ORBIT, TILT, ZOOM)."
   (let* ((wm (s:camp-map camp))
          (season (s:camp-season camp))
+         (omen (s:camp-omen camp))
          (ph (s:player-house camp))
          (pbit (ash 1 (mod (s:house-id ph) 30)))
          (gpu-p (r:surface-gpu-mode-p surf)))
@@ -395,6 +424,13 @@
           (:summer (values 204 200 174))
           (:autumn (values 212 196 164))
           (:winter (values 194 212 218)))
+      ;; Subtle atmospheric Omen color grade!
+      (case omen
+        (:amber-comet   (setf fr (min 245 (+ fr 18)) fg (max 40 (- fg 4))  fb (max 40 (- fb 22))))
+        (:blood-eclipse (setf fr (min 240 (+ fr 16)) fg (max 40 (- fg 24)) fb (max 40 (- fb 28))))
+        (:pale-aurora   (setf fr (max 40 (- fr 14))  fg (min 245 (+ fg 12)) fb (min 248 (+ fb 16))))
+        (:early-frost   (setf fr (max 40 (- fr 10))  fg (min 242 (+ fg 6))  fb (min 248 (+ fb 18))))
+        (:jade-rain     (setf fr (max 40 (- fr 6))   fg (min 242 (+ fg 10)) fb (max 40 (- fb 2)))))
       (r:clear-surface surf fr fg fb)
       (r:set-fog surf fr fg fb (* (if gpu-p 2250f0 1350f0) zoom) (* (if gpu-p 2800f0 1850f0) zoom)))
     (multiple-value-bind (hx0 hy0) (hex-world-xy cur-q cur-r)
@@ -637,8 +673,11 @@
                             (r:draw-line-3d surf *tex-cloth* ax0 ay0 az0 ax1 ay1 az1 12f0 108 232 186)))
                         (r:sprite surf *tex-mist* tx ty (+ tz 24f0) 44f0 112 238 192 :mode :add :alpha 185)))))))
 
-            ;; Seasonal 3D atmospheric weather particles
-            (draw-seasonal-weather surf cx cy season anim-phase)))))))
+            ;; Seasonal 3D atmospheric weather particles & celestial Omen sky phenomenon!
+            (draw-seasonal-weather surf cx cy season anim-phase)
+            (when (member omen '(:amber-comet :blood-eclipse :pale-aurora))
+              (r:with-z-bias (surf 2800f0)
+                (draw-omen-sky-3d surf cx cy orbit zoom omen anim-phase)))))))))
 
 ;;; ==================== 2. FULL 3D PREP-ONLY AUTO-BATTLER ARENA ====================
 (defun draw-tiled-quad (surf tex x0 y0 x1 y1 z nx ny r g b &key (road-band nil))
