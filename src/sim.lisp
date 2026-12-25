@@ -14,10 +14,10 @@
    :predict-governor-build :governor-trait-perk-summary :army-combat-power :house-military-power :house-has-tech-p
    :city :city-id :city-name :city-house-id :city-q :city-r :city-pop :city-wall-level
    :city-granary-p :city-academy-p :city-port-p :city-wonder-p :city-wonder-turns
-   :city-governor-id :city-mandate :city-tax-rate :city-queue :city-prod-bank :city-besieged-turns
+   :city-governor-id :city-mandate :city-tax-rate :city-queue :city-prod-bank :city-besieged-turns :city-fire-ship-cd
    :army :army-id :army-name :army-house-id :army-kind :army-q :army-r :army-prev-q :army-prev-r
    :army-target-q :army-target-r :army-general-id :army-lt1-id :army-lt2-id
-   :army-squads :army-formation :army-ritual :army-morale :army-supply :army-supply-path :army-embarked-p :army-entrenched-p :army-forced-march-p :army-wins :army-guard-tier
+   :army-squads :army-formation :army-ritual :army-morale :army-supply :army-supply-path :army-embarked-p :army-entrenched-p :army-forced-march-p :army-wins :army-guard-tier :army-fire-scorched-turns
    :house :house-id :house-name :house-culture-id :house-player-p :house-grain :house-stone :house-coin :house-lore
    :house-techs :house-active-tech :house-tech-progress :house-discovered-archives :house-treaties :house-relics :house-reforged-relics :house-kinship-ids :house-title-tier :house-dynastic-title
    :pending-clash :clash-att-army-id :clash-def-army-id :clash-city-id :clash-q :clash-r :clash-battle
@@ -29,13 +29,13 @@
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
-   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :army-allied-supply-p :army-ambush-ready-p :hex-watchtower-beacon-p :city-port-blockaded-p :city-trade-winds-bonus :city-road-connected-p :city-road-network-bonus :city-prosperity-tier :city-festival-p :city-counter-spy-strength :city-counter-spy-p :house-has-deposit-p
+   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :army-allied-supply-p :army-ambush-ready-p :hex-watchtower-beacon-p :city-port-blockaded-p :city-fire-ship-targets :city-trade-winds-bonus :city-road-connected-p :city-road-network-bonus :city-prosperity-tier :city-festival-p :city-counter-spy-strength :city-counter-spy-p :house-has-deposit-p
    :count-bandit-camps :maybe-spawn-bandit-camp :suppress-bandit-camp :resolve-bandit-raids
    :house-treaty-with :house-diplomacy-summary :house-warlord-personality :run-continental-diplomacy
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :rival-mandate-threat :choose-tactical-formation
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
-   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :imperial-census-edict :host-imperial-banquet :declare-tax-holiday :hold-imperial-exam :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
+   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :launch-fire-ships :imperial-census-edict :host-imperial-banquet :declare-tax-holiday :hold-imperial-exam :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
    :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :toggle-army-forced-march :requisition-field-rations :banner-refit-count :refit-banner-arms :banner-pave-hex :adjacent-hostile-walled-city :dig-siege-sap :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :royal-marriage-pact :call-ally-to-war :integrate-vassal :demand-tribute :negotiate-reparations-peace :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
@@ -89,7 +89,8 @@
   (tax-rate :standard :type keyword) ; :light (+4G/-2C/+2Loy), :standard, :heavy (+7C/-2Loy)
   (queue nil :type list)            ; list of (build-id . (tq . tr))
   (prod-bank 0 :type fixnum)
-  (besieged-turns 0 :type fixnum))
+  (besieged-turns 0 :type fixnum)
+  (fire-ship-cd 0 :type fixnum))
 
 (defstruct army
   (id 0 :type fixnum)
@@ -114,7 +115,8 @@
   (embarked-p nil :type boolean)
   (entrenched-p nil :type boolean)
   (forced-march-p nil :type boolean)
-  (wins 0 :type fixnum))
+  (wins 0 :type fixnum)
+  (fire-scorched-turns 0 :type fixnum))
 
 (defstruct house
   (id 0 :type fixnum)
@@ -2273,6 +2275,69 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
       (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 16)))
       t)))
 
+(defun city-fire-ship-targets (camp city)
+  "Return list of hostile Banner fleets currently embarked/on water within 3 hexes of waterfront CITY (when water is unfrozen)."
+  (when (and city (not (rivers-frozen-p camp)))
+    (let* ((wm (camp-map camp))
+           (cq (city-q city)) (cr (city-r city))
+           (waterfront-p (or (city-port-p city)
+                             (block wf
+                               (w:do-hex-neighbors (nq nr wm cq cr)
+                                 (let ((t0 (w:hex-terrain (w:hex-at wm nq nr))))
+                                   (when (or (eq t0 :river) (eq t0 :sea))
+                                     (return-from wf t))))
+                               nil))))
+      (when waterfront-p
+        (let ((cid (city-house-id city))
+              (out nil))
+          (dolist (a (camp-armies camp) (nreverse out))
+            (when (and (eq (army-kind a) :banner)
+                       (/= (army-house-id a) cid)
+                       (not (member (house-treaty-with camp cid (army-house-id a)) '(:alliance :vassal)))
+                       (<= (w:hex-distance cq cr (army-q a) (army-r a)) 3))
+              (let ((ahx (w:hex-at wm (army-q a) (army-r a))))
+                (when (and ahx (or (army-embarked-p a)
+                                   (eq (w:hex-terrain ahx) :river)
+                                   (eq (w:hex-terrain ahx) :sea)))
+                  (push a out))))))))))
+
+(defun launch-fire-ships (camp city-id)
+  "RotK X Battle of Red Cliffs Fire-Ship Ambush Intercept: launch burning oil-junks from waterfront CITY-ID
+   (-55C, or -40C w/ War-Junks / Fire-Lances / River Bureaucrats; 4T CD) against all hostile water fleets
+   within 3 hexes (-22 Morale, -25% Supply, Scorched -15% HP for 2 seasons & +15 Lore)."
+  (let* ((c (find-city camp city-id))
+         (h (and c (find-house camp (city-house-id c))))
+         (cost (if (and h (or (eq (house-culture-id h) :river-bureaucrats)
+                              (house-has-tech-p h :war-junks)
+                              (house-has-tech-p h :fire-lances)))
+                   40 55)))
+    (cond
+      ((or (null c) (null h))
+       (values nil "Select a waterfront Commandery City to launch Fire-Ships."))
+      ((rivers-frozen-p camp)
+       (values nil "Waterways are frozen solid — Fire-Ships require unfrozen rivers or coast!"))
+      ((plusp (city-fire-ship-cd c))
+       (values nil (format nil "~a's Fire-Ship flotilla refits in ~d season~:p." (city-name c) (city-fire-ship-cd c))))
+      ((< (house-coin h) cost)
+       (values nil (format nil "Launching Red Cliffs Fire-Ships requires ~d Coin." cost)))
+      (t
+       (let ((targets (city-fire-ship-targets camp c)))
+         (if (null targets)
+             (values nil (format nil "No hostile fleets on water within 3 hexes of ~a." (city-name c)))
+             (progn
+               (decf (house-coin h) cost)
+               (incf (house-lore h) 15)
+               (setf (city-fire-ship-cd c) 4)
+               (dolist (ta targets)
+                 (setf (army-morale ta) (max 20 (- (army-morale ta) 22))
+                       (army-supply ta) (max 0 (- (army-supply ta) 25))
+                       (army-fire-scorched-turns ta) (max 2 (army-fire-scorched-turns ta))))
+               (let ((msg (format nil "RED CLIFFS FIRE-SHIPS! ~a loosed oil-junks into ~d hostile fleet~:p (-22 Mor, -25% Sup, Scorched -15% HP · +15L)!"
+                                  (city-name c) (length targets))))
+                 (when (house-player-p h) (push msg (camp-dispatch camp)))
+                 (record-chronicle camp :war msg)
+                 (values (length targets) msg)))))))))
+
 (defun open-granary-relief (camp city-id)
   "RotK X Imperial Granary Relief Edict: distribute 65 Grain to a Commandery for +1 Pop (or +28 Prod at Pop>=9) & +14 Gov Loyalty."
   (let* ((c (find-city camp city-id))
@@ -3986,6 +4051,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                       (if (and ag (>= (officer-rank ag) 2)) 1.06f0 1.0f0)
                       (if (>= (officer-veteran-tier ag) 2) 1.04f0 1.0f0)
                       (if (>= (army-guard-tier att-a) 2) 1.06f0 1.0f0)
+                      (if (plusp (army-fire-scorched-turns att-a)) 0.85f0 1.0f0)
                       (if att-oath-p 1.10f0 1.0f0)))
          (near-fort-p (some (lambda (fhx)
                               (and (eq (w:hex-improvement fhx) :frontier-fort)
@@ -4002,6 +4068,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                       (if (and dg (>= (officer-rank dg) 2)) 1.06f0 1.0f0)
                       (if (>= (officer-veteran-tier dg) 2) 1.04f0 1.0f0)
                       (if (>= (army-guard-tier def-a) 2) 1.06f0 1.0f0)
+                      (if (and def-a (plusp (army-fire-scorched-turns def-a))) 0.85f0 1.0f0)
                       (if def-oath-p 1.10f0 1.0f0)))
          (att-atk-m (* (if (and (eq arena :water) (house-has-tech-p ah :deep-water-fleets)) 1.15f0 1.0f0)
                        (if (and (eq arena :ford) (house-has-tech-p ah :river-ambush-lore)) 1.10f0 1.0f0)
@@ -4599,6 +4666,12 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
     (decf (camp-jubilee-cd camp)))
   (when (plusp (camp-exam-cd camp))
     (decf (camp-exam-cd camp)))
+  (dolist (c (camp-cities camp))
+    (when (plusp (city-fire-ship-cd c))
+      (decf (city-fire-ship-cd c))))
+  (dolist (a (camp-armies camp))
+    (when (plusp (army-fire-scorched-turns a))
+      (decf (army-fire-scorched-turns a))))
   (setf (camp-dispatch camp) nil)
   (let ((wm (camp-map camp))
         (season (camp-season camp))
@@ -5237,6 +5310,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                                          :granary (city-granary-p c) :academy (city-academy-p c) :port (city-port-p c)
                                          :wonder (city-wonder-p c) :wturns (city-wonder-turns c)
                                          :besieged (city-besieged-turns c)
+                                         :fire-ship-cd (city-fire-ship-cd c)
                                          :gov (city-governor-id c) :mandate (city-mandate c) :tax-rate (city-tax-rate c)
                                          :queue (city-queue c) :bank (city-prod-bank c)))
                                  (camp-cities camp))
@@ -5248,7 +5322,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                                          :squads (army-squads a) :form (army-formation a) :rit (army-ritual a)
                                          :morale (army-morale a) :supply (army-supply a)
                                          :embarked (army-embarked-p a) :entrenched (army-entrenched-p a)
-                                         :forced-march (army-forced-march-p a) :wins (army-wins a)))
+                                         :forced-march (army-forced-march-p a) :wins (army-wins a)
+                                         :scorched (army-fire-scorched-turns a)))
                                  (camp-armies camp))
                  :officers (mapcar (lambda (o)
                                      (list :id (officer-id o) :name (officer-name o) :house (officer-house-id o)
@@ -5315,6 +5390,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                                               :granary-p (getf c :granary) :academy-p (getf c :academy) :port-p (getf c :port)
                                               :wonder-p (getf c :wonder) :wonder-turns (getf c :wturns)
                                               :besieged-turns (or (getf c :besieged) 0)
+                                              :fire-ship-cd (or (getf c :fire-ship-cd) 0)
                                               :governor-id (getf c :gov) :mandate (getf c :mandate)
                                               :tax-rate (or (getf c :tax-rate) :standard)
                                               :queue (getf c :queue) :prod-bank (getf c :bank)))
@@ -5330,7 +5406,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                                               :embarked-p (getf a :embarked)
                                               :entrenched-p (and (getf a :entrenched) t)
                                               :forced-march-p (and (getf a :forced-march) t)
-                                              :wins (or (getf a :wins) 0)))
+                                              :wins (or (getf a :wins) 0)
+                                              :fire-scorched-turns (or (getf a :scorched) 0)))
                                  (getf pl :armies))
                  :officers (mapcar (lambda (o)
                                      (make-officer :id (getf o :id) :name (getf o :name) :house-id (getf o :house)

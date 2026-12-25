@@ -2856,4 +2856,59 @@
                       (= (s:army-morale ban) 82)
                       (= (s:house-lore ph) 60))))))))
 
+;; 173. P291 RotK X Red Cliffs Fire-Ship Ambush Intercept (launch-fire-ships, -22 Mor, Scorched -15% HP & v2 Save!)
+(let* ((camp (s:make-campaign* :seed 29101 :player-culture :river-bureaucrats))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (rh (find-if-not #'s:house-player-p (s:camp-houses camp)))
+       (wm (s:camp-map camp))
+       (set (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+       (cap (s:found-city camp (s:army-id set)))
+       (rban (find :banner (s:house-armies camp (s:house-id rh)) :key #'s:army-kind)))
+  (let ((wq nil) (wr nil))
+    (w:do-hex-neighbors (nq nr wm (s:city-q cap) (s:city-r cap))
+      (setf wq nq wr nr)
+      (return))
+    (setf (s:city-port-p cap) t
+          (w:hex-terrain (w:hex-at wm wq wr)) :river
+          (s:army-q rban) wq (s:army-r rban) wr
+          (s:army-embarked-p rban) t
+          (s:army-morale rban) 90 (s:army-supply rban) 100
+          (s:house-coin ph) 200 (s:house-lore ph) 10)
+    (s:set-treaty camp pid (s:house-id rh) :war)
+    ;; Frozen Winter river must reject Fire-Ships!
+    (setf (s:camp-season camp) :winter)
+    (multiple-value-bind (ok-w msg-w) (s:launch-fire-ships camp (s:city-id cap))
+      ;; Unfrozen Summer river unleashes Red Cliffs Fire-Ships (-40C for River Bureaucrats)!
+      (setf (s:camp-season camp) :summer)
+      (let ((tgts (s:city-fire-ship-targets camp cap)))
+        (multiple-value-bind (hits msg-s) (s:launch-fire-ships camp (s:city-id cap))
+          (let ((spath "build/test-p291-save.lisp"))
+            (s:save-campaign camp spath)
+            (let* ((reloaded (s:load-campaign spath))
+                   (rcap (s:find-city reloaded (s:city-id cap)))
+                   (rban2 (s:find-army reloaded (s:army-id rban))))
+              ;; Verify -15% HP scorched battle penalty is Watch == Skip bit-identical!
+              (let* ((b-norm (b:make-battle* :seed 2911 :arena :water :att-hp-mult 1.0f0))
+                     (b-sc1  (b:make-battle* :seed 2911 :arena :water :att-hp-mult 0.85f0))
+                     (b-sc2  (b:make-battle* :seed 2911 :arena :water :att-hp-mult 0.85f0)))
+                (loop until (b:battle-done-p b-sc1) do (b:step-battle b-sc1))
+                (b:resolve-battle-instant b-sc2)
+                (check "Red Cliffs Fire-Ship Ambush (-40/-55C -> -22 Mor/-25% Sup/Scorched -15% HP, 4T CD & v2 Save) works cleanly"
+                       (and (null ok-w) (search "frozen" msg-w)
+                            (= (length tgts) 1)
+                            (= hits 1) (search "RED CLIFFS FIRE-SHIPS" msg-s)
+                            (= (s:house-coin ph) 160)
+                            (= (s:house-lore ph) 25)
+                            (= (s:army-morale rban) 68)
+                            (= (s:army-supply rban) 75)
+                            (= (s:army-fire-scorched-turns rban) 2)
+                            (= (s:city-fire-ship-cd cap) 4)
+                            (= (s:city-fire-ship-cd rcap) 4)
+                            (= (s:army-fire-scorched-turns rban2) 2)
+                            (< (b:bsquad-max-hp (first (b:battle-squads b-sc1)))
+                               (b:bsquad-max-hp (first (b:battle-squads b-norm))))
+                            (eq (b:battle-winner b-sc1) (b:battle-winner b-sc2))
+                            (= (b:battle-tick b-sc1) (b:battle-tick b-sc2))))))))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
