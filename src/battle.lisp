@@ -17,7 +17,7 @@
    :battle-duel-att-hp :battle-duel-def-hp :battle-breach-flash
    :battle-log :battle-done-p :battle-winner :battle-captured-p :battle-looted-relic-p
    :battle-att-name :battle-def-name :battle-att-color :battle-def-color
-   :step-battle :resolve-battle-instant :battle-surviving-squads))
+   :set-battle-formation :step-battle :resolve-battle-instant :battle-surviving-squads))
 (in-package :defreign.battle)
 
 (defstruct bsquad
@@ -212,6 +212,23 @@
        (if (eq side :att)
            (setf (battle-att-morale b) (min 100f0 (+ (battle-att-morale b) 20f0)))
            (setf (battle-def-morale b) (min 100f0 (+ (battle-def-morale b) 20f0))))))))
+
+(defun set-battle-formation (b side form-id)
+  "Switch SIDE (:att or :def) formation before battle starts, refreshing cached fdef & squad slot positions."
+  (let* ((fdef (d:find-formation form-id))
+         (slots (d:formation-slots fdef))
+         (sign (if (eq side :att) 1f0 -1f0))
+         (idx 0))
+    (if (eq side :att)
+        (setf (battle-att-formation b) form-id (battle-att-fdef b) fdef)
+        (setf (battle-def-formation b) form-id (battle-def-fdef b) fdef))
+    (dolist (u (battle-squads b))
+      (when (eq (bsquad-side u) side)
+        (let ((sl (nth (mod idx (length slots)) slots)))
+          (setf (bsquad-x u) (* sign (float (car sl) 1f0))
+                (bsquad-y u) (float (cdr sl) 1f0)))
+        (incf idx)))
+    b))
 
 (defun step-battle (b)
   "Advance the auto-battler by 1 deterministic tick."
