@@ -9,7 +9,7 @@
    :officer :officer-id :officer-name :officer-house-id :officer-age :officer-max-age
    :officer-cmd :officer-val :officer-gui :officer-stw :officer-loyalty :officer-ambition
    :officer-traits :officer-relic :officer-city-id :officer-army-id :officer-captive-by :officer-bust-seed
-   :officer-wins :officer-duels :officer-sieges :officer-oath-ids :officer-rank :officer-rank-title :officer-epithet
+   :officer-wins :officer-duels :officer-sieges :officer-oath-ids :officer-rank :officer-rank-title :officer-veteran-tier :officer-epithet
    :forge-sworn-oath :host-oath-banquet :mentor-officer :promote-officer :army-oath-bonus-p
    :predict-governor-build :governor-trait-perk-summary :army-combat-power :house-military-power :house-has-tech-p
    :city :city-id :city-name :city-house-id :city-q :city-r :city-pop :city-wall-level
@@ -2514,6 +2514,14 @@ on a multi-city rival. Returns (values status message) where status is :defected
                                   bq br (city-name victim))
                           (camp-dispatch camp))))))))))))
 
+(defun officer-veteran-tier (o)
+  "Return battle-hardened Veteran Command Tier from career victories:
+   0 (<3 wins), 1 (3-5 wins: +4% ATK), or 2 (6+ wins: +8% ATK & +4% HP)."
+  (let ((w (if o (officer-wins o) 0)))
+    (cond ((>= w 6) 2)
+          ((>= w 3) 1)
+          (t 0))))
+
 (defun officer-rank-title (o)
   "Return the ceremonial RotK X Imperial Court Rank title for officer O, or NIL at base Rank 0."
   (let ((rk (officer-rank o))
@@ -2801,6 +2809,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                       (if (officer-has-trait-p ag :disciplined) 1.10f0 1.0f0)
                       (if (house-has-deposit-p camp (house-id ah) :iron) 1.08f0 1.0f0)
                       (if (and ag (>= (officer-rank ag) 2)) 1.06f0 1.0f0)
+                      (if (>= (officer-veteran-tier ag) 2) 1.04f0 1.0f0)
                       (if att-oath-p 1.10f0 1.0f0)))
          (near-fort-p (some (lambda (fhx)
                               (and (eq (w:hex-improvement fhx) :frontier-fort)
@@ -2814,6 +2823,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                       (if (and def-a (army-entrenched-p def-a)) 1.20f0 1.0f0)
                       (if (house-has-deposit-p camp (house-id dh) :iron) 1.08f0 1.0f0)
                       (if (and dg (>= (officer-rank dg) 2)) 1.06f0 1.0f0)
+                      (if (>= (officer-veteran-tier dg) 2) 1.04f0 1.0f0)
                       (if def-oath-p 1.10f0 1.0f0)))
          (att-atk-m (* (if (and (eq arena :water) (house-has-tech-p ah :deep-water-fleets)) 1.15f0 1.0f0)
                        (if (and (eq arena :ford) (house-has-tech-p ah :river-ambush-lore)) 1.10f0 1.0f0)
@@ -2822,6 +2832,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                        (if (officer-has-trait-p ag :shock-rider) 1.10f0 1.0f0)
                        (if (house-has-deposit-p camp (house-id ah) :horses) 1.08f0 1.0f0)
                        (if (and ag (>= (officer-rank ag) 2)) 1.06f0 1.0f0)
+                       (case (officer-veteran-tier ag) (2 1.08f0) (1 1.04f0) (t 1.0f0))
                        (if att-oath-p 1.10f0 1.0f0)))
          (def-atk-m (* (if (and (eq arena :water) (house-has-tech-p dh :deep-water-fleets)) 1.15f0 1.0f0)
                        (if (and (eq arena :ford) (house-has-tech-p dh :river-ambush-lore)) 1.10f0 1.0f0)
@@ -2830,6 +2841,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                        (if (officer-has-trait-p dg :shock-rider) 1.10f0 1.0f0)
                        (if (house-has-deposit-p camp (house-id dh) :horses) 1.08f0 1.0f0)
                        (if (and dg (>= (officer-rank dg) 2)) 1.06f0 1.0f0)
+                       (case (officer-veteran-tier dg) (2 1.08f0) (1 1.04f0) (t 1.0f0))
                        (if def-oath-p 1.10f0 1.0f0)))
          (att-shock (+ (if (house-has-tech-p ah :eclipsed-banners) 10f0 0f0)
                        (if (house-has-tech-p ah :star-cartography) 4f0 0f0)
