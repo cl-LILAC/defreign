@@ -29,7 +29,7 @@
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
-   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :army-ambush-ready-p :hex-watchtower-beacon-p :city-port-blockaded-p :city-trade-winds-bonus :city-road-connected-p :city-road-network-bonus :city-prosperity-tier :city-festival-p :city-counter-spy-strength :city-counter-spy-p :house-has-deposit-p
+   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :army-allied-supply-p :army-ambush-ready-p :hex-watchtower-beacon-p :city-port-blockaded-p :city-trade-winds-bonus :city-road-connected-p :city-road-network-bonus :city-prosperity-tier :city-festival-p :city-counter-spy-strength :city-counter-spy-p :house-has-deposit-p
    :count-bandit-camps :maybe-spawn-bandit-camp :suppress-bandit-camp :resolve-bandit-raids
    :house-treaty-with :house-diplomacy-summary :house-warlord-personality :run-continental-diplomacy
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :rival-mandate-threat :choose-tactical-formation
@@ -680,12 +680,25 @@ Signal/Mirror Optics tech (+10), and Court Academy censors (+8)."
 (defparameter *sup-fort-qr* (make-array 128 :element-type 'fixnum :initial-element 0))
 (defparameter *sup-fort-own* (make-array 128 :element-type 'fixnum :initial-element 0))
 
+(defun army-allied-supply-p (camp a)
+  "Return (values T source-house-name) when Banner A is drawing Grain Supply via an Allied/Vassal/Suzerain Relief Convoy."
+  (let ((spath (and a (plusp (army-supply a)) (army-supply-path a))))
+    (when spath
+      (let* ((root (first spath))
+             (hx (and root (w:hex-at (camp-map camp) (car root) (cdr root))))
+             (ho (and hx (w:hex-owner hx))))
+        (when (and ho (/= ho (army-house-id a)))
+          (let ((sh (find-house camp ho)))
+            (values t (if sh (house-name sh) "Ally"))))))))
+
 (defun refresh-supply-tethers (camp &key preserve-supply-p)
-  "Compute exact Grain Supply Tethers for all armies using ONE zero-alloc early-exit multi-source BFS per house."
+  "Compute exact Grain Supply Tethers for all armies using ONE zero-alloc early-exit multi-source BFS per house,
+   including RotK X Allied/Vassal/Suzerain Imperial Relief Convoy supply sharing."
   (declare (optimize (speed 3) (safety 1)))
   (let* ((wm (camp-map camp))
          (hexes (w:wmap-hexes wm))
          (season (if (rivers-frozen-p camp) :winter (camp-season camp)))
+         (houses (camp-houses camp))
          (cities (camp-cities camp))
          (armies (camp-armies camp))
          (src-qr *sup-src-qr*)
@@ -704,7 +717,7 @@ Signal/Mirror Optics tech (+10), and Court Academy censors (+8)."
                                               (ash (the (integer 0 255) (w:hex-r hx)) 8))
                 (aref fort-own fort-n) (the fixnum (w:hex-owner hx)))
           (incf fort-n))))
-    (dolist (h (camp-houses camp))
+    (dolist (h houses)
       (let ((hid (house-id h))
             (tgt-n 0))
         (declare (type fixnum hid)
@@ -716,52 +729,95 @@ Signal/Mirror Optics tech (+10), and Court Academy censors (+8)."
                                                 (ash (the (integer 0 255) (army-r a)) 8)))
               (incf tgt-n))))
         (when (plusp tgt-n)
-          (let ((src-n 0) (has-city nil))
-            (declare (type (integer 0 128) src-n))
-            (dolist (c cities)
-              (when (= (city-house-id c) hid)
-                (setf has-city t)
-                (when (< src-n 128)
-                  (setf (aref src-qr src-n) (logior (the (integer 0 255) (city-q c))
-                                                    (ash (the (integer 0 255) (city-r c)) 8)))
-                  (incf src-n))))
-            (if (not has-city)
-                (dolist (a armies)
-                  (when (= (army-house-id a) hid)
-                    (unless preserve-supply-p (setf (army-supply a) 100))
-                    (setf (army-supply-path a) nil)))
-                (progn
-                  ;; Reverse city slice to match original push-order tie-breaking bit-identically
-                  (loop for i of-type (integer 0 128) from 0 below (ash src-n -1) do
-                    (let* ((j (- src-n 1 i)) (tmp (aref src-qr i)))
-                      (setf (aref src-qr i) (aref src-qr j) (aref src-qr j) tmp)))
-                  ;; Append owned Frontier Forts in reverse scan order (exact original push order)
-                  (loop for fi of-type fixnum from (1- fort-n) downto 0 do
-                    (when (and (= (aref fort-own fi) hid) (< src-n 128))
-                      (setf (aref src-qr src-n) (aref fort-qr fi))
-                      (incf src-n)))
-                  ;; Pack enemy armies into blk-qr (zero consing!)
-                  (let ((blk-n 0))
-                    (declare (type (integer 0 128) blk-n))
-                    (dolist (other armies)
-                      (unless (= (army-house-id other) hid)
-                        (when (< blk-n 128)
-                          (setf (aref blk-qr blk-n) (logior (the (integer 0 255) (army-q other))
-                                                            (ash (the (integer 0 255) (army-r other)) 8)))
-                          (incf blk-n))))
-                    (let* ((max-r (house-supply-range camp h))
-                           (embark (house-can-embark-river-p camp h))
-                           (gen (w:run-house-supply-bfs-packed wm hid src-qr src-n blk-qr blk-n tgt-qr tgt-n season
-                                                               :max-range max-r
-                                                               :can-embark-river embark)))
-                      (dolist (a armies)
-                        (when (= (army-house-id a) hid)
-                          (multiple-value-bind (pct path)
-                              (w:query-house-supply-tether wm gen (army-q a) (army-r a) season
-                                                           :max-range max-r
-                                                           :can-embark-river embark)
-                            (unless preserve-supply-p (setf (army-supply a) pct))
-                            (setf (army-supply-path a) path))))))))))))))
+          ;; Build zero-alloc friendly bitmask (self + Sworn Allies + Vassals + Suzerain)
+          (let* ((self-bit (the (unsigned-byte 32)
+                                (if (and (>= hid 0) (< hid 31))
+                                    (ash 1 (the (integer 0 30) hid))
+                                    0)))
+                 (fmask self-bit)
+                 (src-n 0)
+                 (has-city nil))
+            (declare (type (unsigned-byte 32) self-bit fmask)
+                     (type (integer 0 128) src-n))
+            (dolist (oh houses)
+              (let ((ohid (house-id oh)))
+                (declare (type fixnum ohid))
+                (when (and (/= ohid hid)
+                           (>= ohid 0) (< ohid 31)
+                           (or (let ((tr (house-treaty-with camp hid ohid)))
+                                 (or (eq tr :alliance) (eq tr :vassal)))
+                               (eq (house-treaty-with camp ohid hid) :vassal)))
+                  (setf fmask (logior fmask (the (unsigned-byte 32) (ash 1 (the (integer 0 30) ohid))))))))
+            (let ((has-ally-p (/= fmask self-bit)))
+              (dolist (c cities)
+                (when (= (city-house-id c) hid)
+                  (setf has-city t)
+                  (when (< src-n 128)
+                    (setf (aref src-qr src-n) (logior (the (integer 0 255) (city-q c))
+                                                      (ash (the (integer 0 255) (city-r c)) 8)))
+                    (incf src-n))))
+              (if (not has-city)
+                  (dolist (a armies)
+                    (when (= (army-house-id a) hid)
+                      (unless preserve-supply-p (setf (army-supply a) 100))
+                      (setf (army-supply-path a) nil)))
+                  (progn
+                    ;; Reverse own-city slice to match original push-order tie-breaking bit-identically
+                    (loop for i of-type (integer 0 128) from 0 below (ash src-n -1) do
+                      (let* ((j (- src-n 1 i)) (tmp (aref src-qr i)))
+                        (setf (aref src-qr i) (aref src-qr j) (aref src-qr j) tmp)))
+                    ;; Append owned Frontier Forts in reverse scan order (exact original push order)
+                    (loop for fi of-type fixnum from (1- fort-n) downto 0 do
+                      (when (and (= (aref fort-own fi) hid) (< src-n 128))
+                        (setf (aref src-qr src-n) (aref fort-qr fi))
+                        (incf src-n)))
+                    ;; Append Allied/Vassal/Suzerain cities & Frontier Forts for Coalition Relief Convoys!
+                    (when has-ally-p
+                      (dolist (c cities)
+                        (let ((cid-h (city-house-id c)))
+                          (declare (type fixnum cid-h))
+                          (when (and (/= cid-h hid)
+                                     (>= cid-h 0) (< cid-h 31)
+                                     (logbitp (the (integer 0 30) cid-h) fmask)
+                                     (< src-n 128))
+                            (setf (aref src-qr src-n) (logior (the (integer 0 255) (city-q c))
+                                                              (ash (the (integer 0 255) (city-r c)) 8)))
+                            (incf src-n))))
+                      (loop for fi of-type fixnum from (1- fort-n) downto 0 do
+                        (let ((fo (aref fort-own fi)))
+                          (declare (type fixnum fo))
+                          (when (and (/= fo hid)
+                                     (>= fo 0) (< fo 31)
+                                     (logbitp (the (integer 0 30) fo) fmask)
+                                     (< src-n 128))
+                            (setf (aref src-qr src-n) (aref fort-qr fi))
+                            (incf src-n)))))
+                    ;; Pack non-friendly armies into blk-qr (allied/vassal armies never block relief convoys!)
+                    (let ((blk-n 0))
+                      (declare (type (integer 0 128) blk-n))
+                      (dolist (other armies)
+                        (let ((ohid (army-house-id other)))
+                          (declare (type fixnum ohid))
+                          (unless (and (>= ohid 0) (< ohid 31)
+                                       (logbitp (the (integer 0 30) ohid) fmask))
+                            (when (< blk-n 128)
+                              (setf (aref blk-qr blk-n) (logior (the (integer 0 255) (army-q other))
+                                                                (ash (the (integer 0 255) (army-r other)) 8)))
+                              (incf blk-n)))))
+                      (let* ((max-r (house-supply-range camp h))
+                             (embark (house-can-embark-river-p camp h))
+                             (gen (w:run-house-supply-bfs-packed wm hid src-qr src-n blk-qr blk-n tgt-qr tgt-n season
+                                                                 :max-range max-r
+                                                                 :can-embark-river embark
+                                                                 :friendly-mask fmask)))
+                        (dolist (a armies)
+                          (when (= (army-house-id a) hid)
+                            (multiple-value-bind (pct path)
+                                (w:query-house-supply-tether wm gen (army-q a) (army-r a) season
+                                                             :max-range max-r
+                                                             :can-embark-river embark)
+                              (unless preserve-supply-p (setf (army-supply a) pct))
+                              (setf (army-supply-path a) path)))))))))))))))
 
 (defun roll-omen-for-season (rng season)
   "Deterministically roll an eligible Celestial Omen keyword for SEASON."

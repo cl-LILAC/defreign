@@ -627,6 +627,11 @@
            (incf row 19)))
        (put c (+ x 14) row +ink+ (format nil "Supply Tether: ~d%   Morale: ~d%" (s:army-supply a) (s:army-morale a))) (incf row 18)
        (paint-bar c (+ x 14) row (- w 28) 10 (s:army-supply a) (if (zerop (s:army-supply a)) +bad+ +ok+)) (incf row 18)
+       (multiple-value-bind (ally-sup ally-name) (s:army-allied-supply-p camp a)
+         (when ally-sup
+           (put-seal c (+ x 14) (- row 2) "ALLY CONVOY" :fill +jade+ :w 82 :h 15)
+           (put c (+ x 102) row +jade+ (format nil "Depot: ~a" (subseq ally-name 0 (min 18 (length ally-name)))))
+           (incf row 18)))
        (multiple-value-bind (pwr era) (s:army-combat-power camp a)
          (let* ((ahx (w:hex-at (s:camp-map camp) (s:army-q a) (s:army-r a)))
                 (hwy-p (and ahx (or (w:hex-road-p ahx) (w:hex-bridge-p ahx))))
