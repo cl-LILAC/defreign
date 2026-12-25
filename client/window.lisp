@@ -1904,7 +1904,12 @@
                       (format nil "~d. ~22a ~2dC ~4d" rk short-name rc sc))
                  (incf ty 19)))
              (canvas-fill-rect c (+ cx-card 16) (+ cy-card 162) (- cw-card 32) 1 +inner+)
-             (put c (+ cx-card 16) (+ cy-card 169) +jade+ "IMPERIAL CENSUS & REIGN LEDGER")
+             (multiple-value-bind (dtitle dtier dseal) (s:house-dynastic-title camp ph)
+               (let ((sw (hanko-seal c (+ cx-card 16) (+ cy-card 166) dseal
+                                     (case dtier (4 #x8c6318ff) (3 +lacquer+) (2 #x235648ff) (t #x2a3330ff))
+                                     (if (>= dtier 3) +gold+ +ink+))))
+                 (put-serif c (+ cx-card 24 sw) (+ cy-card 167) (if (>= dtier 3) +gold+ +jade+)
+                            (format nil "~a · Census" dtitle) :style :seal)))
              (put c (+ cx-card 18) (+ cy-card 188) +ink+
                   (format nil "Cities: ~d (Pop ~d) · Banners: ~d" my-c my-pop my-banners))
              (put c (+ cx-card 18) (+ cy-card 206) +ink+
@@ -2859,10 +2864,10 @@
             (put c (+ bx 24) ry +muted+ "Wind-Fire (scorch) · Freeze-Ford (chill) · Soothe-Panic (rally morale) · Battle-Fog (shield arrows)"))
            (t
             (put-serif c (+ bx 20) ry +gold+ "Statecraft, Imperial Court, Highways & Frontier Command" :style :head) (incf ry 23)
-            (dolist (ll '("- Diplomacy (Tab 3): Archetypes (CONQ/WARD/SCHM/MAGN) · [P] Marriage/Reparations · [C] Ally · [T] Spy."
-                          "- Court Craft (Tab 2): [F] Sort (ROLE/CMD/VAL/GUI/STW/LOY/VET) · [U] Rank I/II · [P] Relic +4 · [T] Oath."
-                          "- Highways, Ports & Spy Shield: Stone Roads +1 step [HWY +1] · Trade Winds (+4-6C) · Counter-Spy Shield."
-                          "- Frontier & Empire (Tab 4): [G] Grand Census (-40G -30C) · [B/R] Seasonal Rice Exchange · 24 Dilemmas."))
+            (dolist (ll '("- Diplomacy (Tab 3): Archetypes (CONQ/WARD/SCHM/MAGN) · [P] Marriage/Reparations · Ransom Envoys · [T] Spy."
+                          "- Court & Captives (Tab 2): [F] Sort · [U] Rank I/II · [P] Relic +4 · [T] Oath / Magnanimous Release."
+                          "- Field Tactics: Forest/Hill Ambush (+10% ATK/-12% Mor) · Highways [HWY +1] · Trade Winds · Spy Shield."
+                          "- Dynastic Empire (Tab 4): Titles (Lord->Emperor) · [G] Census · [B/R] Rice Exchange · 24 Dilemmas."))
               (put c (+ bx 24) ry +ink+ ll)
               (incf ry 21))
             (incf ry 6)
@@ -2951,9 +2956,10 @@
                  (put-serif c tx ry +ink+ ln :style :body)
                  (incf ry 19)))
              (put c tx (+ top-y 120) +muted+
-                  (format nil "Cities: ~d/~d · Techs: ~d · Annals: ~d"
+                  (format nil "Title: ~a · Cities: ~d/~d · Techs: ~d"
+                          (nth-value 0 (s:house-dynastic-title camp ph))
                           (length (s:house-cities camp pid)) (length (s:camp-cities camp))
-                          (length (s:house-techs ph)) (length (s:camp-chronicle camp)))))
+                          (length (s:house-techs ph)))))
            ;; Right: Final 48x32 Continental Empire Snapshot (4x4px = 192x128)
            (let* ((mw (w:wmap-w wm)) (mh (w:wmap-h wm))
                   (scw 4) (sch 4)

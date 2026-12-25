@@ -2228,4 +2228,30 @@
                     (= (- (s:house-coin ph) c0) 220)
                     (eq (s:house-treaty-with camp pid rid) :peace)))))))
 
+;; 152. P225 RotK X Progressive Dynastic Imperial Titles (Lord->Duke->King->Emperor), Accession Bonus & v2 Save
+(let* ((camp (s:make-campaign* :seed 22501))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (st (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+       (cap (s:found-city camp (s:army-id st)))
+       (po (first (s:house-officers camp pid))))
+  (multiple-value-bind (t1 r1 s1) (s:house-dynastic-title camp ph)
+    (setf (s:city-wonder-p cap) t
+          (s:officer-loyalty po) 72)
+    (let ((l0 (s:house-lore ph))
+          (tmp "/tmp/defreign-p225-save.lisp"))
+      (multiple-value-bind (t4 r4 s4) (s:house-dynastic-title camp ph)
+        (s::check-dynastic-accession camp)
+        (s:save-campaign camp tmp)
+        (let* ((loaded (s:load-campaign tmp))
+               (lph (s:player-house loaded)))
+          (when (probe-file tmp) (delete-file tmp))
+          (check "Progressive Dynastic Titles (Lord->Emperor), Accession (+25L/+4 Loy) & v2 save work"
+                 (and (string= t1 "Regional Lord") (= r1 1) (string= s1 "LORD")
+                      (string= t4 "Son of Heaven") (= r4 4) (string= s4 "EMPEROR")
+                      (= (s:house-title-tier ph) 4)
+                      (= (- (s:house-lore ph) l0) 25)
+                      (= (s:officer-loyalty po) 76)
+                      (= (s:house-title-tier lph) 4))))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

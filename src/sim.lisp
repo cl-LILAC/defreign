@@ -19,7 +19,7 @@
    :army-target-q :army-target-r :army-general-id :army-lt1-id :army-lt2-id
    :army-squads :army-formation :army-ritual :army-morale :army-supply :army-supply-path :army-embarked-p :army-entrenched-p :army-forced-march-p
    :house :house-id :house-name :house-culture-id :house-player-p :house-grain :house-stone :house-coin :house-lore
-   :house-techs :house-active-tech :house-tech-progress :house-discovered-archives :house-treaties :house-relics :house-reforged-relics :house-kinship-ids
+   :house-techs :house-active-tech :house-tech-progress :house-discovered-archives :house-treaties :house-relics :house-reforged-relics :house-kinship-ids :house-title-tier :house-dynastic-title
    :pending-clash :clash-att-army-id :clash-def-army-id :clash-city-id :clash-q :clash-r :clash-battle
    :campaign :make-campaign* :camp-seed :camp-year :camp-season :camp-turn :camp-omen :camp-next-omen
    :player-can-forecast-omen-p :rivers-frozen-p
@@ -130,7 +130,8 @@
   (treaties nil :type list)         ; alist of (other-house-id . :peace/:war/:alliance/:trade/:vassal)
   (relics nil :type list)
   (reforged-relics nil :type list)
-  (kinship-ids nil :type list))
+  (kinship-ids nil :type list)
+  (title-tier 1 :type fixnum))
 
 (defstruct (pending-clash (:conc-name clash-))
   att-army-id def-army-id city-id q r battle)
@@ -390,6 +391,41 @@ Signal/Mirror Optics tech (+10), and Court Academy censors (+8)."
                   (* 60 (length (house-relics h)))
                   (if (some #'city-wonder-p cities) 400 0))))
     (if (house-has-tech-p h :celestial-accord) (* 2 base) base)))
+
+(defun house-dynastic-title (camp h)
+  "Progressive RotK X Imperial Dynastic Title as (values title tier short-seal)."
+  (let* ((hid (house-id h))
+         (cities (house-cities camp hid))
+         (nc (length cities))
+         (has-w (some #'city-wonder-p cities))
+         (nv (count-if (lambda (tr) (eq (cdr tr) :vassal)) (house-treaties h)))
+         (sc (house-score camp h))
+         (tier (cond ((or (>= nc 7) has-w (>= sc 1650)) 4)
+                     ((or (>= nc 5) (and (>= nc 3) (plusp nv)) (>= sc 1000)) 3)
+                     ((or (>= nc 3) (>= sc 550)) 2)
+                     (t 1))))
+    (ecase tier
+      (4 (values "Son of Heaven"   4 "EMPEROR"))
+      (3 (values "Hegemon King"    3 "KING"))
+      (2 (values "Grand Protector" 2 "DUKE"))
+      (1 (values "Regional Lord"   1 "LORD")))))
+
+(defun check-dynastic-accession (camp)
+  "Promote Player House's Dynastic Title Tier when milestones are crossed (+25 Lore, +4 Court Loy, Chronicle)."
+  (let ((ph (player-house camp)))
+    (when ph
+      (multiple-value-bind (title tier seal) (house-dynastic-title camp ph)
+        (declare (ignore seal))
+        (when (> tier (house-title-tier ph))
+          (setf (house-title-tier ph) tier)
+          (incf (house-lore ph) 25)
+          (dolist (o (house-officers camp (house-id ph)))
+            (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 4))))
+          (let ((msg (format nil "IMPERIAL ACCESSION! ~a acclaimed as ~a! (+25 Lore, +4 Court Loy)"
+                             (house-name ph) title)))
+            (push msg (camp-dispatch camp))
+            (record-chronicle camp :decree msg)
+            title))))))
 
 (defun army-combat-power (camp a)
   "Estimate Banner Army combat strength & highest squad Era as (values power max-era)."
@@ -4123,6 +4159,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                (= (mod (camp-turn camp) 8) 0)
                (house-cities camp (house-id (player-house camp))))
       (roll-court-dilemma camp))
+    (check-dynastic-accession camp)
     (setf (camp-dispatch camp) (nreverse (camp-dispatch camp)))
     (check-victories camp)
     camp))
@@ -4267,7 +4304,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                                          :archives (house-discovered-archives h) :treaties (house-treaties h)
                                          :relics (house-relics h)
                                          :reforged-relics (house-reforged-relics h)
-                                         :kinship-ids (house-kinship-ids h)))
+                                         :kinship-ids (house-kinship-ids h)
+                                         :title-tier (house-title-tier h)))
                                  (camp-houses camp))
                  :cities (mapcar (lambda (c)
                                    (list :id (city-id c) :name (city-name c) :house (city-house-id c)
@@ -4340,7 +4378,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                                                :discovered-archives (getf h :archives) :treaties (getf h :treaties)
                                                :relics (getf h :relics)
                                               :reforged-relics (getf h :reforged-relics)
-                                              :kinship-ids (getf h :kinship-ids)))
+                                              :kinship-ids (getf h :kinship-ids)
+                                              :title-tier (or (getf h :title-tier) 1)))
                                  (getf pl :houses))
                  :cities (mapcar (lambda (c)
                                    (make-city :id (getf c :id) :name (getf c :name) :house-id (getf c :house)
