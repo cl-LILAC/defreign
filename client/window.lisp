@@ -424,7 +424,16 @@
                              (au:play-sfx :found)
                              (setf (status-line v) (format nil "Consolidated ~a into ~a (~d squads)!"
                                                            (s:army-name adj-ally) (s:army-name a) (length (s:army-squads a)))))))
-                   (cons "Supply Tether Lens" (lambda () (setf (lens-idx v) 1))))
+                   (let ((ahx (w:hex-at (s:camp-map camp) (s:army-q a) (s:army-r a))))
+                     (if (and ahx (or (and (eq (w:hex-terrain ahx) :river) (not (w:hex-bridge-p ahx)))
+                                      (and (member (w:hex-terrain ahx) '(:plain :forest :hill)) (not (w:hex-road-p ahx)))))
+                         (cons (if (eq (w:hex-terrain ahx) :river) "Moon Bridge (-45S)" "Pave Road (-45S)")
+                               (lambda ()
+                                 (multiple-value-bind (kind msg) (s:banner-pave-hex camp (s:army-id a))
+                                   (au:play-sfx (if kind :found :click))
+                                   (when kind (setf (dirty-3d v) t))
+                                   (setf (status-line v) msg))))
+                         (cons "Supply Tether Lens" (lambda () (setf (lens-idx v) 1))))))
                (cons "Inspect Formation (X)" (lambda () (setf (view-mode v) :inspect)))
                (cons "End Turn (WeGo)"      (lambda () (trigger-wego-turn v))))))
       ((and ct (eql (s:city-house-id ct) pid))
@@ -3876,19 +3885,27 @@
                           (format nil "~a raised Timber Palisade Camp (+20% Def HP, +14 Morale/T)!" (s:army-name a))
                           (format nil "~a struck Entrenched Camp and is ready to march." (s:army-name a))))))))
          (:tax
-          (let ((ct (s:city-at camp (cur-q v) (cur-r v)))
-                (pid (s:house-id (s:player-house camp))))
-            (when (and ct (eql (s:city-house-id ct) pid))
-              (let ((nr (s:cycle-city-tax-rate camp (s:city-id ct))))
-                (au:play-sfx :coin)
-                (setf (status-line v)
-                      (format nil "~a Tribute set to ~a (~a)."
-                              (s:city-name ct)
-                              (string-capitalize (symbol-name nr))
-                              (case nr
-                                (:heavy "+7 Coin/T, -2 Gov Loyalty/T")
-                                (:light "+4 Grain/T, -2 Coin/T, +2 Gov Loyalty/T")
-                                (t "balanced standard yields"))))))))
+          (let* ((ct (s:city-at camp (cur-q v) (cur-r v)))
+                 (a (s:army-at camp (cur-q v) (cur-r v)))
+                 (pid (s:house-id (s:player-house camp)))
+                 (show-city-p (and ct (or (null a) (focus-city-p v)))))
+            (cond
+              ((and show-city-p (eql (s:city-house-id ct) pid))
+               (let ((nr (s:cycle-city-tax-rate camp (s:city-id ct))))
+                 (au:play-sfx :coin)
+                 (setf (status-line v)
+                       (format nil "~a Tribute set to ~a (~a)."
+                               (s:city-name ct)
+                               (string-capitalize (symbol-name nr))
+                               (case nr
+                                 (:heavy "+7 Coin/T, -2 Gov Loyalty/T")
+                                 (:light "+4 Grain/T, -2 Coin/T, +2 Gov Loyalty/T")
+                                 (t "balanced standard yields"))))))
+              ((and a (eq (s:army-kind a) :banner) (eql (s:army-house-id a) pid))
+               (multiple-value-bind (kind msg) (s:banner-pave-hex camp (s:army-id a))
+                 (au:play-sfx (if kind :found :click))
+                 (when kind (setf (dirty-3d v) t))
+                 (setf (status-line v) msg))))))
          (:a
           (let ((a (s:army-at camp (cur-q v) (cur-r v))))
             (cond
