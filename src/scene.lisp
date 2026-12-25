@@ -231,11 +231,18 @@
       (r:draw-box surf *tex-wood* (+ wx 34f0) (- wy 24f0) (+ z0 8f0 wh) 4f0 4f0 64f0 122 96 68)
       (r:draw-box surf *tex-cloth* (+ wx 50f0) (- wy 24f0) (+ z0 42f0 wh wave) 30f0 4f0 22f0 cr cg cb)
       (r:sprite surf *tex-mist* wx (+ wy 48f0) (+ z0 24f0) 30f0 250 186 82 :mode :add :alpha 165)
+      ;; Winter Hearth Chimney Smoke rising peacefully above settled commandery cities
+      (when (and (eq (s:camp-season camp) :winter) (zerop (s:city-besieged-turns c)))
+        (let ((sm (mod anim-phase 2f0)))
+          (r:sprite surf *tex-mist* (- wx 14f0) (- wy 12f0) (+ z0 62f0 (* 14f0 sm)) 36f0 226 234 238 :mode :mix :alpha 120)
+          (r:sprite surf *tex-mist* (- wx 8f0)  (- wy 16f0) (+ z0 80f0 (* 12f0 (mod (+ anim-phase 1f0) 2f0))) 42f0 218 228 234 :mode :mix :alpha 95)))
       (when (s:city-wonder-p c)
         (r:sprite surf *tex-mist* wx (- wy 6f0) (+ z0 124f0) 64f0 254 218 112 :mode :add :alpha 195)))))
 
+(defparameter *army-squad-offs* '((-24f0 . -14f0) (22f0 . -14f0) (-18f0 . 18f0) (20f0 . 16f0)))
+
 (defun draw-army-3d (surf wx wy z0 a camp anim-phase)
-  "Sculpted low-poly Banner Army showing real squad types, fluttering standard & warm torches."
+  "Sculpted low-poly Banner Army showing real Era 1-4 squad types, fluttering standard & warm torches."
   (let* ((h (s:find-house camp (s:army-house-id a)))
          (col (d:culture-color (d:find-culture (s:house-culture-id h))))
          (cr (first col)) (cg (second col)) (cb (third col))
@@ -256,29 +263,41 @@
        (r:draw-cone surf *tex-cloth* wx wy (+ z0 40f0) 22f0 10f0 218 204 176)
        (r:draw-box surf *tex-cloth* (+ wx 32f0) (+ wy 10f0) z0 10f0 10f0 22f0 cr cg cb)
        (r:draw-box surf *tex-skin*  (+ wx 32f0) (+ wy 10f0) (+ z0 22f0) 8f0 8f0 8f0 220 190 156))
-      ;; Banner Army (distinct squad silhouettes + raised spears + tall banner + flickering torch)
+      ;; Banner Army (distinct Era 1-4 squad silhouettes + raised spears + tall banner + flickering torch)
       (t
-       (let ((sq (s:army-squads a))
-             (offs '((-24f0 . -14f0) (22f0 . -14f0) (-18f0 . 18f0) (20f0 . 16f0))))
-         (loop for uid in sq for off in offs
+       (let ((sq (s:army-squads a)))
+         (loop for uid in sq for off in *army-squad-offs*
                for ud = (or (d:find-unit uid) (first d:*unit-defs*))
+               for era = (d:unit-era ud)
                for sx = (+ wx (car off)) for sy = (+ wy (cdr off)) do
            (case (d:unit-arm ud)
              (:cavalry
-              (r:draw-box surf *tex-wood*  sx sy z0 24f0 10f0 14f0 132 98 68)
+              (r:draw-box surf *tex-wood*  sx sy z0 24f0 10f0 14f0
+                          (if (>= era 2) 144 132) (if (>= era 2) 148 98) (if (>= era 2) 156 68))
               (r:draw-box surf *tex-cloth* sx sy (+ z0 14f0) 10f0 10f0 16f0 cr cg cb)
               (r:draw-box surf *tex-skin*  sx sy (+ z0 30f0) 7f0 7f0 7f0 218 188 154))
              (:siege
-              (r:draw-box surf *tex-wood* sx sy z0 26f0 16f0 20f0 130 96 64)
-              (r:draw-cone surf *tex-roof* sx sy (+ z0 20f0) 16f0 10f0 84 68 52))
+              (if (eq uid :bombard)
+                  (progn
+                    (r:draw-box surf *tex-wood* sx sy z0 24f0 14f0 9f0 118 84 52)
+                    (r:draw-box surf *tex-rock* (+ sx 4f0) sy (+ z0 9f0) 26f0 9f0 9f0 198 158 76)
+                    (r:sprite surf *tex-mist* (+ sx 18f0) sy (+ z0 14f0) 16f0 255 178 68 :mode :add :alpha 175))
+                  (progn
+                    (r:draw-box surf *tex-wood* sx sy z0 26f0 16f0 20f0 130 96 64)
+                    (r:draw-cone surf *tex-roof* sx sy (+ z0 20f0) 16f0 10f0 84 68 52))))
              (:ritualist
               (r:draw-box surf *tex-cloth* sx sy z0 12f0 12f0 26f0 72 136 122)
-              (r:draw-cone surf *tex-cloth* sx sy (+ z0 26f0) 9f0 12f0 46 54 56))
+              (r:draw-cone surf *tex-cloth* sx sy (+ z0 26f0) 9f0 12f0 46 54 56)
+              (when (>= era 3)
+                (r:sprite surf *tex-mist* sx sy (+ z0 42f0) 22f0 136 244 218 :mode :add :alpha 185)))
              (t
               (r:draw-box surf *tex-cloth* sx sy z0 13f0 13f0 24f0 cr cg cb)
+              (when (>= era 3)
+                (r:draw-box surf *tex-rock* sx sy (+ z0 10f0) 14f0 14f0 8f0 224 186 92))
               (r:draw-box surf *tex-skin*  sx sy (+ z0 24f0) 9f0 9f0 9f0 220 190 156)
-              ;; Shield + upright spear
-              (r:draw-box surf *tex-stone* (+ sx 7f0) sy (+ z0 6f0) 4f0 11f0 16f0 176 154 112)
+              ;; Shield + upright spear/pike
+              (r:draw-box surf *tex-stone* (+ sx 7f0) sy (+ z0 6f0) 4f0 11f0 16f0
+                          (if (>= era 3) 212 176) (if (>= era 3) 184 154) (if (>= era 3) 104 112))
               (r:draw-box surf *tex-wood*  (- sx 7f0) sy (+ z0 4f0) 2f0 2f0 42f0 146 120 84)))))
        ;; Tall command standard + warm flickering torch sprite
        (r:draw-box surf *tex-wood* wx wy z0 5f0 5f0 82f0 118 92 66)
@@ -333,11 +352,17 @@
   "Lightweight 3D atmospheric weather particles (spring rain, autumn leaves, winter snow)."
   (case season
     (:spring
-     (dotimes (i 16)
+     (dotimes (i 14)
        (let* ((px (+ cx (- (mod (* (+ i 3) 271) 1400) 700)))
               (py (+ cy (- (mod (* (+ i 7) 193) 1200) 600)))
               (pz (- 420f0 (mod (+ (* i 43) (* anim-phase 260f0)) 380f0))))
-         (r:streak surf *tex-ice* px py pz (+ px 14f0) py (- pz 36f0) 3f0 2f0 184 218 214 :mode :mix :alpha 110))))
+         (r:streak surf *tex-ice* px py pz (+ px 14f0) py (- pz 36f0) 3f0 2f0 184 218 214 :mode :mix :alpha 105)))
+     ;; Delicate drifting Spring peach-blossom petals!
+     (dotimes (i 8)
+       (let* ((px (+ cx (- (mod (+ (* i 313) (round (* anim-phase 62f0))) 1400) 700)))
+              (py (+ cy (- (mod (* (+ i 13) 227) 1200) 600)))
+              (pz (- 340f0 (mod (+ (* i 47) (* anim-phase 48f0)) 300f0))))
+         (r:sprite surf *tex-mist* px py pz 13f0 246 196 206 :mode :mix :alpha 175))))
     (:autumn
      (dotimes (i 16)
        (let* ((px (+ cx (- (mod (+ (* i 239) (round (* anim-phase 95f0))) 1400) 700)))
@@ -568,7 +593,9 @@
                         (:terraced-farm
                          (r:draw-box surf *tex-wood* (- wx 22f0) (- wy 12f0) z1 24f0 18f0 16f0 168 134 86)
                          (r:draw-cone surf *tex-roof* (- wx 22f0) (- wy 12f0) (+ z1 16f0) 20f0 12f0 96 78 52)
-                         (r:draw-box surf *tex-wheat* (+ wx 18f0) (+ wy 12f0) z1 22f0 16f0 9f0 222 192 106))
+                         (r:draw-box surf *tex-wheat* (+ wx 18f0) (+ wy 12f0) z1 22f0 16f0 9f0 222 192 106)
+                         (when (eq season :autumn)
+                           (r:sprite surf *tex-mist* (- wx 22f0) (- wy 12f0) (+ z1 30f0) 22f0 252 196 92 :mode :add :alpha 170)))
                         (:watchtower
                          (r:draw-box surf *tex-stone* wx wy z1 28f0 28f0 20f0 176 168 150)
                          (r:draw-box surf *tex-wood* wx wy (+ z1 20f0) 22f0 22f0 38f0 144 114 82)
