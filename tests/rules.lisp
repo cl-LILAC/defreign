@@ -142,6 +142,15 @@
     (check "valid-tile-build-p rejects city center hex and accepts ring plain for farm"
            (and (not (s:valid-tile-build-p camp (s:city-id cap) :terraced-farm (s:city-q cap) (s:city-r cap)))
                 (some (lambda (hx) (s:valid-tile-build-p camp (s:city-id cap) :watchtower (w:hex-q hx) (w:hex-r hx)))
-                      (w:hex-ring-within wm (s:city-q cap) (s:city-r cap) 2))))))
+                      (w:hex-ring-within wm (s:city-q cap) (s:city-r cap) 2)))))
+
+  ;; 12. M4 Tech Prereq Gating, Dynastic Score & Smart Cultural Rival Expansion
+  (check "set-active-research enforces tech prerequisites (Crown of Silent Star gated)"
+         (not (s:set-active-research camp (s:house-id ph) :crown-of-silent-star)))
+  (check "house-score computes positive Dynastic Score"
+         (> (s:house-score camp ph) 100))
+  (let ((rep40 (defreign.harness:run-bot-campaign :seed 4242 :max-turns 45)))
+    (check "Cultural Rival AI settles continent beyond starter cities (>= 10 total cities by Turn 45)"
+           (>= (getf rep40 :total-cities) 10))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
