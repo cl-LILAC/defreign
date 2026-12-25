@@ -1454,4 +1454,35 @@
                     (not (null (s:officer-oath-ids top)))
                     (>= (s:house-lore ph) (+ l0 42))))))))
 
+(let* ((camp (s:make-campaign* :seed 14501))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (rh (find-if-not #'s:house-player-p (s:camp-houses camp)))
+       (rid (s:house-id rh))
+       (rc1 (first (s:house-cities camp rid)))
+       (rc2 (find-if (lambda (c) (and (/= (s:city-house-id c) pid) (/= (s:city-house-id c) rid)))
+                     (s:camp-cities camp))))
+  (s:found-city camp (s:army-id (find :settler (s:house-armies camp pid) :key #'s:army-kind)))
+  ;; Give rival a second city with a wavering Governor so repeated Spy Rumor subverts & defects it!
+  (setf (s:city-house-id rc2) rid
+        (s:house-coin ph) 900)
+  (let ((gov2 (and (s:city-governor-id rc2) (s:find-officer camp (s:city-governor-id rc2))))
+        (spy  (first (s:house-officers camp pid))))
+    (setf (s:officer-gui spy) 95
+          (s:officer-traits spy) '(:ambusher))
+    (when gov2 (setf (s:officer-loyalty gov2) 45))
+    (let ((saw-sub nil) (saw-def nil))
+      (dotimes (k 5)
+        (multiple-value-bind (st msg) (s:dispatch-spy-rumor camp rid)
+          (declare (ignore msg))
+          (when (eq st :subverted) (setf saw-sub t))
+          (when (eq st :defected)  (setf saw-def t) (return))))
+      (check "Spy Intrigue scouts rival city, erodes Governor Loyalty & triggers City Defection when Loyalty < 32"
+             (and rc1 rc2 gov2
+                  (or saw-sub saw-def)
+                  saw-def
+                  (eql (s:city-house-id rc2) pid)
+                  (eql (s:officer-house-id gov2) pid)
+                  (logtest (ash 1 pid) (w:hex-explored (w:hex-at (s:camp-map camp) (s:city-q rc2) (s:city-r rc2)))))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
