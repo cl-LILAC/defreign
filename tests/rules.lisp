@@ -893,6 +893,19 @@
                          (eq (b:battle-captured-p bw) (b:battle-captured-p bs)))
               (setf all-exact nil))))
         (check "100 Era IV combined-arms battles (4 arenas) are 100% bit-identical Watch == Instant Skip" all-exact))
+
+      ;; 57. P73 War Council Live Formation Swap (cached fdef + squad slot reposition + Watch == Skip)
+      (let ((bw (b:make-battle* :seed 8181 :arena :field :att-formation :crane-wing :def-formation :iron-wedge))
+            (bs (b:make-battle* :seed 8181 :arena :field :att-formation :crane-wing :def-formation :iron-wedge)))
+        (b:set-battle-formation bw :att :tortoise-shell)
+        (b:set-battle-formation bs :att :tortoise-shell)
+        (loop until (b:battle-done-p bw) do (b:step-battle bw))
+        (b:resolve-battle-instant bs)
+        (check "set-battle-formation updates cached formation def & squad slots bit-identically"
+               (and (eq (b:battle-att-formation bw) :tortoise-shell)
+                    (eq (b:battle-winner bw) (b:battle-winner bs))
+                    (= (b:battle-tick bw) (b:battle-tick bs))
+                    (= (b:battle-att-morale bw) (b:battle-att-morale bs)))))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

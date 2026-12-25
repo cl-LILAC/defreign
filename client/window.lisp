@@ -1458,14 +1458,31 @@
                             (:win  "COUNTER ADVANTAGE (+18% ATK!)")
                             (:lose "COUNTERED BY FOE (-18%!)")
                             (:even "EVEN TACTICAL MATCHUP"))))
-             ;; Formation Description, Arena Tactical Tip & Live 2D Tactical Formation Blueprint Map!
+             ;; Formation Description, Live Battlefield Modifiers & 2D Tactical Formation Blueprint Map!
              (put c (+ bx 22) (+ by 214) +jade+ (d:formation-summary att-f))
-             (put c (+ bx 22) (+ by 232) +muted+
-                  (case (b:battle-arena bat)
-                    (:siege "Siege Intel: Bombards & Trebuchets breach gates from standoff; high-Guile Generals take captives.")
-                    (:ford  "Ford Intel: River-Barge & Crane Wing anchor bridge chokepoints; Wind-Fire breaks packed ranks.")
-                    (:water "Boarding Intel: Twin War-Junks force close-deck melee; Fire-Lancers & Guard infantry dominate.")
-                    (t      "Field Intel: Match Formation counter (+18% ATK) — Valor drives mid-battle 1v1 Officer Duels!")))
+             (let* ((near-fort-p
+                      (and cl (let* ((def-hid (or (and def-a (s:army-house-id def-a))
+                                                  (and (s:clash-city-id cl)
+                                                       (let ((dc (s:find-city camp (s:clash-city-id cl))))
+                                                         (and dc (s:city-house-id dc)))))))
+                                (and def-hid
+                                     (some (lambda (fhx)
+                                             (and (eq (w:hex-improvement fhx) :frontier-fort)
+                                                  (eql (w:hex-owner fhx) def-hid)))
+                                           (w:hex-ring-within (s:camp-map camp) (s:clash-q cl) (s:clash-r cl) 1))))))
+                    (mod-parts
+                      (remove nil
+                              (list (when (eq (b:battle-arena bat) :siege)
+                                      (format nil "Citadel Gate ~d HP" (round (b:battle-gate-max-hp bat))))
+                                    (when near-fort-p "Frontier Fort (+15% Def HP)")
+                                    (when (< (b:battle-att-morale bat) 90f0) "Low Supply Morale")
+                                    (when (eq (b:battle-arena bat) :ford) "Bridge Chokepoint")
+                                    (when (eq (b:battle-arena bat) :water) "Deck Boarding Melee"))))
+                    (intel-txt
+                      (if mod-parts
+                          (format nil "Field Modifiers: ~{~a~^ · ~}" mod-parts)
+                          "Field Intel: Match Formation counter (+18% ATK) — Valor drives mid-battle 1v1 Officer Duels!")))
+               (put c (+ bx 22) (+ by 232) (if near-fort-p +gold+ +muted+) intel-txt))
              (put c (+ bx 22) (+ by 254) +gold+ "YOUR SQUADS:")
              (put c (+ bx bw -252) (+ by 254) +rival+ "ENEMY SQUADS:")
              (let ((asq (remove-if-not (lambda (u) (eq (b:bsquad-side u) :att)) (b:battle-squads bat)))
@@ -1496,10 +1513,20 @@
                    (let ((px (+ fcx (round (* (- (car sl)) 0.42f0))))
                          (py (+ fcy (round (* (cdr sl) 0.36f0)))))
                      (canvas-fill-rect c (- px 4) (- py 4) 8 8 +rival+)))))))
-         ;; Bottom Prep Action Controls
-         (canvas-fill-rect c (+ bx 16) (+ by bh -60) (- bw 32) 1 +inner+)
-         (put c (+ bx 22) (+ by bh -50) +jade+ "[Q/E or Left/Right] Switch Formation   ·   [W/S] Cycle Battle Ritual")
-         (put c (+ bx 22) (+ by bh -26) +gold+ "[A / Space] Sound War Horn & Watch 3D Auto-Battle      [X] Instant Skip (Bit-Identical)")))
+         ;; Bottom Prep Action Controls (with clickable Watch / Skip buttons!)
+         (canvas-fill-rect c (+ bx 16) (+ by bh -64) (- bw 32) 1 +inner+)
+         (put c (+ bx 22) (+ by bh -56) +jade+ "[Q/E or Left/Right] Switch Formation   ·   [W/S or R] Cycle Battle Ritual")
+         (let* ((btn-y (+ by bh -34))
+                (w1 364) (w2 268)
+                (x1 (+ bx 20))
+                (x2 (+ bx bw (- w2) -20)))
+           (lacquer-box c x1 btn-y w1 26 +lacquer+)
+           (put c (+ x1 16) (+ btn-y 4) +gold+ "[A / Space] Watch 3D Auto-Battle")
+           (lacquer-box c x2 btn-y w2 26 +panel+)
+           (put c (+ x2 16) (+ btn-y 4) +ink+ "[X] Instant Skip (Exact)")
+           (setf (modal-rects v)
+                 (list (list x1 btn-y (+ x1 w1) (+ btn-y 26) :clash-prompt :a)
+                       (list x2 btn-y (+ x2 w2) (+ btn-y 26) :clash-prompt :x))))))
       (:battle-result
        (let* ((rep (battle-report v))
               (win-p (and rep (eq (getf rep :winner) :attacker)))
@@ -2050,12 +2077,12 @@
               (let* ((ids (mapcar #'d:formation-id d:*formations*))
                      (pos (or (position (b:battle-att-formation bat) ids) 0))
                      (nxt (nth (mod (+ pos (if (member act '(:lb :left)) (1- (length ids)) 1)) (length ids)) ids)))
-                (setf (b:battle-att-formation bat) nxt)
+                (b:set-battle-formation bat :att nxt)
                 (let ((aa (s:find-army camp (s:clash-att-army-id cl))))
                   (when aa (setf (s:army-formation aa) nxt)))
                 (au:play-sfx :click)
                 (setf (dirty-3d v) t))))
-           ((:up :down)
+           ((:up :down :rt)
             (when bat
               (let* ((ids (cons nil (mapcar #'d:ritual-id d:*rituals*)))
                      (pos (or (position (b:battle-att-ritual bat) ids) 0))
@@ -2561,8 +2588,8 @@
        (setf (drag-orbit-p v) (eql state 1)
              (drag-last-x v) sx (drag-last-y v) sy)
        t)
-      ;; Left click on Radial Wedges, City Build Queue rows, Court Decree cards, Setup or Save Slots!
-      ((and (eql state 1) (member button '(272 1)) (member (view-mode v) '(:radial :city-build :dilemma :new-campaign :save-slots)))
+      ;; Left click on Radial Wedges, City Build Queue rows, Court Decree cards, War Council, Setup or Save Slots!
+      ((and (eql state 1) (member button '(272 1)) (member (view-mode v) '(:radial :city-build :dilemma :clash-prompt :new-campaign :save-slots)))
        (let ((hit (find-if (lambda (r)
                              (and (eq (fifth r) (view-mode v))
                                   (<= (first r) sx (third r))
@@ -2574,6 +2601,7 @@
                  (:radial       (setf (radial-idx v) (sixth hit)) (handle-action v :a))
                  (:city-build   (setf (build-idx v) (sixth hit))  (handle-action v :a))
                  (:dilemma      (handle-action v (if (eq (sixth hit) :a) :a :b)))
+                 (:clash-prompt (handle-action v (sixth hit)))
                  (:new-campaign (setf (setup-culture-idx v) (sixth hit)) (au:play-sfx :click) (ui-invalidate v))
                  (:save-slots   (setf (save-slot-idx v) (sixth hit)) (au:play-sfx :click) (ui-invalidate v)))
                t)
