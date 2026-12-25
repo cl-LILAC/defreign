@@ -1299,9 +1299,17 @@
                   (format nil "Techs Mastered: ~d · Archives: ~d/9" (length (s:house-techs ph)) arch-done))
              (put c (+ cx-card 18) (+ cy-card 268) +ink+
                   (format nil "Relics: ~d/6 · Allies/Vassals: ~d" (length (s:house-relics ph)) my-allies))
-             (put c (+ cx-card 18) (+ cy-card 292) +gold+
+             (let ((deps (remove nil (list (when (s:house-has-deposit-p camp pid :iron) "Iron")
+                                           (when (s:house-has-deposit-p camp pid :horses) "Horses")
+                                           (when (s:house-has-deposit-p camp pid :salt-silk) "Silk")
+                                           (when (s:house-has-deposit-p camp pid :ley-stone) "Ley")))))
+               (put c (+ cx-card 18) (+ cy-card 288) (if deps +jade+ +muted+)
+                    (if deps
+                        (format nil "Deposits: ~{~a~^ · ~}" deps)
+                        "Deposits: None (Claim on :yields)")))
+             (put c (+ cx-card 18) (+ cy-card 308) +gold+
                   (format nil "DYNASTIC SCORE: ~d" (s:house-score camp ph)))
-             (put c (+ cx-card 18) (+ cy-card 318) +muted+
+             (put c (+ cx-card 18) (+ cy-card 328) +muted+
                   (format nil "Era: ~a · Seed ~d"
                           (let ((n (length (s:house-techs ph))))
                             (cond ((>= n 36) "IV Black Powder")
