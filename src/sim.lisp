@@ -195,17 +195,17 @@
      (if (some #'city-granary-p (house-cities camp (house-id h))) 1 0)))
 
 (defun city-port-blockaded-p (camp c)
-  "T when Port City C has an embarked hostile Banner Army within 2 hexes choking maritime trade."
+  "Zero-alloc predicate: T when Port City C has an embarked hostile Banner Army within 2 hexes."
   (when (and c (city-port-p c))
     (let ((cid (city-house-id c))
           (cq (city-q c)) (cr (city-r c)))
-      (some (lambda (a)
-              (and (army-embarked-p a)
+      (dolist (a (camp-armies camp) nil)
+        (when (and (army-embarked-p a)
                    (eq (army-kind a) :banner)
                    (not (eql (army-house-id a) cid))
                    (not (member (house-treaty-with camp cid (army-house-id a)) '(:alliance :vassal)))
-                   (<= (w:hex-distance cq cr (army-q a) (army-r a)) 2)))
-            (camp-armies camp)))))
+                   (<= (w:hex-distance cq cr (army-q a) (army-r a)) 2))
+          (return t))))))
 
 (defun house-vision-range (h)
   (+ 3
