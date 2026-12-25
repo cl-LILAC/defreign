@@ -555,6 +555,15 @@
         (status-line v) (format nil "WeGo Playback · Year ~d ~a..." (s:camp-year (camp v)) (d:season-label (s:camp-season (camp v)))))
   (ui-invalidate v))
 
+(defun officer-emperor-crown-p (camp off)
+  "True when OFF wears the Sovereign Imperial Jade Mianguan Crown (Emperor Tier 4 house ruler/Grand Marshal)."
+  (let ((oh (and off (s:find-house camp (s:officer-house-id off)))))
+    (and oh
+         (null (s:officer-captive-by off))
+         (>= (s:house-title-tier oh) 4)
+         (or (>= (s:officer-rank off) 2)
+             (eq off (first (s:house-officers camp (s:house-id oh))))))))
+
 (defun paint-side-drawer (v c x y w h)
   (let* ((camp (camp v)) (q (cur-q v)) (r (cur-r v))
          (a (s:army-at camp q r)) (ct (s:city-at camp q r))
@@ -595,7 +604,8 @@
          (unless (eq (bust-for v) off)
            (setf (bust-for v) off)
            (sc:render-officer-bust-3d (surf-bust v) off :yaw 0.30f0
-                                      :culture-id (let ((oh (s:find-house camp (s:officer-house-id off)))) (and oh (s:house-culture-id oh))))
+                                      :culture-id (let ((oh (s:find-house camp (s:officer-house-id off)))) (and oh (s:house-culture-id oh)))
+                                      :emperor-p (officer-emperor-crown-p camp off))
            (upload-surface (surf-bust v) (stage-bust v)))
          (rotk-bust-alcove c (+ x 14) row 98 108)
          (blit-nearest c (stage-bust v) (surf-bust v) (+ x 17) (+ row 3) 92 102)
@@ -783,7 +793,8 @@
          (unless (eq (bust-for v) off)
            (setf (bust-for v) off)
            (sc:render-officer-bust-3d (surf-bust v) off :yaw -0.26f0
-                                      :culture-id (let ((oh (s:find-house camp (s:officer-house-id off)))) (and oh (s:house-culture-id oh))))
+                                      :culture-id (let ((oh (s:find-house camp (s:officer-house-id off)))) (and oh (s:house-culture-id oh)))
+                                      :emperor-p (officer-emperor-crown-p camp off))
            (upload-surface (surf-bust v) (stage-bust v)))
          (rotk-bust-alcove c (+ x 14) row 98 108)
          (blit-nearest c (stage-bust v) (surf-bust v) (+ x 17) (+ row 3) 92 102)
@@ -1832,7 +1843,8 @@
                  (setf (bust-for v) sel-o)
                  (sc:render-officer-bust-3d (surf-bust v) sel-o :yaw 0.25f0
                                             :culture-id (and sel-oh (s:house-culture-id sel-oh))
-                                            :reforged-p reforged-p)
+                                            :reforged-p reforged-p
+                                            :emperor-p (officer-emperor-crown-p camp sel-o))
                  (upload-surface (surf-bust v) (stage-bust v)))
                (rotk-bust-alcove c (+ cx-card 14) (+ cy-card 14) 98 108)
                (blit-nearest c (stage-bust v) (surf-bust v) (+ cx-card 17) (+ cy-card 17) 92 102)
@@ -2052,7 +2064,8 @@
                        (unless (eq (bust-foe-for v) r-off)
                          (setf (bust-foe-for v) r-off)
                          (sc:render-officer-bust-3d (surf-bust v) r-off :yaw -0.25f0
-                                                    :culture-id (s:house-culture-id sel-h))
+                                                    :culture-id (s:house-culture-id sel-h)
+                                                    :emperor-p (officer-emperor-crown-p camp r-off))
                          (upload-surface (surf-bust v) (stage-bust-foe v)))
                        (rotk-bust-alcove c (+ cx-card 14) (+ cy-card 14) 98 108)
                        (blit-nearest c (stage-bust-foe v) (surf-bust v) (+ cx-card 17) (+ cy-card 17) 92 102))
@@ -2909,7 +2922,8 @@
                (unless (eq (bust-for v) att-o)
                  (setf (bust-for v) att-o)
                  (sc:render-officer-bust-3d (surf-bust v) att-o :yaw 0.30f0
-                                            :culture-id (let ((oh (s:find-house camp (s:officer-house-id att-o)))) (and oh (s:house-culture-id oh))))
+                                            :culture-id (let ((oh (s:find-house camp (s:officer-house-id att-o)))) (and oh (s:house-culture-id oh)))
+                                            :emperor-p (officer-emperor-crown-p camp att-o))
                  (upload-surface (surf-bust v) (stage-bust v)))
                (rotk-bust-alcove c (+ bx 18) (+ by 44) 98 108)
                (blit-nearest c (stage-bust v) (surf-bust v) (+ bx 21) (+ by 47) 92 102))
@@ -2918,7 +2932,8 @@
                (unless (eq (bust-foe-for v) def-o)
                  (setf (bust-foe-for v) def-o)
                  (sc:render-officer-bust-3d (surf-bust v) def-o :yaw -0.30f0
-                                            :culture-id (let ((oh (s:find-house camp (s:officer-house-id def-o)))) (and oh (s:house-culture-id oh))))
+                                            :culture-id (let ((oh (s:find-house camp (s:officer-house-id def-o)))) (and oh (s:house-culture-id oh)))
+                                            :emperor-p (officer-emperor-crown-p camp def-o))
                  (upload-surface (surf-bust v) (stage-bust-foe v)))
                (rotk-bust-alcove c (+ bx bw -116) (+ by 44) 98 108)
                (blit-nearest c (stage-bust-foe v) (surf-bust v) (+ bx bw -113) (+ by 47) 92 102))
@@ -3196,7 +3211,8 @@
                (unless (eq (bust-for v) att-o)
                  (setf (bust-for v) att-o)
                  (sc:render-officer-bust-3d (surf-bust v) att-o :yaw 0.28f0
-                                            :culture-id (let ((oh (s:find-house camp (s:officer-house-id att-o)))) (and oh (s:house-culture-id oh))))
+                                            :culture-id (let ((oh (s:find-house camp (s:officer-house-id att-o)))) (and oh (s:house-culture-id oh)))
+                                            :emperor-p (officer-emperor-crown-p camp att-o))
                  (upload-surface (surf-bust v) (stage-bust v)))
                (rotk-bust-alcove c (+ bx 18) (+ by 48) 98 108)
                (blit-nearest c (stage-bust v) (surf-bust v) (+ bx 21) (+ by 51) 92 102))
@@ -3205,7 +3221,8 @@
                (unless (eq (bust-foe-for v) def-o)
                  (setf (bust-foe-for v) def-o)
                  (sc:render-officer-bust-3d (surf-bust v) def-o :yaw -0.28f0
-                                            :culture-id (let ((oh (s:find-house camp (s:officer-house-id def-o)))) (and oh (s:house-culture-id oh))))
+                                            :culture-id (let ((oh (s:find-house camp (s:officer-house-id def-o)))) (and oh (s:house-culture-id oh)))
+                                            :emperor-p (officer-emperor-crown-p camp def-o))
                  (upload-surface (surf-bust v) (stage-bust-foe v)))
                (rotk-bust-alcove c (+ bx bw -116) (+ by 48) 98 108)
                (blit-nearest c (stage-bust-foe v) (surf-bust v) (+ bx bw -113) (+ by 51) 92 102))
@@ -3431,7 +3448,8 @@
              (unless (eq (bust-for v) hero)
                (setf (bust-for v) hero)
                (sc:render-officer-bust-3d (surf-bust v) hero :yaw 0.24f0
-                                          :culture-id (s:house-culture-id ph))
+                                          :culture-id (s:house-culture-id ph)
+                                          :emperor-p (officer-emperor-crown-p camp hero))
                (upload-surface (surf-bust v) (stage-bust v)))
              (rotk-bust-alcove c (+ bx 20) top-y 106 118)
              (blit-nearest c (stage-bust v) (surf-bust v) (+ bx 23) (+ top-y 3) 100 112))
@@ -3709,7 +3727,8 @@
            (unless (eq (bust-for v) speaker)
              (setf (bust-for v) speaker)
              (sc:render-officer-bust-3d (surf-bust v) speaker :yaw 0.28f0
-                                        :culture-id (and sp-house (s:house-culture-id sp-house)))
+                                        :culture-id (and sp-house (s:house-culture-id sp-house))
+                                        :emperor-p (officer-emperor-crown-p camp speaker))
              (upload-surface (surf-bust v) (stage-bust v)))
            (rotk-bust-alcove c (+ px 4) (+ py 4) (- pw 8) (- ph-box 4))
            (blit-nearest c (stage-bust v) (surf-bust v) (+ px 7) (+ py 7) (- pw 14) (- ph-box 10))
