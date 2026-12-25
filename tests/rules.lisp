@@ -930,6 +930,21 @@
           (s:apply-battle-outcome lcamp cl)
           (check "Emergency Garrison Levy spends 140C & reinforces Banner; battle victory boosts officer Loyalty"
                  (and lev (= c1 160) (= sq1 (1+ sq0)) (>= (s:officer-loyalty gen) 74)))))
+
+      ;; 59. P77 Mutual Defense Alliance Pact Activation (Single-Hop, No Cascade)
+      (let* ((mcamp (s:make-campaign* :seed 20261224))
+             (ph (s:player-house mcamp))
+             (pid (s:house-id ph))
+             (rivals (remove-if #'s:house-player-p (s:camp-houses mcamp)))
+             (ally (first rivals))
+             (foe  (second rivals)))
+        (s:set-treaty mcamp pid (s:house-id ally) :alliance)
+        (s:set-treaty mcamp (s:house-id ally) (s:house-id foe) :peace)
+        ;; Foe declares war on Player -> Sworn Ally immediately enters :war against Foe!
+        (s:set-treaty mcamp (s:house-id foe) pid :war)
+        (check "Sworn Alliance triggers Mutual Defense Pact cleanly when Ally is attacked"
+               (and (eq (s:house-treaty-with mcamp (s:house-id ally) (s:house-id foe)) :war)
+                    (some (lambda (m) (search "ALLIANCE HONORED!" m)) (s:camp-dispatch mcamp)))))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
