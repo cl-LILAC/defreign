@@ -9,8 +9,8 @@
    :officer :officer-id :officer-name :officer-house-id :officer-age :officer-max-age
    :officer-cmd :officer-val :officer-gui :officer-stw :officer-loyalty :officer-ambition
    :officer-traits :officer-relic :officer-city-id :officer-army-id :officer-captive-by :officer-bust-seed
-   :officer-wins :officer-duels :officer-sieges :officer-oath-ids :officer-rank :officer-rank-title :officer-veteran-tier :officer-epithet :maybe-evolve-officer-mastery
-   :forge-sworn-oath :host-oath-banquet :mentor-officer :promote-officer :army-oath-bonus-p
+   :officer-wins :officer-duels :officer-sieges :officer-oath-ids :officer-rival-id :officer-rank :officer-rank-title :officer-veteran-tier :officer-epithet :maybe-evolve-officer-mastery
+   :forge-sworn-oath :forge-officer-rivalry :officers-nemesis-p :host-oath-banquet :mentor-officer :promote-officer :army-oath-bonus-p
    :predict-governor-build :governor-trait-perk-summary :army-combat-power :house-military-power :house-has-tech-p
    :city :city-id :city-name :city-house-id :city-q :city-r :city-pop :city-wall-level
    :city-granary-p :city-academy-p :city-port-p :city-wonder-p :city-wonder-turns
@@ -68,7 +68,8 @@
   (duels 0 :type fixnum)
   (sieges 0 :type fixnum)
   (rank 0 :type fixnum)
-  (oath-ids nil :type list))
+  (oath-ids nil :type list)
+  (rival-id nil))
 
 (defstruct city
   (id 0 :type fixnum)
@@ -3402,6 +3403,29 @@ Returns newly awakened trait keyword or NIL."
            (record-chronicle camp :city msg))))
       gained)))
 
+(defun officers-nemesis-p (o1 o2)
+  "T when O1 and O2 are linked as Sworn Nemesis Rivals (+8% Battle ATK & +8 Duel VAL when clashing)."
+  (and o1 o2 (officer-rival-id o1) (eql (officer-rival-id o1) (officer-id o2)) t))
+
+(defun forge-officer-rivalry (camp o1-id o2-id)
+  "Link two opposing-house officers as RotK X Sworn Nemesis Rivals after a dramatic clash or duel."
+  (let ((o1 (find-officer camp o1-id))
+        (o2 (find-officer camp o2-id)))
+    (when (and o1 o2
+               (not (eql o1-id o2-id))
+               (not (eql (officer-house-id o1) (officer-house-id o2)))
+               (not (eql (officer-rival-id o1) o2-id)))
+      (setf (officer-rival-id o1) o2-id
+            (officer-rival-id o2) o1-id)
+      (let* ((h1 (find-house camp (officer-house-id o1)))
+             (h2 (find-house camp (officer-house-id o2)))
+             (msg (format nil "NEMESIS RIVALRY! ~a & ~a swore a blood-feud across the lines (+8% ATK & +8 Duel VAL)!"
+                          (officer-name o1) (officer-name o2))))
+        (when (or (and h1 (house-player-p h1)) (and h2 (house-player-p h2)))
+          (push msg (camp-dispatch camp))
+          (record-chronicle camp :duel msg))
+        t))))
+
 (defun forge-sworn-oath (camp o1-id o2-id)
   "Forge a Sworn Brotherhood Oath between two same-house officers (+6 Loyalty each, +10% battle cohesion)."
   (let ((o1 (find-officer camp o1-id))
@@ -3609,9 +3633,10 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                        (append (list inf inf rng)
                                (when (>= (city-wall-level def-c) 2) (list inf))
                                (when (>= (city-pop def-c) 6) (list rng))))))
-         ;; Apply Canon, Lost Archive, Officer Trait, Ambush Surprise, Watchtower Beacon & Sworn Oath modifiers deterministically!
+         ;; Apply Canon, Lost Archive, Officer Trait, Ambush Surprise, Watchtower Beacon, Nemesis Rivalry & Sworn Oath modifiers!
          (att-oath-p (army-oath-bonus-p camp att-a))
          (def-oath-p (and def-a (army-oath-bonus-p camp def-a)))
+         (nemesis-p  (officers-nemesis-p ag dg))
          (def-beacon-p (hex-watchtower-beacon-p camp (house-id dh) q r))
          (ambush-p (and (not def-c) (not def-beacon-p) (army-ambush-ready-p camp att-a)))
          (att-hp-m (* (if (house-has-tech-p ah :blood-bronze-plates) 1.15f0 1.0f0)
@@ -3648,6 +3673,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                        (if (and ag (>= (officer-rank ag) 2)) 1.06f0 1.0f0)
                        (case (officer-veteran-tier ag) (2 1.08f0) (1 1.04f0) (t 1.0f0))
                        (if ambush-p 1.10f0 1.0f0)
+                       (if nemesis-p 1.08f0 1.0f0)
                        (if att-oath-p 1.10f0 1.0f0)))
          (def-atk-m (* (if (and (eq arena :water) (house-has-tech-p dh :deep-water-fleets)) 1.15f0 1.0f0)
                        (if (and (eq arena :ford) (house-has-tech-p dh :river-ambush-lore)) 1.10f0 1.0f0)
@@ -3659,6 +3685,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                        (if (and dg (>= (officer-rank dg) 2)) 1.06f0 1.0f0)
                        (case (officer-veteran-tier dg) (2 1.08f0) (1 1.04f0) (t 1.0f0))
                        (if def-beacon-p 1.08f0 1.0f0)
+                       (if nemesis-p 1.08f0 1.0f0)
                        (if def-oath-p 1.10f0 1.0f0)))
          (att-shock (+ (if (house-has-tech-p ah :eclipsed-banners) 10f0 0f0)
                        (if (house-has-tech-p ah :star-cartography) 4f0 0f0)
@@ -3699,8 +3726,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
      :def-squads def-sq
      :att-cmd (min 115 (+ (if ag (officer-cmd ag) 60) lt-cmd-a))
      :def-cmd (min 115 (+ (if dg (officer-cmd dg) 62) lt-cmd-d))
-     :att-val (min 115 (+ (if ag (officer-val ag) 60) lt-val-a (if (officer-has-trait-p ag :proud) 8 0) (if (officer-has-trait-p ag :peerless-duelist) 6 0)))
-     :def-val (min 115 (+ (if dg (officer-val dg) 60) lt-val-d (if (officer-has-trait-p dg :proud) 8 0) (if (officer-has-trait-p dg :peerless-duelist) 6 0)))
+     :att-val (min 115 (+ (if ag (officer-val ag) 60) lt-val-a (if (officer-has-trait-p ag :proud) 8 0) (if (officer-has-trait-p ag :peerless-duelist) 6 0) (if nemesis-p 8 0)))
+     :def-val (min 115 (+ (if dg (officer-val dg) 60) lt-val-d (if (officer-has-trait-p dg :proud) 8 0) (if (officer-has-trait-p dg :peerless-duelist) 6 0) (if nemesis-p 8 0)))
      :att-gui (min 115 (+ (if ag (officer-gui ag) 58) lt-gui-a))
      :def-gui (min 115 (+ (if dg (officer-gui dg) 58) lt-gui-d))
      :att-supply (army-supply att-a) :def-supply (if def-a (army-supply def-a) (if (and def-c (>= (city-besieged-turns def-c) 2)) 65 100))
@@ -3803,6 +3830,10 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                   (format nil "Y~d ~a: Clash of ~a & ~a"
                           (camp-year camp) (d:season-label (camp-season camp))
                           (b:battle-att-name bat) (b:battle-def-name bat))))))
+    ;; Organic RotK X Nemesis Rivalry forged when opposing Generals cross blades in a 1v1 Officer Duel!
+    (when (and (eq (b:battle-duel-state bat) :done) att def
+               (army-general-id att) (army-general-id def))
+      (forge-officer-rivalry camp (army-general-id att) (army-general-id def)))
     (if (eq (b:battle-winner bat) :attacker)
         (progn
           (when att
@@ -4861,7 +4892,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                                            :captive (officer-captive-by o) :bust (officer-bust-seed o)
                                            :wins (officer-wins o) :duels (officer-duels o) :sieges (officer-sieges o)
                                            :rank (officer-rank o)
-                                           :oaths (officer-oath-ids o)))
+                                           :oaths (officer-oath-ids o)
+                                           :rival (officer-rival-id o)))
                                    (camp-officers camp)))
            out)))))
   path)
@@ -4940,7 +4972,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                                                    :wins (or (getf o :wins) 0) :duels (or (getf o :duels) 0)
                                                    :sieges (or (getf o :sieges) 0)
                                                    :rank (or (getf o :rank) 0)
-                                                   :oath-ids (getf o :oaths)))
+                                                   :oath-ids (getf o :oaths)
+                                                   :rival-id (getf o :rival)))
                                    (getf pl :officers)))))
       (dolist (c (camp-cities camp)) (claim-commandery camp c))
       ;; Re-apply exact saved hex ownership (for overlapping borders & forward Frontier Forts)
