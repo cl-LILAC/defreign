@@ -451,7 +451,7 @@
                    (lambda ()
                      (let ((rec (s:recruit-regional-officer camp (s:city-id ct))))
                        (if rec
-                           (progn (au:play-sfx :scroll)
+                           (progn (au:play-sfx (if (s:city-academy-p ct) :laureate :scroll))
                                   (setf (status-line v)
                                         (if (s:city-academy-p ct)
                                             (format nil "Academy Laureate ~a (C~d V~d G~d S~d) joined from ~a!"
@@ -496,6 +496,7 @@
   (s:end-turn-wego (camp v))
   (au:play-sfx (cond ((s:camp-victory (camp v)) :victory)
                      ((some (lambda (m) (search "SWORN OATH!" m)) (s:camp-dispatch (camp v))) :oath)
+                     ((some (lambda (m) (search "FESTIVAL" m)) (s:camp-dispatch (camp v))) :festival)
                      ((not (eq (s:camp-omen (camp v)) :clear-heavens)) :omen)
                      ((eq (s:camp-season (camp v)) :winter) :winter)
                      (t :season)))
