@@ -9,7 +9,7 @@
    :officer :officer-id :officer-name :officer-house-id :officer-age :officer-max-age
    :officer-cmd :officer-val :officer-gui :officer-stw :officer-loyalty :officer-ambition
    :officer-traits :officer-relic :officer-city-id :officer-army-id :officer-captive-by :officer-bust-seed
-   :officer-wins :officer-duels :officer-sieges :officer-oath-ids :officer-rank :officer-rank-title :officer-veteran-tier :officer-epithet
+   :officer-wins :officer-duels :officer-sieges :officer-oath-ids :officer-rank :officer-rank-title :officer-veteran-tier :officer-epithet :maybe-evolve-officer-mastery
    :forge-sworn-oath :host-oath-banquet :mentor-officer :promote-officer :army-oath-bonus-p
    :predict-governor-build :governor-trait-perk-summary :army-combat-power :house-military-power :house-has-tech-p
    :city :city-id :city-name :city-house-id :city-q :city-r :city-pop :city-wall-level
@@ -580,6 +580,7 @@ Signal/Mirror Optics tech (+10), and Court Academy censors (+8)."
          (parts nil))
     (when gov
       (when (officer-has-trait-p gov :master-builder) (push "+6 Prod" parts))
+      (when (officer-has-trait-p gov :grand-steward)  (push "+4C/+4P/+2L" parts))
       (when (officer-has-trait-p gov :disciplined)    (push "+3 Prod" parts))
       (when (officer-has-trait-p gov :silver-tongue)  (push "+6 Coin" parts))
       (when (officer-has-trait-p gov :omen-reader)    (push "+4 Lore" parts))
@@ -1021,6 +1022,7 @@ Signal/Mirror Optics tech (+10), and Court Academy censors (+8)."
               (when (house-has-tech-p h :grand-chancellery) (incf co 4) (incf g 4))
               (when (and gov (>= (officer-rank gov) 2)) (incf co 3) (incf lo 2))
               (when (officer-has-trait-p gov :silver-tongue)  (incf co 6))
+              (when (officer-has-trait-p gov :grand-steward)  (incf co 4) (incf lo 2))
               (when (officer-has-trait-p gov :omen-reader)    (incf lo 4))
               (when (and (officer-has-trait-p gov :river-rat)
                          (or (city-port-p c)
@@ -1480,6 +1482,7 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
                  (setf (officer-val champ) (min 99 (+ (officer-val champ) 5))
                        (officer-cmd champ) (min 99 (+ (officer-cmd champ) 3)))
                  (incf (officer-duels champ))
+                 (maybe-evolve-officer-mastery camp champ)
                  (dolist (o offs)
                    (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 6))))
                  (let ((oath-made (and rival (forge-sworn-oath camp (officer-id champ) (officer-id rival)))))
@@ -3162,8 +3165,9 @@ on a multi-city rival. Returns (values status message) where status is :defected
   "Derive a classic antiquity honor epithet from an officer's real career honors and attributes."
   (cond
     ((officer-captive-by o) "Prisoner of War")
-    ((>= (officer-duels o) 3) "Peerless Blade")
-    ((>= (officer-sieges o) 2) "Wall-Breaker")
+    ((or (officer-has-trait-p o :peerless-duelist) (>= (officer-duels o) 3)) "Peerless Blade")
+    ((or (officer-has-trait-p o :siege-breaker) (>= (officer-sieges o) 2)) "Wall-Breaker")
+    ((officer-has-trait-p o :grand-steward) "Grand Steward")
     ((>= (officer-wins o) 5) "Grand Marshal")
     ((>= (officer-wins o) 2) "Tiger General")
     ((>= (officer-duels o) 1) "Duelist Champion")
@@ -3180,6 +3184,42 @@ on a multi-city rival. Returns (values status message) where status is :defected
   (when o
     (dolist (tr (officer-traits o) nil)
       (when (eq tr trait) (return t)))))
+
+(defun maybe-evolve-officer-mastery (camp o &optional context)
+  "RotK X Organic Officer Trait Mastery Evolution: awaken rare Mastery Traits from heroic deeds.
+- :peerless-duelist (2+ Duels Won): +4 VAL, +6 Loy, +6 Battle Duel Valor & +5% ATK.
+- :siege-breaker    (2+ Sieges Won): +4 CMD, +6 Loy, +8% Siege ATK & -12% Foe Gate HP.
+- :grand-steward    (Pop 9 Metropolis w/ STW >= 76): +4 STW, +8 Loy, +4C/+4P/+2L Commandery Aura.
+Returns newly awakened trait keyword or NIL."
+  (when (and o (null (officer-captive-by o)))
+    (let ((h (find-house camp (officer-house-id o)))
+          (gained nil))
+      (cond
+        ((and (>= (officer-duels o) 2) (not (officer-has-trait-p o :peerless-duelist)))
+         (push :peerless-duelist (officer-traits o))
+         (setf (officer-val o) (min 99 (+ (officer-val o) 4))
+               (officer-loyalty o) (min 100 (+ (officer-loyalty o) 6))
+               gained :peerless-duelist)
+         (let ((msg (format nil "TRAIT MASTERY! ~a awakens Peerless Duelist (+4 VAL, +6 Duel Val, +5% ATK)!" (officer-name o))))
+           (when (and h (house-player-p h)) (push msg (camp-dispatch camp)))
+           (record-chronicle camp :duel msg)))
+        ((and (>= (officer-sieges o) 2) (not (officer-has-trait-p o :siege-breaker)))
+         (push :siege-breaker (officer-traits o))
+         (setf (officer-cmd o) (min 99 (+ (officer-cmd o) 4))
+               (officer-loyalty o) (min 100 (+ (officer-loyalty o) 6))
+               gained :siege-breaker)
+         (let ((msg (format nil "TRAIT MASTERY! ~a awakens Siege Breaker (+4 CMD, +8% Siege ATK, -12% Gate)!" (officer-name o))))
+           (when (and h (house-player-p h)) (push msg (camp-dispatch camp)))
+           (record-chronicle camp :battle msg)))
+        ((and (eq context :metropolis) (>= (officer-stw o) 76) (not (officer-has-trait-p o :grand-steward)))
+         (push :grand-steward (officer-traits o))
+         (setf (officer-stw o) (min 99 (+ (officer-stw o) 4))
+               (officer-loyalty o) (min 100 (+ (officer-loyalty o) 8))
+               gained :grand-steward)
+         (let ((msg (format nil "TRAIT MASTERY! ~a awakens Grand Steward (+4 STW, +4C/+4P/+2L Metropolis Aura)!" (officer-name o))))
+           (when (and h (house-player-p h)) (push msg (camp-dispatch camp)))
+           (record-chronicle camp :city msg))))
+      gained)))
 
 (defun forge-sworn-oath (camp o1-id o2-id)
   "Forge a Sworn Brotherhood Oath between two same-house officers (+6 Loyalty each, +10% battle cohesion)."
@@ -3420,6 +3460,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                        (if (and (eq arena :ford) (officer-has-trait-p ag :ford-warden)) 1.12f0 1.0f0)
                        (if (and (eq arena :water) (officer-has-trait-p ag :river-rat)) 1.12f0 1.0f0)
                        (if (officer-has-trait-p ag :shock-rider) 1.10f0 1.0f0)
+                       (if (officer-has-trait-p ag :peerless-duelist) 1.05f0 1.0f0)
+                       (if (and (eq arena :siege) (officer-has-trait-p ag :siege-breaker)) 1.08f0 1.0f0)
                        (if (house-has-deposit-p camp (house-id ah) :horses) 1.08f0 1.0f0)
                        (if (and ag (>= (officer-rank ag) 2)) 1.06f0 1.0f0)
                        (case (officer-veteran-tier ag) (2 1.08f0) (1 1.04f0) (t 1.0f0))
@@ -3430,6 +3472,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                        (if (and (eq arena :ford) (officer-has-trait-p dg :ford-warden)) 1.12f0 1.0f0)
                        (if (and (eq arena :water) (officer-has-trait-p dg :river-rat)) 1.12f0 1.0f0)
                        (if (officer-has-trait-p dg :shock-rider) 1.10f0 1.0f0)
+                       (if (officer-has-trait-p dg :peerless-duelist) 1.05f0 1.0f0)
                        (if (house-has-deposit-p camp (house-id dh) :horses) 1.08f0 1.0f0)
                        (if (and dg (>= (officer-rank dg) 2)) 1.06f0 1.0f0)
                        (case (officer-veteran-tier dg) (2 1.08f0) (1 1.04f0) (t 1.0f0))
@@ -3447,7 +3490,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
          (gate-m (* siege-starv
                     (if (eq (house-culture-id dh) :mountain-smiths) 1.12f0 1.0f0)
                     (if (house-has-tech-p dh :star-fortifications) 1.45f0 1.0f0)
-                    (if (officer-has-trait-p dg :iron-wall) 1.25f0 1.0f0))))
+                    (if (officer-has-trait-p dg :iron-wall) 1.25f0 1.0f0)
+                    (if (officer-has-trait-p ag :siege-breaker) 0.88f0 1.0f0))))
     (b:make-battle*
      :seed (d:next-u32 (camp-rng camp))
      :arena arena :terrain (w:hex-terrain hx) :season (camp-season camp) :omen (camp-omen camp)
@@ -3472,8 +3516,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
      :def-squads def-sq
      :att-cmd (min 115 (+ (if ag (officer-cmd ag) 60) lt-cmd-a))
      :def-cmd (min 115 (+ (if dg (officer-cmd dg) 62) lt-cmd-d))
-     :att-val (min 115 (+ (if ag (officer-val ag) 60) lt-val-a (if (officer-has-trait-p ag :proud) 8 0)))
-     :def-val (min 115 (+ (if dg (officer-val dg) 60) lt-val-d (if (officer-has-trait-p dg :proud) 8 0)))
+     :att-val (min 115 (+ (if ag (officer-val ag) 60) lt-val-a (if (officer-has-trait-p ag :proud) 8 0) (if (officer-has-trait-p ag :peerless-duelist) 6 0)))
+     :def-val (min 115 (+ (if dg (officer-val dg) 60) lt-val-d (if (officer-has-trait-p dg :proud) 8 0) (if (officer-has-trait-p dg :peerless-duelist) 6 0)))
      :att-gui (min 115 (+ (if ag (officer-gui ag) 58) lt-gui-a))
      :def-gui (min 115 (+ (if dg (officer-gui dg) 58) lt-gui-d))
      :att-supply (army-supply att-a) :def-supply (if def-a (army-supply def-a) (if (and def-c (>= (city-besieged-turns def-c) 2)) 65 100))
@@ -3592,7 +3636,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                   (when dc (incf (officer-sieges ag)))
                   (setf (officer-cmd ag) (min 99 (+ (officer-cmd ag) 2))
                         (officer-val ag) (min 99 (+ (officer-val ag) (if duel-win 4 2)))
-                        (officer-loyalty ag) (min 100 (+ (officer-loyalty ag) (if (or duel-win dc) 6 4))))))
+                        (officer-loyalty ag) (min 100 (+ (officer-loyalty ag) (if (or duel-win dc) 6 4))))
+                  (maybe-evolve-officer-mastery camp ag)))
               (when l1 (incf (officer-wins l1)) (setf (officer-cmd l1) (min 99 (+ (officer-cmd l1) 1)) (officer-gui l1) (min 99 (+ (officer-gui l1) 1)) (officer-loyalty l1) (min 100 (+ (officer-loyalty l1) 3))))
               (when l2 (incf (officer-wins l2)) (setf (officer-cmd l2) (min 99 (+ (officer-cmd l2) 1)) (officer-gui l2) (min 99 (+ (officer-gui l2) 1)) (officer-loyalty l2) (min 100 (+ (officer-loyalty l2) 3))))
               ;; Organic RotK Sworn Brotherhood Oath when General & Lt triumph together!
@@ -3674,7 +3719,12 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
           (when def
             (setf (army-squads def) (or (b:battle-surviving-squads bat :def) '(:bronze-spear)))
             (let ((dg (and (army-general-id def) (find-officer camp (army-general-id def)))))
-              (when dg (incf (officer-wins dg)) (setf (officer-loyalty dg) (min 100 (+ (officer-loyalty dg) 4))))))
+              (when dg
+                (incf (officer-wins dg))
+                (when (and (eq (b:battle-duel-state bat) :done) (eq (b:battle-duel-winner bat) :defender))
+                  (incf (officer-duels dg)))
+                (setf (officer-loyalty dg) (min 100 (+ (officer-loyalty dg) 4)))
+                (maybe-evolve-officer-mastery camp dg))))
           (when dc (incf (city-besieged-turns dc)))
           (when att
             (setf (army-q att) (army-prev-q att) (army-r att) (army-prev-r att)
@@ -4209,6 +4259,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                   (when has-gc (incf co 4) (incf g 4))
                   (when (and gov (>= (officer-rank gov) 2)) (incf co 3) (incf lo 2))
                   (when (officer-has-trait-p gov :master-builder) (incf cprod 6))
+                  (when (officer-has-trait-p gov :grand-steward)  (incf co 4) (incf cprod 4) (incf lo 2))
                   (when (officer-has-trait-p gov :disciplined)    (incf cprod 3))
                   (when (officer-has-trait-p gov :silver-tongue)  (incf co 6))
                   (when (officer-has-trait-p gov :omen-reader)    (incf lo 4))
@@ -4245,7 +4296,9 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                     ((= np 9)
                      (let ((msg (format nil "IMPERIAL METROPOLIS! ~a rises to Pop 9 (+7C/+5P/+2L/T)!" (city-name c))))
                        (when (house-player-p h) (push msg (camp-dispatch camp)))
-                       (record-chronicle camp :city msg))))))
+                       (record-chronicle camp :city msg))
+                     (when (city-governor-id c)
+                       (maybe-evolve-officer-mastery camp (find-officer camp (city-governor-id c)) :metropolis))))))
               ;; Progress city build queue
               (when (city-queue c)
                 (incf (city-prod-bank c) cprod)

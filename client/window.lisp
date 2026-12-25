@@ -795,6 +795,7 @@
          (case (s:city-tax-rate ct) (:light (incf cg 4) (setf cc (max 0 (- cc 2)))) (:heavy (incf cc 7)))
          (when (s:city-festival-p camp ct) (incf cc 4) (incf cl 2))
          (when (and off (>= (s:officer-rank off) 2)) (incf cc 3) (incf cl 2))
+         (when (and off (member :grand-steward (s:officer-traits off))) (incf cc 4) (incf cl 2))
          (if (s:city-port-blockaded-p camp ct)
              (setf cc (max 0 (- cc 3)))
              (multiple-value-bind (twc twl) (s:city-trade-winds-bonus camp ct)
@@ -1705,13 +1706,16 @@
                     (format nil "Loyalty: ~d" (s:officer-loyalty sel-o)))
                (put c (+ cx-card 120) (+ cy-card 88) +jade+ (format nil "CMD ~d  VAL ~d" (s:officer-cmd sel-o) (s:officer-val sel-o)))
                (put c (+ cx-card 120) (+ cy-card 106) +jade+ (format nil "GUI ~d  STW ~d" (s:officer-gui sel-o) (s:officer-stw sel-o)))
-               (put c (+ cx-card 16) (+ cy-card 136) +gold+
-                    (format nil "Traits: ~a"
-                            (if (s:officer-traits sel-o)
-                                (format nil "~{~a~^, ~}"
-                                        (mapcar (lambda (tk) (string-capitalize (substitute #\Space #\- (symbol-name tk))))
-                                                (s:officer-traits sel-o)))
-                                "Steadfast")))
+               (let* ((tr-str (if (s:officer-traits sel-o)
+                                  (format nil "~{~a~^, ~}"
+                                          (mapcar (lambda (tk) (string-capitalize (substitute #\Space #\- (symbol-name tk))))
+                                                  (s:officer-traits sel-o)))
+                                  "Steadfast"))
+                      (mst-p (some (lambda (tk) (member tk '(:peerless-duelist :siege-breaker :grand-steward)))
+                                   (s:officer-traits sel-o)))
+                      (full (format nil "~a~a" (if mst-p "Mastery: " "Traits: ") tr-str)))
+                 (put c (+ cx-card 16) (+ cy-card 136) (if mst-p +gold+ +jade+)
+                      (if (> (length full) 36) (concatenate 'string (subseq full 0 33) "...") full)))
                (put c (+ cx-card 16) (+ cy-card 158) +ink+
                     (cond
                       ((s:officer-captive-by sel-o) "Status: Prisoner of War")
