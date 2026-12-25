@@ -54,17 +54,19 @@ def main():
     ap = argparse.ArgumentParser(description="DEFREIGN playtest & observation CLI")
     ap.add_argument("--balance", action="store_true", help="Run multi-seed balance playtest sweep")
     ap.add_argument("--seeds", type=str, default="", help="Comma-separated seed list for --balance")
+    ap.add_argument("--culture", type=str, default="river-bureaucrats", help="Starting player culture keyword")
     ap.add_argument("--turns", type=int, default=160, help="Max turns per balance run")
     ap.add_argument("--scenes", type=str, help="Capture headless 3D scene suite into directory")
     ap.add_argument("--res", type=str, default="480x270", help="Viewport WxH for --scenes")
     args = ap.parse_args()
 
     if args.balance:
+        ckw = f":{args.culture.strip().lstrip(':')}"
         if args.seeds:
             slist = " ".join(str(int(s.strip())) for s in args.seeds.split(",") if s.strip())
-            out = run_sbcl(f"(defreign.harness:run-balance-sweep :seeds '({slist}) :max-turns {args.turns})")
+            out = run_sbcl(f"(defreign.harness:run-balance-sweep :seeds '({slist}) :max-turns {args.turns} :player-culture {ckw})")
         else:
-            out = run_sbcl(f"(defreign.harness:run-balance-sweep :max-turns {args.turns})")
+            out = run_sbcl(f"(defreign.harness:run-balance-sweep :max-turns {args.turns} :player-culture {ckw})")
         print(out.strip())
 
     if args.scenes:
