@@ -10,6 +10,7 @@
    :hex-owner :hex-city-id :hex-ruin-state :hex-road-p :hex-bridge-p :hex-explored :hex-battle-memorial
    :world-map :make-world-map* :wmap-w :wmap-h :wmap-hexes :wmap-seed
    :wmap-imp-codes :wmap-fort-cnt :wmap-bandit-cnt
+   :wmap-bfs-flags :wmap-owner-codes :*bfs-nbr-idx*
    :hex-at :in-bounds-p :hex-neighbors :do-hex-neighbors :hex-distance :hex-ring-within :do-hex-ring-within
    :hex-yields :hex-passable-p :hex-move-cost
    :find-step-toward :compute-supply-tether :run-house-supply-bfs :run-house-supply-bfs-packed :query-house-supply-tether :find-good-start-hex))
@@ -23,15 +24,15 @@
   (r 0 :type fixnum)
   (idx 0 :type fixnum)
   (wmap nil)
-  (terrain :plain :type keyword)     ; :sea :river :plain :forest :hill :mountain
+  (%terrain :plain :type keyword)    ; :sea :river :plain :forest :hill :mountain
   (elev 1 :type fixnum)              ; 0 water, 1 plain/forest, 2 hill, 3 mountain
   (deposit nil)                      ; nil :iron :horses :salt-silk :ley-stone :monolith
   (%improvement nil)                 ; nil :terraced-farm :iron-mine :river-port :watchtower :frontier-fort :bandit-camp
-  (owner nil)                        ; house-id or nil
+  (%owner nil)                       ; house-id or nil
   (city-id nil)                      ; city-id if city center or governed commandery
   (ruin-state nil)                   ; nil :unexcavated :excavated
-  (road-p nil :type boolean)
-  (bridge-p nil :type boolean)
+  (%road-p nil :type boolean)
+  (%bridge-p nil :type boolean)
   (explored 0 :type fixnum)          ; bitmask of houses that have seen this hex
   (battle-memorial nil))             ; commemorative string for historic Duel/Battle site or nil
 
@@ -42,12 +43,70 @@
   (hexes nil :type (simple-array t (*)))
   ;; Dense L1-resident improvement codes (0=nil, 1=:frontier-fort, 2=:bandit-camp, 3=other) & live counts
   (imp-codes nil :type (or null (simple-array (unsigned-byte 8) (*))))
+  ;; Dense L1-resident BFS passability flags (b0=always, b1=river-winter/embark, b2=sea-embark, b3=road-or-bridge)
+  ;; and owner codes (255=unowned, 0..30=house-id) for zero-heap-deref BFS!
+  (bfs-flags nil :type (or null (simple-array (unsigned-byte 8) (*))))
+  (owner-codes nil :type (or null (simple-array (unsigned-byte 8) (*))))
   (fort-cnt 0 :type fixnum)
   (bandit-cnt 0 :type fixnum)
   ;; Cached flat array of packed (q | r<<8) plain-no-deposit hexes pre-sorted by (score DESC, r ASC, q ASC)
   (start-cands nil :type (or null (simple-array fixnum (*)))))
 
-(declaim (inline hex-improvement))
+(declaim (inline %compute-bfs-flag hex-terrain hex-owner hex-road-p hex-bridge-p hex-improvement))
+(defun %compute-bfs-flag (ter road-p bridge-p)
+  (declare (optimize (speed 3) (safety 1)))
+  (the (unsigned-byte 8)
+       (logior (case ter
+                 (:mountain 0)
+                 (:sea 4)
+                 (:river (if (or bridge-p road-p) 1 2))
+                 (t 1))
+               (if (or road-p bridge-p) 8 0))))
+
+(defun %sync-hex-bfs-flag (hx)
+  (declare (optimize (speed 3) (safety 1)))
+  (let ((wm (hex-wmap hx)))
+    (when wm
+      (let ((flags (wmap-bfs-flags wm)))
+        (when flags
+          (setf (aref flags (hex-idx hx))
+                (%compute-bfs-flag (hex-%terrain hx) (hex-%road-p hx) (hex-%bridge-p hx))))))))
+
+(defun hex-terrain (hx) (hex-%terrain hx))
+(defun (setf hex-terrain) (val hx)
+  (declare (optimize (speed 3) (safety 1)))
+  (setf (hex-%terrain hx) val)
+  (%sync-hex-bfs-flag hx)
+  val)
+
+(defun hex-owner (hx) (hex-%owner hx))
+(defun (setf hex-owner) (val hx)
+  (declare (optimize (speed 3) (safety 1)))
+  (setf (hex-%owner hx) val)
+  (let ((wm (hex-wmap hx)))
+    (when wm
+      (let ((oc (wmap-owner-codes wm)))
+        (when oc
+          (setf (aref oc (hex-idx hx))
+                (if (and val (>= (the fixnum val) 0) (< (the fixnum val) 31))
+                    (the (unsigned-byte 8) val)
+                    255))))))
+  val)
+
+(defun hex-road-p (hx) (hex-%road-p hx))
+(defun (setf hex-road-p) (val hx)
+  (declare (optimize (speed 3) (safety 1)))
+  (setf (hex-%road-p hx) (not (null val)))
+  (%sync-hex-bfs-flag hx)
+  (not (null val)))
+
+(defun hex-bridge-p (hx) (hex-%bridge-p hx))
+(defun (setf hex-bridge-p) (val hx)
+  (declare (optimize (speed 3) (safety 1)))
+  (setf (hex-%bridge-p hx) (not (null val)))
+  (%sync-hex-bfs-flag hx)
+  (not (null val)))
+
 (defun hex-improvement (hx)
   (hex-%improvement hx))
 
@@ -259,7 +318,10 @@ in exact HEX-RING-WITHIN order, with zero hex-distance checks or wasted corner v
   (let* ((rng (d:make-rng* seed))
          (hexes (make-array (* w h)))
          (imp-codes (make-array (* w h) :element-type '(unsigned-byte 8) :initial-element 0))
-         (wm (make-world-map :w w :h h :seed seed :hexes hexes :imp-codes imp-codes))
+         (bfs-flags (make-array (* w h) :element-type '(unsigned-byte 8) :initial-element 1))
+         (owner-codes (make-array (* w h) :element-type '(unsigned-byte 8) :initial-element 255))
+         (wm (make-world-map :w w :h h :seed seed :hexes hexes :imp-codes imp-codes
+                             :bfs-flags bfs-flags :owner-codes owner-codes))
          (sea-cx (+ 16 (d:rng-range rng 0 16)))
          (sea-cy (+ 10 (d:rng-range rng 0 12))))
     ;; 1. Base elevation + coastal rim + central inland sea
@@ -283,7 +345,9 @@ in exact HEX-RING-WITHIN order, with zero hex-distance checks or wasted corner v
                (el (case terrain (:sea 0) (:mountain 3) (:hill 2) (t 1)))
                (hidx (+ q (* r w))))
           (setf (aref hexes hidx)
-                (make-hex :q q :r r :idx hidx :wmap wm :terrain terrain :elev el)))))
+                (make-hex :q q :r r :idx hidx :wmap wm :%terrain terrain :elev el)
+                (aref bfs-flags hidx)
+                (%compute-bfs-flag terrain nil nil)))))
     ;; 2. Carve 4 major rivers from highland hills
     (let ((hills (loop for i below (* w h)
                        for hx = (aref hexes i)
@@ -451,19 +515,63 @@ Packed into a flat fixnum vector of (q | r<<8) for O(1)-per-candidate, bit-ident
     ((member (hex-terrain hx) '(:hill :forest :river :sea)) 2)
     (t 1)))
 
+(declaim (type (simple-array (signed-byte 16) (9216)) *bfs-nbr-idx*)
+         (type (simple-array fixnum (1536)) *bfs-idx-q* *bfs-idx-r* *bfs-idx-ax* *bfs-idx-az*)
+         (special *bfs-nbr-idx* *bfs-idx-q* *bfs-idx-r* *bfs-idx-ax* *bfs-idx-az*))
+
 (defun find-step-toward (wm fq fr tq tr season &key can-embark-river can-embark-sea)
-  "Return the best adjacent (q . r) moving from (FQ,FR) toward (TQ,TR), or NIL (zero intermediate consing)."
+  "Return the best adjacent (q . r) moving from (FQ,FR) toward (TQ,TR), or NIL (L1-byte fast-path)."
+  (declare (optimize (speed 3) (safety 1))
+           (type (integer -512 512) fq fr tq tr))
   (when (and (= fq tq) (= fr tr)) (return-from find-step-toward nil))
-  (let ((best-q -1) (best-r -1) (best-d 99999))
-    (declare (type fixnum best-q best-r best-d))
-    (do-hex-neighbors (nq nr wm fq fr)
-      (let ((hx (hex-at wm nq nr)))
-        (when (hex-passable-p hx season :can-embark-river can-embark-river :can-embark-sea can-embark-sea)
-          (let ((d (+ (* 10 (hex-distance nq nr tq tr))
-                      (if (hex-road-p hx) -2 0))))
-            (declare (type fixnum d))
-            (when (< d best-d)
-              (setf best-d d best-q nq best-r nr))))))
+  (let ((best-q -1) (best-r -1) (best-d 99999)
+        (w (the (integer 0 256) (wmap-w wm)))
+        (h (the (integer 0 256) (wmap-h wm)))
+        (hexes (wmap-hexes wm)))
+    (declare (type fixnum best-q best-r best-d)
+             (type (integer 0 256) w h)
+             (type (simple-array t (*)) hexes))
+    (if (and (= w +map-w+) (= h +map-h+)
+             (>= fq 0) (< fq +map-w+) (>= fr 0) (< fr +map-h+)
+             (wmap-bfs-flags wm))
+        (let* ((bflags (the (simple-array (unsigned-byte 8) (*)) (wmap-bfs-flags wm)))
+               (nbr-idx *bfs-nbr-idx*)
+               (idx-q *bfs-idx-q*)
+               (idx-r *bfs-idx-r*)
+               (pass-mask (the (unsigned-byte 8)
+                               (logior 1
+                                       (if (or (eq season :winter) can-embark-river) 2 0)
+                                       (if can-embark-sea 4 0))))
+               (base (* (+ fq (* fr +map-w+)) 6)))
+          (declare (type (simple-array (unsigned-byte 8) (*)) bflags)
+                   (type (simple-array (signed-byte 16) (9216)) nbr-idx)
+                   (type (simple-array fixnum (1536)) idx-q idx-r)
+                   (type (unsigned-byte 8) pass-mask)
+                   (type (integer 0 9210) base))
+          (dotimes (i 6)
+            (let ((nidx (aref nbr-idx (+ base i))))
+              (declare (type (signed-byte 16) nidx))
+              (when (>= nidx 0)
+                (let ((fl (aref bflags nidx)))
+                  (declare (type (unsigned-byte 8) fl))
+                  (when (logtest fl pass-mask)
+                    (let* ((nq (the (integer 0 256) (aref idx-q nidx)))
+                           (nr (the (integer 0 256) (aref idx-r nidx)))
+                           (d (+ (* 10 (hex-distance nq nr tq tr))
+                                 (if (logtest fl 8)
+                                     (if (hex-road-p (aref hexes nidx)) -2 0)
+                                     0))))
+                      (declare (type (integer 0 256) nq nr) (type fixnum d))
+                      (when (< d best-d)
+                        (setf best-d d best-q nq best-r nr)))))))))
+        (do-hex-neighbors (nq nr wm fq fr)
+          (let ((hx (aref hexes (+ nq (the (integer 0 65536) (* nr w))))))
+            (when (hex-passable-p hx season :can-embark-river can-embark-river :can-embark-sea can-embark-sea)
+              (let ((d (+ (* 10 (hex-distance nq nr tq tr))
+                          (if (hex-road-p hx) -2 0))))
+                (declare (type fixnum d))
+                (when (< d best-d)
+                  (setf best-d d best-q nq best-r nr)))))))
     (when (>= best-q 0) (cons best-q best-r))))
 
 (defconstant +bfs-cap+ (* +map-w+ +map-h+))
@@ -757,101 +865,98 @@ Packed into a flat fixnum vector of (q | r<<8) for O(1)-per-candidate, bit-ident
                         (aref queue tail) cidx
                         (aref q-qr tail) pqr)
                   (incf tail))))))
-        ;; 4. Multi-source BFS with O(1) bit-exact early exit, precomputed neighbor LUT & admissible ellipse pruning!
-        (let ((std-map-p (and (= w +map-w+) (= h +map-h+)))
+        ;; 4. Multi-source BFS with O(1) bit-exact early exit, precomputed neighbor LUT & L1 byte passability/owner arrays!
+        (let ((std-map-p (and (= w +map-w+) (= h +map-h+)
+                              (wmap-bfs-flags wm) (wmap-owner-codes wm)))
               (nbr-idx *bfs-nbr-idx*)
               (idx-r *bfs-idx-r*)
               (idx-ax *bfs-idx-ax*)
-              (idx-az *bfs-idx-az*))
+              (idx-az *bfs-idx-az*)
+              (pass-mask (the (unsigned-byte 8)
+                              (logior 1
+                                      (if (or winter-p can-embark-river) 2 0)
+                                      (if can-embark-river 4 0)))))
           (declare (type (simple-array (signed-byte 16) (9216)) nbr-idx)
-                   (type (simple-array fixnum (1536)) idx-r idx-ax idx-az))
+                   (type (simple-array fixnum (1536)) idx-r idx-ax idx-az)
+                   (type (unsigned-byte 8) pass-mask))
           (if std-map-p
-              (loop while (and (< head tail) (or (not use-early) (not (zerop unsettled)))) do
-                (let* ((cidx (aref queue head))
-                       (dist (the (integer 0 256) (aref dists cidx))))
-                  (declare (type (integer 0 1535) cidx)
-                           (type (integer 0 256) dist))
-                  (incf head)
-                  (when (< dist max-range)
-                    (let* ((base (the (integer 0 9210) (* cidx 6)))
-                           (ndist (1+ dist))
-                           (rem (- max-range ndist)))
-                      (declare (type (integer 0 256) ndist rem))
-                      (if (and use-early (zerop rem))
-                          ;; Final ring (rem=0): only unsettled friendly targets can ever be settled; zero enqueues!
-                          (dotimes (i 6)
-                            (let ((nidx (aref nbr-idx (+ base i))))
-                              (declare (type (signed-byte 16) nidx))
-                              (when (and (>= nidx 0)
-                                         (= (aref tgen nidx) gen)
-                                         (/= (aref vgen nidx) gen)
-                                         (/= (aref bgen nidx) gen))
-                                (let* ((hx (aref hexes nidx))
-                                       (ho (hex-owner hx)))
-                                  (when (or (null ho) (logbitp (the (integer 0 30) ho) fmask))
-                                    (let* ((ter (hex-terrain hx))
-                                           (pass (case ter
-                                                   (:mountain nil)
-                                                   (:sea can-embark-river)
-                                                   (:river (or (hex-bridge-p hx) (hex-road-p hx) winter-p can-embark-river))
-                                                   (t t))))
-                                      (when pass
-                                        (setf (aref vgen nidx) gen
-                                              (aref dists nidx) ndist
-                                              (aref parents nidx) cidx
-                                              (aref qorder nidx) tail
-                                              unsettled (logandc2 unsettled (logandc2 (aref tmask nidx) enemy-bits))))))))))
-                          ;; Interior rings (rem > 0 or full-map BFS): hoisted admissible bbox bounds!
-                          (let ((lo-r  (- umin-r rem))  (hi-r  (+ umax-r rem))
-                                (lo-ax (- umin-ax rem)) (hi-ax (+ umax-ax rem))
-                                (lo-az (- umin-az rem)) (hi-az (+ umax-az rem)))
-                            (declare (type (integer -1024 1024) lo-r hi-r lo-ax hi-ax lo-az hi-az))
+              (let ((bflags (the (simple-array (unsigned-byte 8) (*)) (wmap-bfs-flags wm)))
+                    (ocodes (the (simple-array (unsigned-byte 8) (*)) (wmap-owner-codes wm))))
+                (declare (type (simple-array (unsigned-byte 8) (*)) bflags ocodes))
+                (loop while (and (< head tail) (or (not use-early) (not (zerop unsettled)))) do
+                  (let* ((cidx (aref queue head))
+                         (dist (the (integer 0 256) (aref dists cidx))))
+                    (declare (type (integer 0 1535) cidx)
+                             (type (integer 0 256) dist))
+                    (incf head)
+                    (when (< dist max-range)
+                      (let* ((base (the (integer 0 9210) (* cidx 6)))
+                             (ndist (1+ dist))
+                             (rem (- max-range ndist)))
+                        (declare (type (integer 0 256) ndist rem))
+                        (if (and use-early (zerop rem))
+                            ;; Final ring (rem=0): only unsettled friendly targets can ever be settled; zero enqueues!
                             (dotimes (i 6)
                               (let ((nidx (aref nbr-idx (+ base i))))
                                 (declare (type (signed-byte 16) nidx))
-                                (when (>= nidx 0)
-                                  (unless (or (= (aref vgen nidx) gen)
-                                              (= (aref bgen nidx) gen))
-                                    (let* ((hx (aref hexes nidx))
-                                           (ho (hex-owner hx)))
-                                      (when (or (null ho) (logbitp (the (integer 0 30) ho) fmask))
-                                        (let* ((ter (hex-terrain hx))
-                                               (pass (case ter
-                                                       (:mountain nil)
-                                                       (:sea can-embark-river)
-                                                       (:river (or (hex-bridge-p hx) (hex-road-p hx) winter-p can-embark-river))
-                                                       (t t))))
-                                          (when pass
-                                            (setf (aref vgen nidx) gen
-                                                  (aref dists nidx) ndist
-                                                  (aref parents nidx) cidx
-                                                  (aref qorder nidx) tail)
-                                            (when (and use-early (= (aref tgen nidx) gen))
-                                              (let ((hit (aref tmask nidx)))
-                                                (when (= ndist max-range)
-                                                  (setf hit (logandc2 hit enemy-bits)))
-                                                (setf unsettled (logandc2 unsettled hit))))
-                                            (when (and (plusp rem)
-                                                       (or (not use-early)
-                                                           (and (not (zerop unsettled))
-                                                                (let ((nr (the (integer -512 512) (aref idx-r nidx))))
-                                                                  (declare (type (integer -512 512) nr))
-                                                                  (and (>= nr lo-r) (<= nr hi-r)
-                                                                       (let ((nax (the (integer -512 512) (aref idx-ax nidx))))
-                                                                         (declare (type (integer -512 512) nax))
-                                                                         (and (>= nax lo-ax) (<= nax hi-ax)
-                                                                              (let ((naz (the (integer -512 512) (aref idx-az nidx))))
-                                                                                (declare (type (integer -512 512) naz))
-                                                                                (and (>= naz lo-az) (<= naz hi-az)
-                                                                                     (or (= u-cnt 1)
-                                                                                         (dotimes (ui u-cnt nil)
-                                                                                           (when (and (logtest unsettled (aref u-bit ui))
-                                                                                                      (<= (abs (- nr (the (integer -512 512) (aref u-r ui)))) rem)
-                                                                                                      (<= (abs (- nax (the (integer -512 512) (aref u-ax ui)))) rem)
-                                                                                                      (<= (abs (- naz (the (integer -512 512) (aref u-az ui)))) rem))
-                                                                                             (return t)))))))))))))
-                                              (setf (aref queue tail) nidx)
-                                              (incf tail))))))))))))))))
+                                (when (and (>= nidx 0)
+                                           (= (aref tgen nidx) gen)
+                                           (/= (aref vgen nidx) gen)
+                                           (/= (aref bgen nidx) gen)
+                                           (logtest (aref bflags nidx) pass-mask))
+                                  (let ((oc (aref ocodes nidx)))
+                                    (declare (type (unsigned-byte 8) oc))
+                                    (when (or (= oc 255) (logbitp (the (integer 0 30) oc) fmask))
+                                      (setf (aref vgen nidx) gen
+                                            (aref dists nidx) ndist
+                                            (aref parents nidx) cidx
+                                            (aref qorder nidx) tail
+                                            unsettled (logandc2 unsettled (logandc2 (aref tmask nidx) enemy-bits))))))))
+                            ;; Interior rings (rem > 0 or full-map BFS): hoisted admissible bbox bounds + L1 byte checks!
+                            (let ((lo-r  (- umin-r rem))  (hi-r  (+ umax-r rem))
+                                  (lo-ax (- umin-ax rem)) (hi-ax (+ umax-ax rem))
+                                  (lo-az (- umin-az rem)) (hi-az (+ umax-az rem)))
+                              (declare (type (integer -1024 1024) lo-r hi-r lo-ax hi-ax lo-az hi-az))
+                              (dotimes (i 6)
+                                (let ((nidx (aref nbr-idx (+ base i))))
+                                  (declare (type (signed-byte 16) nidx))
+                                  (when (and (>= nidx 0)
+                                             (/= (aref vgen nidx) gen)
+                                             (/= (aref bgen nidx) gen)
+                                             (logtest (aref bflags nidx) pass-mask))
+                                    (let ((oc (aref ocodes nidx)))
+                                      (declare (type (unsigned-byte 8) oc))
+                                      (when (or (= oc 255) (logbitp (the (integer 0 30) oc) fmask))
+                                        (setf (aref vgen nidx) gen
+                                              (aref dists nidx) ndist
+                                              (aref parents nidx) cidx
+                                              (aref qorder nidx) tail)
+                                        (when (and use-early (= (aref tgen nidx) gen))
+                                          (let ((hit (aref tmask nidx)))
+                                            (when (= ndist max-range)
+                                              (setf hit (logandc2 hit enemy-bits)))
+                                            (setf unsettled (logandc2 unsettled hit))))
+                                        (when (and (plusp rem)
+                                                   (or (not use-early)
+                                                       (and (not (zerop unsettled))
+                                                            (let ((nr (the (integer -512 512) (aref idx-r nidx))))
+                                                              (declare (type (integer -512 512) nr))
+                                                              (and (>= nr lo-r) (<= nr hi-r)
+                                                                   (let ((nax (the (integer -512 512) (aref idx-ax nidx))))
+                                                                     (declare (type (integer -512 512) nax))
+                                                                     (and (>= nax lo-ax) (<= nax hi-ax)
+                                                                          (let ((naz (the (integer -512 512) (aref idx-az nidx))))
+                                                                            (declare (type (integer -512 512) naz))
+                                                                            (and (>= naz lo-az) (<= naz hi-az)
+                                                                                 (or (= u-cnt 1)
+                                                                                     (dotimes (ui u-cnt nil)
+                                                                                       (when (and (logtest unsettled (aref u-bit ui))
+                                                                                                  (<= (abs (- nr (the (integer -512 512) (aref u-r ui)))) rem)
+                                                                                                  (<= (abs (- nax (the (integer -512 512) (aref u-ax ui)))) rem)
+                                                                                                  (<= (abs (- naz (the (integer -512 512) (aref u-az ui)))) rem))
+                                                                                         (return t)))))))))))))
+                                          (setf (aref queue tail) nidx)
+                                          (incf tail))))))))))))))
               (loop while (and (< head tail) (or (not use-early) (not (zerop unsettled)))) do
                 (let* ((cidx (aref queue head))
                        (pqr  (aref q-qr head))
