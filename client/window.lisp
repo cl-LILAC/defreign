@@ -941,19 +941,24 @@
                (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 3) (- bw 334) 22 #x243430ff))
                (push (list (+ bx 14) (- ry 3) (+ bx bw -320) (+ ry 19) i) rrects)
                (put c (+ bx 20) ry (cond (cap-p +bad+) ((< (s:officer-loyalty o) 55) +bad+) (is-sel +gold+) (t +ink+))
-                    (format nil "~a~a ~13a A~2d | C~2d V~2d G~2d S~2d | Loy ~2d | Relic: ~a"
+                    (format nil "~a~a ~13a A~2d | C~2d V~2d G~2d S~2d | L~2d~a | ~a"
                             (if is-sel "> " "  ") role-tag
                             (s:officer-name o) (s:officer-age o)
                             (s:officer-cmd o) (s:officer-val o) (s:officer-gui o) (s:officer-stw o)
                             (s:officer-loyalty o)
-                            (if (s:officer-relic o) (d:relic-name (d:find-relic (s:officer-relic o))) "None")))
+                            (if (s:officer-oath-ids o) " [OATH]" "")
+                            (if (s:officer-relic o) (d:relic-name (d:find-relic (s:officer-relic o))) "No Relic")))
                (incf ry 24)))
          ;; Live 3D Sculpted Officer Bust & Dossier Card for the selected Court Officer!
          (let ((sel-o (and (plusp cnt) (nth sel items))))
            (when sel-o
-             (let* ((cw-card 292) (ch-card 308)
+             (let* ((cw-card 298) (ch-card 356)
                     (cx-card (+ bx bw (- cw-card) -18))
-                    (cy-card (+ by 72)))
+                    (cy-card (+ by 72))
+                    (oath-names (remove nil (mapcar (lambda (oid)
+                                                      (let ((bo (s:find-officer camp oid)))
+                                                        (and bo (s:officer-name bo))))
+                                                    (s:officer-oath-ids sel-o)))))
                (lacquer-box c cx-card cy-card cw-card ch-card #x131b19ff)
                (canvas-fill-rect c (+ cx-card 4) (+ cy-card 4) (- cw-card 8) 2 +gold+)
                (unless (stage-bust v) (setf (stage-bust v) (make-rgba-canvas +bust-w+ +bust-h+)))
@@ -971,12 +976,12 @@
                     (format nil "Loyalty: ~d" (s:officer-loyalty sel-o)))
                (put c (+ cx-card 120) (+ cy-card 88) +jade+ (format nil "CMD ~d  VAL ~d" (s:officer-cmd sel-o) (s:officer-val sel-o)))
                (put c (+ cx-card 120) (+ cy-card 106) +jade+ (format nil "GUI ~d  STW ~d" (s:officer-gui sel-o) (s:officer-stw sel-o)))
-               (put c (+ cx-card 16) (+ cy-card 138) +gold+
+               (put c (+ cx-card 16) (+ cy-card 136) +gold+
                     (format nil "Trait: ~a"
                             (if (s:officer-traits sel-o)
                                 (string-capitalize (substitute #\Space #\- (symbol-name (first (s:officer-traits sel-o)))))
                                 "Steadfast")))
-               (put c (+ cx-card 16) (+ cy-card 162) +ink+
+               (put c (+ cx-card 16) (+ cy-card 158) +ink+
                     (cond
                       ((s:officer-captive-by sel-o) "Status: Prisoner of War")
                       ((s:officer-city-id sel-o)
@@ -986,24 +991,41 @@
                        (let ((ar (s:find-army camp (s:officer-army-id sel-o))))
                          (format nil "Serves: ~a" (if ar (s:army-name ar) "Banner"))))
                       (t "Status: Imperial Court (Idle)")))
-               (put c (+ cx-card 16) (+ cy-card 186) +muted+
+               (put c (+ cx-card 16) (+ cy-card 180) +muted+
                     (format nil "Relic: ~a"
                             (if (s:officer-relic sel-o) (d:relic-name (d:find-relic (s:officer-relic sel-o))) "None")))
-               (put c (+ cx-card 16) (+ cy-card 208) (if (plusp (s:officer-wins sel-o)) +gold+ +muted+)
+               (put c (+ cx-card 16) (+ cy-card 202) (if (plusp (s:officer-wins sel-o)) +gold+ +muted+)
                     (if (plusp (s:officer-wins sel-o))
                         (format nil "Honors: ~dW · ~d Duel~p · ~d Siege~p"
                                 (s:officer-wins sel-o) (s:officer-duels sel-o) (s:officer-duels sel-o)
                                 (s:officer-sieges sel-o) (s:officer-sieges sel-o))
                         "Honors: Fresh Commission"))
-               (if (s:officer-captive-by sel-o)
-                   (progn
-                     (put c (+ cx-card 16) (+ cy-card 230) +gold+ "[A] Recruit · [X] Ransom +180C")
-                     (put c (+ cx-card 16) (+ cy-card 248) +jade+ "[G] Interrogate -> Lost Archive")
-                     (put c (+ cx-card 16) (+ cy-card 266) +bad+  "[R] Execute Captive"))
-                   (progn
-                     (put c (+ cx-card 16) (+ cy-card 230) +gold+ "[C] Promote to Banner Gen")
-                     (put c (+ cx-card 16) (+ cy-card 248) +jade+ "[G] Appoint Gov · [L] Lt")
-                     (put c (+ cx-card 16) (+ cy-card 266) +muted+ "[A] Stipend (60C) · [X] Relic")))))))
+               (put c (+ cx-card 16) (+ cy-card 224) (if oath-names +gold+ +muted+)
+                    (if oath-names
+                        (format nil "Sworn Oath: ~{~a~^, ~}" oath-names)
+                        "Sworn Oath: None (Win paired)"))
+               (canvas-fill-rect c (+ cx-card 14) (+ cy-card 248) (- cw-card 28) 1 +inner+)
+               ;; Clickable Court Officer / Captive Action Buttons (P101)
+               (flet ((cbtn (bx0 by0 bw0 lbl bg fg act)
+                        (canvas-fill-rect c bx0 by0 bw0 24 bg)
+                        (canvas-fill-rect c bx0 by0 bw0 1 +inner+)
+                        (canvas-fill-rect c bx0 (+ by0 23) bw0 1 +inner+)
+                        (canvas-fill-rect c bx0 by0 1 24 +inner+)
+                        (canvas-fill-rect c (+ bx0 bw0 -1) by0 1 24 +inner+)
+                        (put c (+ bx0 8) (+ by0 4) fg lbl)
+                        (push (list bx0 by0 (+ bx0 bw0) (+ by0 24) act) rrects)))
+                 (if (s:officer-captive-by sel-o)
+                     (progn
+                       (cbtn (+ cx-card 14)  (+ cy-card 258) 130 "[A] Recruit"     #x1a2d28ee +gold+ :a)
+                       (cbtn (+ cx-card 152) (+ cy-card 258) 132 "[X] Ransom"      #x2d2416ee +gold+ :x)
+                       (cbtn (+ cx-card 14)  (+ cy-card 290) 130 "[G] Interrogate" #x1b2624ee +jade+ :gov)
+                       (cbtn (+ cx-card 152) (+ cy-card 290) 132 "[R] Execute"     #x2c1614ee +bad+  :rt))
+                     (progn
+                       (cbtn (+ cx-card 14)  (+ cy-card 258) 130 "[A] Stipend 60C" #x2d2416ee +gold+ :a)
+                       (cbtn (+ cx-card 152) (+ cy-card 258) 132 "[X] Equip Relic" #x1b2624ee +jade+ :x)
+                       (cbtn (+ cx-card 14)  (+ cy-card 290) 130 "[C] Banner Gen"  #x1a2d28ee +gold+ :zoom-out)
+                       (cbtn (+ cx-card 152) (+ cy-card 290) 132 "[G] Appoint Gov" #x1a2d28ee +jade+ :gov)
+                       (cbtn (+ cx-card 14)  (+ cy-card 322) 270 "[L] Assign Banner Lieutenant" #x1a2624ee +ink+ :lt))))))))
         (3 ;; DIPLOMACY (CIV II TREATIES + LIVE 3D RIVAL WARLORD BUST DOSSIER!)
          (put c (+ bx 18) ry +jade+ "Rival Houses · [A] Cycle Treaty · [G] Silk Gift (-80C) · [X] War/Peace · [L] Demand Vassal")
          (incf ry 30)
@@ -2982,9 +3004,11 @@
             t)
            (rhit
             (let ((idx (fifth rhit)))
-              (if (= (ledger-idx v) idx)
-                  (handle-action v :a)
-                  (progn (setf (ledger-idx v) idx) (au:play-sfx :click) (ui-invalidate v))))
+              (if (keywordp idx)
+                  (handle-action v idx)
+                  (if (= (ledger-idx v) idx)
+                      (handle-action v :a)
+                      (progn (setf (ledger-idx v) idx) (au:play-sfx :click) (ui-invalidate v)))))
             t)
            (t (call-next-method)))))
       ;; Left click on Right Drawer Garrisoned Banner / City Toggle Bar!
