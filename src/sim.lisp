@@ -304,18 +304,30 @@
       (eq (camp-omen camp) :early-frost)))
 
 (defun refresh-supply-tethers (camp)
-  (let ((wm (camp-map camp)))
+  (let ((wm (camp-map camp))
+        (forts-by-house nil))
+    ;; Single lightweight pass over map hexes to gather forward :frontier-fort supply depots
+    (loop for hx across (w:wmap-hexes wm)
+          when (and (eq (w:hex-improvement hx) :frontier-fort) (w:hex-owner hx)) do
+            (let* ((oid (w:hex-owner hx))
+                   (cell (assoc oid forts-by-house)))
+              (if cell
+                  (push (cons (w:hex-q hx) (w:hex-r hx)) (cdr cell))
+                  (push (cons oid (list (cons (w:hex-q hx) (w:hex-r hx)))) forts-by-house))))
     (dolist (a (camp-armies camp))
       (let* ((h (find-house camp (army-house-id a)))
+             (hid (house-id h))
              (cities (mapcar (lambda (c) (cons (city-q c) (city-r c)))
-                             (house-cities camp (house-id h))))
+                             (house-cities camp hid)))
+             (forts (cdr (assoc hid forts-by-house)))
+             (sources (if cities (append cities forts) nil))
              (blocked (loop for other in (camp-armies camp)
-                            unless (eql (army-house-id other) (house-id h))
+                            unless (eql (army-house-id other) hid)
                               collect (cons (army-q other) (army-r other)))))
-        (if (null cities)
+        (if (null sources)
             (setf (army-supply a) 100 (army-supply-path a) nil) ; Lone Settler before Capital founded
             (multiple-value-bind (pct path)
-                (w:compute-supply-tether wm (house-id h) (army-q a) (army-r a) cities
+                (w:compute-supply-tether wm hid (army-q a) (army-r a) sources
                                          (if (rivers-frozen-p camp) :winter (camp-season camp))
                                          :max-range (house-supply-range camp h)
                                          :can-embark-river (house-can-embark-river-p camp h)
@@ -1375,10 +1387,15 @@
          (att-hp-m (* (if (house-has-tech-p ah :blood-bronze-plates) 1.15f0 1.0f0)
                       (if (house-has-tech-p ah :imperial-drills) 1.10f0 1.0f0)
                       (if (officer-has-trait-p ag :disciplined) 1.10f0 1.0f0)))
+         (near-fort-p (some (lambda (fhx)
+                              (and (eq (w:hex-improvement fhx) :frontier-fort)
+                                   (eql (w:hex-owner fhx) (house-id dh))))
+                            (w:hex-ring-within (camp-map camp) q r 1)))
          (def-hp-m (* (if (house-has-tech-p dh :blood-bronze-plates) 1.15f0 1.0f0)
                       (if (house-has-tech-p dh :imperial-drills) 1.10f0 1.0f0)
                       (if (officer-has-trait-p dg :disciplined) 1.10f0 1.0f0)
-                      (if (officer-has-trait-p dg :iron-wall) 1.15f0 1.0f0)))
+                      (if (officer-has-trait-p dg :iron-wall) 1.15f0 1.0f0)
+                      (if near-fort-p 1.15f0 1.0f0)))
          (att-atk-m (* (if (and (eq arena :water) (house-has-tech-p ah :deep-water-fleets)) 1.15f0 1.0f0)
                        (if (and (eq arena :ford) (house-has-tech-p ah :river-ambush-lore)) 1.10f0 1.0f0)
                        (if (and (eq arena :ford) (officer-has-trait-p ag :ford-warden)) 1.12f0 1.0f0)
@@ -1584,7 +1601,9 @@
        (let ((target (or hx (pick-tile-for-build camp c bid))))
          (when target
            (setf (w:hex-improvement target) bid)
-           (when (eq bid :river-port) (setf (city-port-p c) t)))))
+           (when (eq bid :river-port) (setf (city-port-p c) t))
+           (when (eq bid :watchtower) (reveal-around camp (house-id h) (w:hex-q target) (w:hex-r target) 5))
+           (when (eq bid :frontier-fort) (refresh-supply-tethers camp)))))
       (:stone-road
        (let ((target (or hx (pick-tile-for-build camp c bid))))
          (when target
