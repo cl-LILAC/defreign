@@ -776,8 +776,8 @@
             (let ((res (s:resolve-dilemma dcamp ch)))
               (unless (and (stringp res) (null (s:camp-dilemma dcamp)))
                 (setf all-ok nil)))))
-        (check "All 14 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
-               (and (= (length s::*court-dilemmas*) 14) all-ok)))
+        (check "All 16 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
+               (and (= (length s::*court-dilemmas*) 16) all-ok)))
 
       ;; 51. P60 Cartographic 48x32 Continent Scroll Map PPM Export
       (let* ((wcamp (s:make-campaign* :seed 20261224))
@@ -1762,5 +1762,24 @@
                         (member :bombard (s:army-squads ban))
                         (> pwr1 pwr0) (> era1 era0)
                         (zerop (s:banner-refit-count camp bid))))))))))
+
+(let* ((camp (s:make-campaign* :seed 17601))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (cap (s:found-city camp (s:army-id (find :settler (s:house-armies camp pid) :key #'s:army-kind)))))
+  (setf (s:house-coin ph) 300 (s:house-stone ph) 200)
+  (let* ((fdil (find :lantern-fair s::*court-dilemmas* :key (lambda (x) (getf x :id))))
+         (ddil (find :river-dike-crisis s::*court-dilemmas* :key (lambda (x) (getf x :id))))
+         (p0 (s:city-pop cap)) (g0 (s:house-grain ph)) (l0 (s:house-lore ph)))
+    (setf (s:camp-dilemma camp) fdil)
+    (let ((r1 (s:resolve-dilemma camp :a)))
+      (setf (s:camp-dilemma camp) ddil)
+      (let ((r2 (s:resolve-dilemma camp :a)))
+        (check "Lantern Trade Fair & River Dike Crisis dilemmas grow Pop, protect Granaries (+85G/+30P) & grant Lore"
+               (and (stringp r1) (stringp r2)
+                    (= (s:city-pop cap) (1+ p0))
+                    (= (s:house-grain ph) (+ g0 85))
+                    (= (s:house-lore ph) (+ l0 26))
+                    (= (s:house-stone ph) 145)))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
