@@ -223,7 +223,8 @@
          (pid (s:house-id ph))
          (wm (s:camp-map camp))
          (cities (s:house-cities camp pid))
-         (armies (s:house-armies camp pid)))
+         (armies (s:house-armies camp pid))
+         (market-traded 0))
     ;; 1. Found Capital / Frontier Cities with any Settler Expedition
     (dolist (a (copy-list armies))
       (when (eq (s:army-kind a) :settler)
@@ -322,12 +323,19 @@
           (t
            (s:resolve-captive camp (s:officer-id cap-off) :ransom)))))
 
-    ;; 3b. Active Diplomacy, Coalition, Vassal Integration, Reparations, Spy Intrigue, Grand Census, Reforging & Court!
+    ;; 3b. Active Diplomacy, Coalition, Vassal Integration, Reparations, Spy Intrigue, Grand Census, Seasonal Rice Exchange, Reforging & Court!
     (when (and (>= (length cities) 2)
                (zerop (s:camp-census-cd camp))
                (>= (s:house-grain ph) 120)
                (>= (s:house-coin ph) 90))
       (s:imperial-census-edict camp pid))
+    ;; Seasonal Imperial Rice & Coin Exchange valve: sell surplus Grain at Winter peak, buy cheap Grain in Autumn!
+    (let ((seas (s:camp-season camp)))
+      (cond
+        ((and (eq seas :winter) (>= (s:house-grain ph) 260) (< (s:house-coin ph) 240))
+         (when (s:trade-imperial-market camp :sell-grain pid) (incf market-traded)))
+        ((and (eq seas :autumn) (< (s:house-grain ph) 140) (>= (s:house-coin ph) 220))
+         (when (s:trade-imperial-market camp :buy-grain pid) (incf market-traded)))))
     (when (zerop (mod (s:camp-turn camp) 6))
       (let ((active-wars (count-if (lambda (rh)
                                      (and (not (s:house-player-p rh))
@@ -351,10 +359,14 @@
                 ((and (eq tr :war) (>= (s:house-coin ph) 420) (>= rc 2))
                  (s:dispatch-spy-rumor camp rid)))))))
       (let ((my-offs (s:house-officers camp pid)))
-        ;; Auto-equip idle Vault Relics & forge Masterwork Relics when treasury allows!
+        ;; Auto-equip idle Vault Relics to highest-veterancy/CMD active officers & forge Masterwork Relics!
         (dolist (rel (s:house-relics ph))
           (unless (some (lambda (o) (eq (s:officer-relic o) rel)) my-offs)
-            (let ((holder (find-if (lambda (o) (and (null (s:officer-captive-by o)) (null (s:officer-relic o)))) my-offs)))
+            (let ((holder nil) (best-sc -1))
+              (dolist (o my-offs)
+                (when (and (null (s:officer-captive-by o)) (null (s:officer-relic o)))
+                  (let ((sc (+ (* 12 (s:officer-wins o)) (s:officer-cmd o))))
+                    (when (> sc best-sc) (setf holder o best-sc sc)))))
               (when holder (s:equip-relic camp (s:officer-id holder) rel)))))
         (when (and (>= (s:house-coin ph) 140) (>= (s:house-stone ph) 65))
           (let ((mw-cand (find-if (lambda (o)
@@ -373,7 +385,11 @@
           (let ((youth (find-if (lambda (o) (and (null (s:officer-captive-by o)) (<= (s:officer-age o) 34))) my-offs)))
             (when youth (s:mentor-officer camp (s:officer-id youth)))))
         (when (and (>= (s:house-coin ph) 280) (zerop (mod (s:camp-turn camp) 12)) my-offs)
-          (let ((cand (find-if (lambda (o) (and (null (s:officer-captive-by o)) (< (s:officer-rank o) 2))) my-offs)))
+          (let ((cand nil) (best-sc -1))
+            (dolist (o my-offs)
+              (when (and (null (s:officer-captive-by o)) (< (s:officer-rank o) 2))
+                (let ((sc (+ (* 12 (s:officer-wins o)) (s:officer-cmd o))))
+                  (when (> sc best-sc) (setf cand o best-sc sc)))))
             (when cand (s:promote-officer camp (s:officer-id cand)))))
         (when (and (< (length my-offs) (+ 3 (length cities)))
                    (>= (s:house-coin ph) 260))
@@ -435,7 +451,8 @@
               (bandit-hx     (s:order-army-march camp (s:army-id a) (w:hex-q bandit-hx) (w:hex-r bandit-hx)))
               (monolith      (s:order-army-march camp (s:army-id a) (w:hex-q monolith) (w:hex-r monolith)))
               ((and rcity (>= (length (s:army-squads a)) 3))
-               (s:order-army-march camp (s:army-id a) (s:city-q rcity) (s:city-r rcity))))))))))
+               (s:order-army-march camp (s:army-id a) (s:city-q rcity) (s:city-r rcity))))))))
+    market-traded))
 
 (defun campaign-summary-plist (camp)
   (let* ((ph (s:player-house camp))
@@ -460,9 +477,9 @@
   "Play up to MAX-TURNS autonomously and return detailed pacing & balance telemetry."
   (let* ((camp (s:make-campaign* :seed seed :player-culture player-culture))
          (t0 (get-internal-real-time))
-         (battles 0) (first-clash nil) (first-archive nil) (rumors 0) (revolts 0) (supply-cuts 0) (oaths 0))
+         (battles 0) (first-clash nil) (first-archive nil) (rumors 0) (revolts 0) (supply-cuts 0) (oaths 0) (market-trades 0))
     (loop while (and (null (s:camp-victory camp)) (< (s:camp-turn camp) max-turns)) do
-      (bot-step-player camp)
+      (incf market-trades (bot-step-player camp))
       (s:end-turn-wego camp)
       ;; Resolve any player pending clashes immediately via deterministic skip (with smart War Council counter-formation!)
       (dolist (cl (copy-list (s:camp-pending-clashes camp)))
@@ -495,7 +512,9 @@
           (incf oaths))))
     (let* ((elapsed-ms (* 1000.0d0 (/ (- (get-internal-real-time) t0)
                                       (float internal-time-units-per-second 1.0d0))))
-           (turns-run (max 1 (1- (s:camp-turn camp)))))
+           (turns-run (max 1 (1- (s:camp-turn camp))))
+           (veterans (count-if (lambda (o) (plusp (s:officer-veteran-tier o)))
+                               (s:house-officers camp (s:house-id (s:player-house camp))))))
       (append (campaign-summary-plist camp)
               (list :battles battles
                     :first-clash-turn first-clash
@@ -504,6 +523,8 @@
                     :revolts revolts
                     :supply-cuts supply-cuts
                     :oaths oaths
+                    :market-trades market-trades
+                    :veterans veterans
                     :ms-total (round elapsed-ms)
                     :ms-per-turn (/ elapsed-ms turns-run))))))
 
@@ -527,13 +548,15 @@
         (tot-turns 0) (tot-battles 0) (rows nil))
     (format t "~&=== DEFREIGN 4-Culture Matrix (~d seeds x 4 cultures, max ~d turns) ===~%" count max-turns)
     (dolist (cul '(:river-bureaucrats :steppe-horselords :mountain-smiths :marsh-starseers))
-      (let ((m 0) (h 0) (a 0) (sc 0) (df 0) (tsum 0) (bsum 0) (osum 0))
+      (let ((m 0) (h 0) (a 0) (sc 0) (df 0) (tsum 0) (bsum 0) (osum 0) (msum 0) (vsum 0))
         (dotimes (i count)
           (let* ((seed (+ 7000 (* i 37)))
                  (res (run-bot-campaign :seed seed :player-culture cul :max-turns max-turns)))
             (incf tsum (getf res :turn))
             (incf bsum (getf res :battles))
             (incf osum (or (getf res :oaths) 0))
+            (incf msum (or (getf res :market-trades) 0))
+            (incf vsum (or (getf res :veterans) 0))
             (incf tot-turns (getf res :turn))
             (incf tot-battles (getf res :battles))
             (case (getf res :victory)
@@ -544,10 +567,10 @@
               (t (incf df)))))
         (let ((win-pct (floor (* 100 (+ m h a sc)) (max 1 count)))
               (avg-t (/ (float tsum 1.0) (float (max 1 count) 1.0))))
-          (format t "  ~18a | Win=~3d% (~2dM ~2dH ~2dA ~2dS ~2dD) | AvgT=~5,1f | Battles=~5d | Oaths=~3d~%"
-                  cul win-pct m h a sc df avg-t bsum osum)
+          (format t "  ~18a | Win=~3d% (~2dM ~2dH ~2dA ~2dS ~2dD) | AvgT=~5,1f | Battles=~5d | Oaths=~3d | Mkt=~3d | Vets=~3d~%"
+                  cul win-pct m h a sc df avg-t bsum osum msum vsum)
           (push (list :culture cul :win-pct win-pct :mandate m :hegemony h :ascendancy a :score sc :defeat df
-                      :avg-turns avg-t :battles bsum :oaths osum)
+                      :avg-turns avg-t :battles bsum :oaths osum :market-trades msum :veterans vsum)
                 rows))))
     (let* ((el (/ (float (- (get-internal-real-time) t0) 1.0d0)
                   (float internal-time-units-per-second 1.0d0)))
