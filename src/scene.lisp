@@ -607,37 +607,53 @@
                (tb (max 0 (min 255 (+ (if on-road (- b 8)  b) (ash dv -1))))))
           (r:draw-quad surf (if on-road *tex-stone* tex) ax ay z bx ay z bx by z ax by z tr tg tb))))))
 
-(defun render-battle-3d (surf bat anim-phase)
-  "Render early-PS2 3D tactical battle arena with dynamic clash framing, hit-flash,
-   gate-breach rubble, and dramatic mid-battle 1v1 Officer Duels!"
-  (r:clear-surface surf 206 196 170)
-  (r:set-fog surf 206 196 170 760f0 1400f0)
-  ;; Dynamic tactical camera: tracks battle center of gravity and zooms in for 1v1 Officer Duels!
-  (let* ((duel-p (eq (b:battle-duel-state bat) :active))
-         (fx 0f0) (fy -10f0) (cnt 0))
-    (dolist (u (b:battle-squads bat))
-      (when (> (b:bsquad-hp u) 0f0)
-        (incf fx (b:bsquad-x u)) (incf fy (b:bsquad-y u)) (incf cnt)))
-    (let* ((cx (if duel-p (b:battle-duel-x bat) (* 0.45f0 (/ fx (float (max 1 cnt) 1f0)))))
-           (cy (if duel-p (b:battle-duel-y bat) (* 0.35f0 (/ fy (float (max 1 cnt) 1f0)))))
-           (sway (* (if duel-p 48f0 24f0) (sin (* anim-phase 0.55f0))))
-           (ex (+ cx -24f0 sway))
-           (ey (+ cy (if duel-p 350f0 535f0)))
-           (ez (if duel-p 220f0 345f0)))
-      (r:look-at surf ex ey ez cx cy (if duel-p 28f0 24f0) :width (if duel-p 0.96f0 1.12f0))))
-  (let ((arena (b:battle-arena bat)) (season (b:battle-season bat)))
+(defun render-battle-3d (surf bat anim-phase &key (cam-orbit 0f0) (cam-zoom 1f0))
+  "Render early-PS2 3D tactical battle arena with seasonal sky/weather, spectator orbit/zoom,
+   War-Junk deck elevation, hit-flash, gate-breach rubble, and mid-battle 1v1 Officer Duels!"
+  (let* ((arena (b:battle-arena bat))
+         (season (b:battle-season bat))
+         (base-z (if (eq arena :water) 18f0 0f0)))
+    (multiple-value-bind (sr sg sb)
+        (ecase season
+          (:spring (values 188 198 182))
+          (:summer (values 206 196 170))
+          (:autumn (values 214 192 158))
+          (:winter (values 192 210 218)))
+      (r:clear-surface surf sr sg sb)
+      (r:set-fog surf sr sg sb 760f0 1420f0))
+    ;; Dynamic tactical camera: tracks battle center, supports live spectator orbit/zoom, zooms for 1v1 Duels!
+    (let* ((duel-p (eq (b:battle-duel-state bat) :active))
+           (fx 0f0) (fy -10f0) (cnt 0))
+      (dolist (u (b:battle-squads bat))
+        (when (> (b:bsquad-hp u) 0f0)
+          (incf fx (b:bsquad-x u)) (incf fy (b:bsquad-y u)) (incf cnt)))
+      (let* ((cx (if duel-p (b:battle-duel-x bat) (* 0.45f0 (/ fx (float (max 1 cnt) 1f0)))))
+             (cy (if duel-p (b:battle-duel-y bat) (* 0.35f0 (/ fy (float (max 1 cnt) 1f0)))))
+             (ang (+ (float cam-orbit 1f0) (* (if duel-p 0.14f0 0.045f0) (sin (* anim-phase 0.55f0)))))
+             (rad (* (if duel-p 350f0 535f0) (float cam-zoom 1f0)))
+             (ex (+ cx (* rad (sin ang))))
+             (ey (+ cy (* rad (cos ang))))
+             (ez (* (if duel-p 220f0 345f0) (float cam-zoom 1f0))))
+        (r:look-at surf ex ey ez cx cy (+ base-z (if duel-p 28f0 24f0)) :width (if duel-p 0.96f0 1.12f0))))
+    (multiple-value-bind (gr gg gb)
+        (ecase season
+          (:spring (values 144 160 108))
+          (:summer (values 156 152 104))
+          (:autumn (values 186 154 96))
+          (:winter (values 174 186 184)))
     ;; Distant horizon hills & pines (always behind arena ground)
     (r:with-z-bias (surf 2600f0)
-      (r:draw-cone surf *tex-rock* -340 -310 0 140 165 128 130 116)
-      (r:draw-cone surf *tex-rock*  -90 -340 0 160 190 132 134 120)
-      (r:draw-cone surf *tex-rock*  220 -330 0 155 175 124 128 116)
+      (r:draw-cone surf *tex-rock* -340 -310 0 140 165 (if (eq season :winter) 168 128) (if (eq season :winter) 178 130) (if (eq season :winter) 184 116))
+      (r:draw-cone surf *tex-rock*  -90 -340 0 160 190 (if (eq season :winter) 172 132) (if (eq season :winter) 182 134) (if (eq season :winter) 188 120))
+      (r:draw-cone surf *tex-rock*  220 -330 0 155 175 (if (eq season :winter) 164 124) (if (eq season :winter) 174 128) (if (eq season :winter) 180 116))
       (draw-tree-3d surf -350 -205 0 1.2f0 season)
       (draw-tree-3d surf -295 -225 0 1.0f0 season)
       (draw-tree-3d surf  325 -210 0 1.15f0 season))
     (case arena
       (:water
        (r:with-z-bias (surf 1400f0)
-         (draw-tiled-quad surf *tex-water* -480 -300 480 300 0 8 6 68 148 142))
+         (draw-tiled-quad surf (if (eq season :winter) *tex-ice* *tex-water*) -480 -300 480 300 0 8 6
+                          (if (eq season :winter) 144 68) (if (eq season :winter) 188 148) (if (eq season :winter) 202 142)))
        ;; Twin antiquity War-Junks lashed together for deck boarding combat!
        (r:with-z-bias (surf 600f0)
          (r:draw-box surf *tex-wood* -145 0 2 228 264 16 132 98 66)
@@ -662,8 +678,8 @@
        (r:draw-box surf *tex-cloth*  165 -112 48 64 6 66 226 214 186))
       (:ford
        (r:with-z-bias (surf 1400f0)
-         (draw-tiled-quad surf *tex-grass* -480 -300 -64 300 0 4 6 156 152 104 :road-band t)
-         (draw-tiled-quad surf *tex-grass*   64 -300 480 300 0 4 6 156 152 104 :road-band t)
+         (draw-tiled-quad surf *tex-grass* -480 -300 -64 300 0 4 6 gr gg gb :road-band t)
+         (draw-tiled-quad surf *tex-grass*   64 -300 480 300 0 4 6 gr gg gb :road-band t)
          (draw-tiled-quad surf (if (eq season :winter) *tex-ice* *tex-water*) -54 -300 54 300 -16 2 8
                           (if (eq season :winter) 186 76) (if (eq season :winter) 226 156) (if (eq season :winter) 236 146)))
        ;; Sloped earthen river banks + Stone arched bridge (above water, below marching units!)
@@ -679,7 +695,7 @@
          (r:draw-cone surf *tex-roof* -320 -130 56 46 32 62 68 74)))
       (:siege
        (r:with-z-bias (surf 1400f0)
-         (draw-tiled-quad surf *tex-grass* -480 -300 480 300 0 8 6 156 148 102 :road-band t))
+         (draw-tiled-quad surf *tex-grass* -480 -300 480 300 0 8 6 gr gg gb :road-band t))
        ;; Walled Citadel Rampart, Corner Towers, Curved Gatehouse Roof & Destructible Gate
        (r:draw-box surf *tex-stone* 42 -150 0 46 196 68 186 178 158)
        (r:draw-box surf *tex-stone* 42  150 0 46 196 68 186 178 158)
@@ -703,7 +719,7 @@
                (r:sprite surf *tex-mist* 38f0 0f0 38f0 140f0 248 184 96 :mode :add :alpha 210)))))
       (t
        (r:with-z-bias (surf 1400f0)
-         (draw-tiled-quad surf *tex-grass* -480 -300 480 300 0 8 6 158 152 104 :road-band t))
+         (draw-tiled-quad surf *tex-grass* -480 -300 480 300 0 8 6 gr gg gb :road-band t))
        ;; Opposing war-camp command pavilions & rocky steppe ridges
        (let ((ac (b:battle-att-color bat)) (dc (b:battle-def-color bat)))
          (r:draw-box surf *tex-cloth* -350 -140 0 58 58 28 (first ac) (second ac) (third ac))
@@ -713,7 +729,7 @@
          (r:draw-cone surf *tex-rock* -120 -185 0 38 36 122 124 114)
          (r:draw-cone surf *tex-rock*  160  185 0 42 32 118 122 112))))
 
-    ;; Sculpted 3D Squad Blocks (with crisp white-gold hit-flash on impact!)
+    ;; Sculpted 3D Squad Blocks standing crisply on terrain/deck BASE-Z (with white-gold hit-flash!)
     (dolist (u (b:battle-squads bat))
       (when (> (b:bsquad-hp u) 0f0)
         (let* ((col (if (eq (b:bsquad-side u) :att) (b:battle-att-color bat) (b:battle-def-color bat)))
@@ -728,24 +744,24 @@
                   (oy (+ uy (if (< i 2) -11f0 11f0))))
               (case (b:bsquad-arm u)
                 (:cavalry
-                 (r:draw-box surf *tex-wood*  ox oy 0 24 10 14 134 100 70)
-                 (r:draw-box surf *tex-cloth* ox oy 14 10 10 18 cr cg cb)
-                 (r:draw-box surf *tex-skin*  ox oy 32 7 7 7 218 188 154))
+                 (r:draw-box surf *tex-wood*  ox oy base-z 24 10 14 134 100 70)
+                 (r:draw-box surf *tex-cloth* ox oy (+ base-z 14f0) 10 10 18 cr cg cb)
+                 (r:draw-box surf *tex-skin*  ox oy (+ base-z 32f0) 7 7 7 218 188 154))
                 (:siege
-                 (r:draw-box surf *tex-wood*  ox oy 0 32 20 22 132 96 64)
-                 (r:draw-cone surf *tex-roof* ox oy 22 18 10 86 68 50))
+                 (r:draw-box surf *tex-wood*  ox oy base-z 32 20 22 132 96 64)
+                 (r:draw-cone surf *tex-roof* ox oy (+ base-z 22f0) 18 10 86 68 50))
                 (:ritualist
-                 (r:draw-box surf *tex-cloth* ox oy 0 14 14 28 70 134 120)
-                 (r:draw-cone surf *tex-cloth* ox oy 28 11 16 46 52 54))
+                 (r:draw-box surf *tex-cloth* ox oy base-z 14 14 28 70 134 120)
+                 (r:draw-cone surf *tex-cloth* ox oy (+ base-z 28f0) 11 16 46 52 54))
                 (t
-                 (r:draw-box surf *tex-cloth* ox oy 0 12 12 22 cr cg cb)
-                 (r:draw-box surf *tex-skin*  ox oy 22 8 8 8 220 190 156)
-                 (r:draw-box surf *tex-stone* (+ ox 7f0) oy 5 4 10 14 176 154 112)))))
-          ;; Subtle battlefield dust plumes beneath charging cavalry & infantry!
-          (when (member (b:bsquad-arm u) '(:cavalry :infantry))
-            (r:sprite surf *tex-mist* (- ux 6f0) (+ uy 8f0) 8f0 28f0 198 184 148 :mode :mix :alpha 85))
-          (r:draw-box surf *tex-wood* ux uy 0 3 3 52 110 86 62)
-          (r:draw-box surf *tex-cloth* (+ ux 11f0) uy 34 20 3 15 cr cg cb))))
+                 (r:draw-box surf *tex-cloth* ox oy base-z 12 12 22 cr cg cb)
+                 (r:draw-box surf *tex-skin*  ox oy (+ base-z 22f0) 8 8 8 220 190 156)
+                 (r:draw-box surf *tex-stone* (+ ox 7f0) oy (+ base-z 5f0) 4 10 14 176 154 112)))))
+          ;; Subtle battlefield dust plumes beneath charging cavalry & infantry (land arenas only!)
+          (when (and (not (eq arena :water)) (member (b:bsquad-arm u) '(:cavalry :infantry)))
+            (r:sprite surf *tex-mist* (- ux 6f0) (+ uy 8f0) (+ base-z 8f0) 28f0 198 184 148 :mode :mix :alpha 85))
+          (r:draw-box surf *tex-wood* ux uy base-z 3 3 52 110 86 62)
+          (r:draw-box surf *tex-cloth* (+ ux 11f0) uy (+ base-z 34f0) 20 3 15 cr cg cb))))
 
     ;; Dramatic 1v1 Officer Duel Arena Circle, Hero Generals & Golden Clash Sparks!
     (when (eq (b:battle-duel-state bat) :active)
@@ -762,29 +778,29 @@
             (let* ((a0 (* i (/ (* 2f0 (float pi 1f0)) 12f0)))
                    (a1 (* (1+ i) (/ (* 2f0 (float pi 1f0)) 12f0))))
               (r:draw-line-3d surf *tex-cloth*
-                              (+ dx (* 64f0 (cos a0))) (+ dy (* 64f0 (sin a0))) 4f0
-                              (+ dx (* 64f0 (cos a1))) (+ dy (* 64f0 (sin a1))) 4f0
+                              (+ dx (* 64f0 (cos a0))) (+ dy (* 64f0 (sin a0))) (+ base-z 4f0)
+                              (+ dx (* 64f0 (cos a1))) (+ dy (* 64f0 (sin a1))) (+ base-z 4f0)
                               7f0 246 204 94))))
         ;; Hero-scale Attacker General (mounted/armored with flowing crimson plume)
-        (r:draw-box surf *tex-cloth* ax dy 0 20 18 34 (first ac) (second ac) (third ac))
-        (r:draw-box surf *tex-skin*  ax dy 34 12 12 12 226 196 162)
-        (r:draw-cone surf *tex-rock* ax dy 46 11 10 156 160 166)
-        (r:draw-box surf *tex-cloth* (- ax 6f0) dy 52 14 4 10 226 62 46)
+        (r:draw-box surf *tex-cloth* ax dy base-z 20 18 34 (first ac) (second ac) (third ac))
+        (r:draw-box surf *tex-skin*  ax dy (+ base-z 34f0) 12 12 12 226 196 162)
+        (r:draw-cone surf *tex-rock* ax dy (+ base-z 46f0) 11 10 156 160 166)
+        (r:draw-box surf *tex-cloth* (- ax 6f0) dy (+ base-z 52f0) 14 4 10 226 62 46)
         ;; Hero-scale Defender General
-        (r:draw-box surf *tex-cloth* bx dy 0 20 18 34 (first dc) (second dc) (third dc))
-        (r:draw-box surf *tex-skin*  bx dy 34 12 12 12 222 192 158)
-        (r:draw-cone surf *tex-rock* bx dy 46 11 10 144 152 166)
+        (r:draw-box surf *tex-cloth* bx dy base-z 20 18 34 (first dc) (second dc) (third dc))
+        (r:draw-box surf *tex-skin*  bx dy (+ base-z 34f0) 12 12 12 222 192 158)
+        (r:draw-cone surf *tex-rock* bx dy (+ base-z 46f0) 11 10 144 152 166)
         ;; Crossed steel blade streaks + golden clash sparks!
-        (r:streak surf *tex-ice* (+ ax 10f0) dy 26f0 (+ dx 14f0) dy 44f0 5f0 2f0 248 244 228)
-        (r:streak surf *tex-ice* (- bx 10f0) dy 26f0 (- dx 14f0) dy 44f0 5f0 2f0 232 242 252)
-        (r:sprite surf *tex-mist* dx dy 36f0 (+ 54f0 (* 18f0 (abs (sin (* anim-phase 16f0))))) 254 218 104 :mode :add :alpha 230)))
+        (r:streak surf *tex-ice* (+ ax 10f0) dy (+ base-z 26f0) (+ dx 14f0) dy (+ base-z 44f0) 5f0 2f0 248 244 228)
+        (r:streak surf *tex-ice* (- bx 10f0) dy (+ base-z 26f0) (- dx 14f0) dy (+ base-z 44f0) 5f0 2f0 232 242 252)
+        (r:sprite surf *tex-mist* dx dy (+ base-z 36f0) (+ 54f0 (* 18f0 (abs (sin (* anim-phase 16f0))))) 254 218 104 :mode :add :alpha 230)))
 
     ;; Ritual mist ribbons when triggered
     (when (or (b:battle-att-ritual-fired bat) (b:battle-def-ritual-fired bat))
       (dotimes (k 6)
         (let ((mx (+ -90f0 (* 36f0 k) (* 20f0 (sin (+ (* anim-phase 3f0) k)))))
               (my (* 38f0 (cos (+ (* anim-phase 2.4f0) k)))))
-          (r:sprite surf *tex-mist* mx my (+ 36f0 (* 7f0 k)) 98f0 162 234 218 :mode :mix :alpha 165))))
+          (r:sprite surf *tex-mist* mx my (+ base-z 36f0 (* 7f0 k)) 98f0 162 234 218 :mode :mix :alpha 165))))
 
     ;; True Parabolic Flaming Arrow & Siege Volley Arcs through the 3D Sky!
     (dolist (p (b:battle-projectiles bat))
@@ -793,12 +809,15 @@
              (u0 (max 0f0 (min 1f0 (/ (float (- ml (b:bproj-life p)) 1f0) (float ml 1f0)))))
              (u1 (max 0f0 (min 1f0 (/ (float (max 0 (- ml (b:bproj-life p) 2)) 1f0) (float ml 1f0)))))
              (arc-h (if (b:bproj-fire-p p) 82f0 56f0))
-             (z0 (+ 24f0 (* arc-h (sin (* (float pi 1f0) u0)))))
-             (z1 (+ 24f0 (* arc-h (sin (* (float pi 1f0) u1))))))
+             (z0 (+ base-z 24f0 (* arc-h (sin (* (float pi 1f0) u0)))))
+             (z1 (+ base-z 24f0 (* arc-h (sin (* (float pi 1f0) u1))))))
         (r:streak surf *tex-cloth* px py z0
                   (- px (* 2.6f0 (b:bproj-vx p))) (- py (* 2.6f0 (b:bproj-vy p))) z1
                   (if (b:bproj-fire-p p) 10f0 4.5f0) 2f0
-                  (if (b:bproj-fire-p p) 254 244) (if (b:bproj-fire-p p) 176 236) (if (b:bproj-fire-p p) 64 208))))))
+                  (if (b:bproj-fire-p p) 254 244) (if (b:bproj-fire-p p) 176 236) (if (b:bproj-fire-p p) 64 208))))
+
+    ;; Live Seasonal Weather Particles over the 3D Battle Arena!
+    (draw-seasonal-weather surf 0f0 0f0 season anim-phase))))
 
 ;;; ==================== 3. SCULPTED EARLY-PS2 3D OFFICER BUST ====================
 (defun draw-tapered-prism (surf tex cx cy z0 z1 w0 d0 w1 d1 r g b)
