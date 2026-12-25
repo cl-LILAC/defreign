@@ -305,7 +305,14 @@
                                               (if (s:recruit-regional-officer camp (s:city-id ct))
                                                   (setf (status-line v) (format nil "Recruited new officer at ~a!" (s:city-name ct)))
                                                   (setf (status-line v) "Need 80 Coin to recruit a regional officer."))))
-             (cons "Inspect Mandate (X)"  (lambda () (setf (view-mode v) :inspect)))))
+             (cons "Emergency Levy (-140C)" (lambda ()
+                                              (let ((res (s:levy-emergency-squad camp (s:city-id ct))))
+                                                (if res
+                                                    (progn (au:play-sfx :horn)
+                                                           (setf (dirty-3d v) t
+                                                                 (status-line v) (format nil "Emergency Levy rallied at ~a (~a, ~d squads)!"
+                                                                                         (s:city-name ct) (s:army-name res) (length (s:army-squads res)))))
+                                                    (setf (status-line v) "Need 140 Coin to rally an Emergency Garrison Levy.")))))))
       (t
        (list (cons "Cycle Supply Lens"    (lambda () (setf (lens-idx v) 1)))
              (cons "Open Tech & Court (Y)" (lambda () (setf (view-mode v) :ledger)))
