@@ -79,6 +79,7 @@
    (setup-preview-map :initform nil :accessor setup-preview-map)
    (save-slot-idx     :initform 0 :accessor save-slot-idx)
    (save-slot-meta    :initform nil :accessor save-slot-meta)
+   (hof-entries       :initform nil :accessor hof-entries)
    (wego-anim   :initform 0f0 :accessor wego-anim)
    (anim-phase  :initform 0f0 :accessor anim-phase)
    (status-line :initform "Turn 1 Spring: WASD/L-Stick glides camera freely; A/Space founds Capital; L Radial; R Lenses." :accessor status-line)
@@ -326,6 +327,9 @@
 (defun trigger-wego-turn (v)
   (s:end-turn-wego (camp v))
   (au:play-sfx (if (s:camp-victory (camp v)) :victory :season))
+  (when (s:camp-victory (camp v))
+    (setf (hof-entries v)
+          (s:record-hall-of-fame (camp v) (merge-pathnames "hall-of-fame.lisp" (data-dir)))))
   (setf (wego-anim v) 0.01f0
         (march-from-id v) nil
         (dirty-3d v) t
@@ -1258,24 +1262,38 @@
          (put c (+ bx 18) (+ by bh -28) +gold+ "[H / ? / B / Esc] Return to 3D Campaign")))
       (:victory
        (let* ((ph (s:player-house camp))
-              (bw (min (- w 60) 720)) (bh 280)
+              (hof (or (hof-entries v)
+                       (setf (hof-entries v) (s:load-hall-of-fame (merge-pathnames "hall-of-fame.lisp" (data-dir))))))
+              (bw (min (- w 52) 780)) (bh (min (- h 108) 406))
               (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2))))
          (lacquer-box c bx by bw bh #x181310f6)
          (canvas-fill-rect c (+ bx 6) (+ by 6) (- bw 12) 3 +gold+)
-         (put c (+ bx 22) (+ by 22) +gold+
+         (put c (+ bx 22) (+ by 20) +gold+
               (format nil "IMPERIAL MANDATE ACHIEVED · ~a VICTORY!"
                       (string-upcase (symbol-name (or (s:camp-victory camp) :score)))))
-         (let ((ry (+ by 62)))
-           (dolist (ln (wrap-text (or (s:camp-victory-reason camp) "Your dynasty endures across the continent.") 68))
+         (let ((ry (+ by 54)))
+           (dolist (ln (wrap-text (or (s:camp-victory-reason camp) "Your dynasty endures across the continent.") 72))
              (put c (+ bx 22) ry +ink+ ln)
-             (incf ry 24)))
-         (put c (+ bx 22) (+ by 134) +jade+
-              (format nil "Dynastic Score: ~d  ·  Year ~d  ·  Cities: ~d/~d  ·  Techs: ~d  ·  Annals: ~d"
+             (incf ry 22)))
+         (put c (+ bx 22) (+ by 108) +jade+
+              (format nil "Dynastic Score: ~d · Year ~d · Cities: ~d/~d · Techs: ~d · Annals: ~d"
                       (s:house-score camp ph) (s:camp-year camp)
                       (length (s:house-cities camp (s:house-id ph))) (length (s:camp-cities camp))
                       (length (s:house-techs ph)) (length (s:camp-chronicle camp))))
-         (put c (+ bx 22) (+ by 212) +gold+ "[A / Space] Continue Playing & Inspect Dynasty Chronicle")
-         (put c (+ bx 22) (+ by 240) +muted+ "[R] Begin New Procedural Campaign")))
+         (canvas-fill-rect c (+ bx 20) (+ by 138) (- bw 40) 1 +inner+)
+         (put c (+ bx 22) (+ by 148) +gold+ "IMPERIAL HALL OF FAME · GREATEST DYNASTIC REIGNS:")
+         (let ((ry (+ by 174)))
+           (if hof
+               (loop for e in (subseq hof 0 (min 5 (length hof))) for rank from 1 do
+                 (put c (+ bx 24) ry (if (= rank 1) +gold+ +ink+)
+                      (format nil "#~d  ~22a  ~10a  Score ~5d  Y~2d  ~2dC  ~2dT"
+                              rank (getf e :dynasty) (string-upcase (symbol-name (getf e :victory)))
+                              (getf e :score) (getf e :year) (getf e :cities) (getf e :techs)))
+                 (incf ry 24))
+               (put c (+ bx 24) ry +muted+ "This reign inaugurates your Imperial Hall of Fame.")))
+         (canvas-fill-rect c (+ bx 20) (+ by bh -66) (- bw 40) 1 +inner+)
+         (put c (+ bx 22) (+ by bh -54) +jade+ "[C] Watch 48x32 Era Map History Replay   ·   [N / R] Begin New Dynasty")
+         (put c (+ bx 22) (+ by bh -28) +gold+ "[A / Space] Continue Playing Overland Campaign")))
       (:dilemma
        (let* ((dl (s:camp-dilemma camp))
               (bw (min (- w 52) 780)) (bh (min (- h 110) 292))
@@ -1638,7 +1656,12 @@
       (:victory
        (case act
          ((:a :b) (setf (view-mode v) :overland (dirty-3d v) t))
-         (:rt (open-new-campaign-setup v))))
+         (:zoom-out
+          ;; [C] Jump straight to animated 48x32 Era Map History Replay from Year 1!
+          (setf (view-mode v) :ledger (ledger-tab v) 5 (ledger-idx v) 0
+                (replay-idx v) 0 (replay-playing-p v) (> (length (s:camp-snapshots camp)) 1)
+                (replay-ticks v) 0))
+         ((:rt :new-game) (open-new-campaign-setup v))))
       (:new-campaign
        (let ((nc (length d:*cultures*)))
          (case act
