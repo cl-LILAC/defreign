@@ -1290,6 +1290,9 @@
            (when (getf rep :captured-officer)
              (put c (+ bx 22) ry +gold+ (format nil "PRISONER OF WAR: Captured ~a — judge in Court Ledger!" (getf rep :captured-officer)))
              (incf ry 24))
+           (when (getf rep :looted-relic)
+             (put c (+ bx 22) ry +gold+ (format nil "RELIC SEIZED: ~a — equip on Mortal Court tab!" (getf rep :looted-relic)))
+             (incf ry 24))
            (incf ry 8)
            (put c (+ bx 22) ry +muted+ "BATTLE CHRONICLE BEATS:") (incf ry 22)
            (dolist (hl (getf rep :highlights))
@@ -2550,12 +2553,13 @@
       (live-state))))
 
 (defun load-demo-battle (&key (arena :ford) (season :summer) (steps 72) (force-duel nil) (mode :battle)
+                              (att-ritual :wind-fire) (def-ritual nil)
                               (att-squads '(:bronze-spear :bronze-spear :composite-bow :bronze-chariot :war-drummer))
                               (def-squads '(:bronze-spear :bronze-chariot :bronze-chariot :composite-bow)))
   (let ((v (active-reign-view)))
     (when v
       (let* ((bat (b:make-battle* :seed 777 :arena arena :season season :att-formation :crane-wing
-                                  :def-formation :iron-wedge :att-ritual :wind-fire
+                                  :def-formation :iron-wedge :att-ritual att-ritual :def-ritual def-ritual
                                   :att-squads att-squads :def-squads def-squads
                                   :att-gen-name "Lin Zhao" :def-gen-name "Wei Chong"
                                   :att-val 86 :def-val 82
