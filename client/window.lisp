@@ -476,6 +476,10 @@
            (put c (+ x 20) (+ row 3) +bad+
                 (format nil "BESIEGED T~d · Gate -~d% · Prod -50%" (s:city-besieged-turns ct) pen))
            (incf row 26)))
+       (when (s:city-festival-p camp ct)
+         (canvas-fill-rect c (+ x 14) row (- w 28) 22 #x302412ff)
+         (put c (+ x 20) (+ row 3) +gold+ "IMPERIAL FESTIVAL (+4C +2L · Fast Pop)")
+         (incf row 26))
        (when (and off (s:officer-relic off) (s:house-has-tech-p (s:player-house camp) :relic-sanctuaries))
          (put c (+ x 14) row +gold+ "Sanctuary Aura: +5G +5C +4L +1Loy")
          (incf row 20))
@@ -2517,7 +2521,7 @@
                          (siege-p (plusp (s:city-besieged-turns ct)))
                          (wonder-p (s:city-wonder-p ct))
                          (mine (eql (s:city-house-id ct) (s:house-id ph)))
-                         (lbl (format nil "~a · Lv~d~a~a~a~a"
+                         (lbl (format nil "~a · Lv~d~a~a~a~a~a"
                                       (s:city-name ct) (s:city-wall-level ct)
                                       (cond
                                         ((s:city-port-blockaded-p camp ct) " [P:BLK]")
@@ -2525,6 +2529,7 @@
                                         (t ""))
                                       (if wonder-p (format nil " [W ~d/12]" (s:city-wonder-turns ct)) "")
                                       (if siege-p (format nil " [SIEGE T~d]" (s:city-besieged-turns ct)) "")
+                                      (if (s:city-festival-p camp ct) " [FEST]" "")
                                       (if risk " [!]" ""))))
                     (draw-tag wx wy (+ (sc:hex-top-z (w:hex-at wm (s:city-q ct) (s:city-r ct))) 118f0)
                               lbl

@@ -1327,4 +1327,26 @@
                     rb-ent
                     (eq (s:city-tax-rate rc) :light)))))))
 
+(let* ((camp (s:make-campaign* :seed 131131))
+       (pid (s:house-id (s:player-house camp)))
+       (st (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+       (ct (s:found-city camp (s:army-id st)))
+       (gov (s:find-officer camp (s:city-governor-id ct))))
+  (setf (s:city-pop ct) 6 (s:officer-loyalty gov) 70)
+  (let ((before-fest (s:city-festival-p camp ct)))
+    (multiple-value-bind (g0 s0 c0 l0 r0) (s:estimate-house-income camp pid)
+      (declare (ignore g0 s0 r0))
+      (setf (s:officer-loyalty gov) 88)
+      (let ((on-fest (s:city-festival-p camp ct)))
+        (multiple-value-bind (g1 s1 c1 l1 r1) (s:estimate-house-income camp pid)
+          (declare (ignore g1 s1 r1))
+          (s:set-city-tax-rate camp (s:city-id ct) :heavy)
+          (let ((off-heavy (s:city-festival-p camp ct)))
+            (check "Imperial Festival triggers at Pop>=6 & Loyal Gov>=85 (+4C +2L), paused by Heavy Tax"
+                   (and (null before-fest)
+                        on-fest
+                        (>= c1 (+ c0 4))
+                        (>= l1 (+ l0 2))
+                        (null off-heavy)))))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
