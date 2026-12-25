@@ -1368,7 +1368,17 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
      :title "Wandering Sword-Saint Challenge"
      :body "A silver-haired sword-saint steps before the court gate, offering to spar your foremost champion beneath the banners."
      :opt-a "Accept Sparring (-40C · Top Gen +5 VAL, +1 Duel, +6 Loy, +20L)"
-     :opt-b "Copy His Fencing Treatise (+45 Lore & +8 Morale across Banners)")))
+     :opt-b "Copy His Fencing Treatise (+45 Lore & +8 Morale across Banners)")
+    (:id :royal-siege-engineers
+     :title "Royal Siege Engineer Corps"
+     :body "Master subterranean sappers offer to drill your foremost Commander in breaching tunnels and reinforce your siege corps."
+     :opt-a "Commission Corps (-50C · Top Gen +4 CMD, +1 Siege, +35S, +20L)"
+     :opt-b "Fortify Capital Ramparts (+50 Stone & +25 Capital Production)")
+    (:id :heroic-war-standard
+     :title "Imperial Last-Stand War-Standard"
+     :body "Veteran standard-bearers present a dragon-silk war-banner woven to rally faltering lines in desperate battle."
+     :opt-a "Consecrate Standard (-45C · Top VAL +4, +14 Morale & +25 Lore)"
+     :opt-b "Enshrine in Ancestral Hall (+45 Lore & +5 All Court Loyalty)")))
 
 (defun roll-court-dilemma (camp)
   (let ((d (d:rng-pick (camp-rng camp) *court-dilemmas*)))
@@ -1861,7 +1871,43 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
                  (dolist (a (house-armies camp pid))
                    (when (eq (army-kind a) :banner)
                      (setf (army-morale a) (min 100 (+ (army-morale a) 8)))))
-                 (setf msg "Copied Sword-Saint manual into Armory (+45 Lore, +8 Banner Morale).")))))
+                 (setf msg "Copied Sword-Saint manual into Armory (+45 Lore, +8 Banner Morale).")))) )
+        (:royal-siege-engineers
+         (let* ((offs (house-officers camp pid))
+                (top (car (sort (copy-list offs) #'> :key #'officer-cmd)))
+                (cap (first (house-cities camp pid))))
+           (if (and (eq choice :a) (>= (house-coin ph) 50) top)
+               (progn
+                 (decf (house-coin ph) 50)
+                 (incf (house-stone ph) 35)
+                 (incf (house-lore ph) 20)
+                 (setf (officer-cmd top) (min 99 (+ (officer-cmd top) 4)))
+                 (incf (officer-sieges top))
+                 (maybe-evolve-officer-mastery camp top)
+                 (setf msg (format nil "SIEGE ENGINEER CORPS! ~a gains +4 CMD, +1 Siege, +35 Stone & +20 Lore!"
+                                   (officer-name top))))
+               (progn
+                 (incf (house-stone ph) 50)
+                 (when cap (incf (city-prod-bank cap) 25))
+                 (setf msg "Fortified Capital ramparts with reserve timber & masonry (+50 Stone, +25 Prod).")))))
+        (:heroic-war-standard
+         (let* ((offs (house-officers camp pid))
+                (top (car (sort (copy-list offs) #'> :key #'officer-val))))
+           (if (and (eq choice :a) (>= (house-coin ph) 45) top)
+               (progn
+                 (decf (house-coin ph) 45)
+                 (incf (house-lore ph) 25)
+                 (setf (officer-val top) (min 99 (+ (officer-val top) 4)))
+                 (dolist (a (house-armies camp pid))
+                   (when (eq (army-kind a) :banner)
+                     (setf (army-morale a) (min 100 (+ (army-morale a) 14)))))
+                 (setf msg (format nil "DRAGON WAR-STANDARD! ~a gains +4 VAL, +14 Banner Morale & +25 Lore!"
+                                   (officer-name top))))
+               (progn
+                 (incf (house-lore ph) 45)
+                 (dolist (o offs)
+                   (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 5))))
+                 (setf msg "Enshrined war-standard in Ancestral Hall (+45 Lore, +5 All Court Loyalty).")))) )
         (:rival-ransom-offer
          (let* ((rid (getf dil :rival-id))
                 (rh (and rid (find-house camp rid)))

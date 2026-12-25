@@ -59,7 +59,7 @@
         (write-le16 buf (+ 44 (* i 2)) s)))))
 
 (defparameter *all-cues*
-  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil :highway :decree :market :veteran :marriage :spy :ambush :title :network :banquet :metropolis :mastery))
+  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil :highway :decree :market :veteran :marriage :spy :ambush :title :network :banquet :metropolis :mastery :sap :rally))
 
 (defun synthesize-cue-wav (cue)
   "Synthesize a procedural antiquity SFX cue to 16-bit mono PCM WAV bytes."
@@ -103,7 +103,9 @@
                 (:network   0.48f0)
                 (:banquet   0.68f0)
                 (:metropolis 0.72f0)
-                (:mastery   0.64f0)))
+                (:mastery   0.64f0)
+                (:sap       0.68f0)
+                (:rally     0.72f0)))
          (n (round (* dur *sample-rate*)))
          (samples (make-array n :element-type 'single-float :initial-element 0f0))
          (twopi (* 2.0d0 pi))
@@ -478,7 +480,30 @@
                          (lt (cond ((< ti 0.18d0) ti) ((< ti 0.38d0) (- ti 0.18d0)) (t (- ti 0.38d0))))
                          (env (* (min 1.0d0 (* lt 130.0d0)) (exp (* -5.5d0 lt))))
                          (horn (* env (+ (sin (* twopi nf lt)) (* 0.42d0 (sin (* twopi (* 2.0d0 nf) lt)))))))
-                    (* 0.28d0 (+ steel horn)))))))
+                    (* 0.28d0 (+ steel horn))))
+                 (:sap
+                  ;; Tactical Siege Breaching Sap: rhythmic pickaxe stone strikes + deep earthen masonry rumble!
+                  (let* ((strike (mod ti 0.16d0))
+                         (pick (if (< ti 0.46d0)
+                                   (* 0.42d0 (exp (* -26.0d0 strike))
+                                      (+ (sin (* twopi 920.0d0 strike)) (* 0.55d0 (sin (* twopi 1480.0d0 strike)))))
+                                   0.0d0))
+                         (rumble (if (>= ti 0.32d0)
+                                     (let ((rt (- ti 0.32d0)))
+                                       (* 0.48d0 (exp (* -4.5d0 rt))
+                                          (+ (sin (* twopi 72.0d0 rt)) (* 0.55d0 (sin (* twopi 108.0d0 rt))))))
+                                     0.0d0)))
+                    (* 0.32d0 (+ pick rumble))))
+                 (:rally
+                  ;; Heroic Last-Stand Rally: urgent war-drum double-beat + soaring D4->A4->D5 brass war-horn!
+                  (let* ((dt (mod ti 0.22d0))
+                         (drum (if (< ti 0.44d0) (* 0.36d0 (exp (* -16.0d0 dt)) (sin (* twopi 110.0d0 dt))) 0.0d0))
+                         (nf (cond ((< ti 0.18d0) 293.7d0) ((< ti 0.38d0) 440.0d0) (t 587.3d0)))
+                         (lt (cond ((< ti 0.18d0) ti) ((< ti 0.38d0) (- ti 0.18d0)) (t (- ti 0.38d0))))
+                         (env (* (min 1.0d0 (* lt 110.0d0)) (exp (* -4.5d0 lt))))
+                         (horn (* env (+ (sin (* twopi nf lt)) (* 0.48d0 (sin (* twopi (* 2.0d0 nf) lt)))
+                                         (* 0.22d0 (sin (* twopi (* 3.0d0 nf) lt)))))))
+                    (* 0.28d0 (+ drum horn)))))))
         (setf (aref samples i) (float val 1f0))))
     (encode-pcm16-wav samples)))
 
