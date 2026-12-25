@@ -1131,8 +1131,10 @@
 
 (defun render-officer-bust-3d (surf off &key (yaw 0.28f0))
   "Render a sculpted ~160-tri early-PS2 low-poly 3D Officer Bust (Vagrant Story / MGS1 anatomy)."
-  (r:clear-surface surf 18 26 25)
-  (r:set-fog surf 18 26 25 380f0 560f0)
+  (let ((captive-p (not (null (s:officer-captive-by off)))))
+    (if captive-p
+        (progn (r:clear-surface surf 14 18 24) (r:set-fog surf 14 18 24 380f0 560f0))
+        (progn (r:clear-surface surf 18 26 25) (r:set-fog surf 18 26 25 380f0 560f0))))
   (let* ((ex (* 215f0 (sin (float yaw 1f0))))
          (ey (* 215f0 (cos (float yaw 1f0)))))
     (r:look-at surf ex ey 94f0 0f0 0f0 80f0 :width 0.82f0))
@@ -1140,7 +1142,9 @@
          (age  (s:officer-age off))
          (aging-p (>= age 44))
          (elder-p (>= age 56))
+         (captive-p (not (null (s:officer-captive-by off))))
          (vet-p   (or (>= (s:officer-val off) 84) (>= (s:officer-cmd off) 86)))
+         (hero-p  (or (>= (s:officer-wins off) 2) (plusp (s:officer-duels off))))
          (low-loy (< (s:officer-loyalty off) 55))
          (hr (cond (elder-p 216) (aging-p 174) (t 40)))
          (hg (cond (elder-p 218) (aging-p 176) (t 38)))
@@ -1153,17 +1157,20 @@
          (tr (cond (vet-p 228) (is-astro 142) (is-gov 216) (t 132)))
          (tg (cond (vet-p 188) (is-astro 196) (is-gov 178) (t 134)))
          (tb (cond (vet-p 88)  (is-astro 182) (is-gov 84)  (t 138))))
-    ;; Role, Relic & loyalty expressive studio aura behind shoulders!
+    ;; Role, Captive, Relic & loyalty expressive studio aura behind shoulders!
     (cond
-      (low-loy            (r:sprite surf *tex-mist* 0f0 -42f0 74f0 175f0 198 72 52 :mode :mix :alpha 125))
+      (captive-p          (r:sprite surf *tex-mist* 0f0 -42f0 74f0 175f0 72 86 112 :mode :mix :alpha 120))
+      (low-loy            (r:sprite surf *tex-mist* 0f0 -42f0 74f0 175f0 198 72 52 :mode :mix :alpha 135))
       ((s:officer-relic off) (r:sprite surf *tex-mist* 0f0 -42f0 78f0 185f0 246 206 94 :mode :mix :alpha 145))
-      (is-astro           (r:sprite surf *tex-mist* 0f0 -42f0 74f0 175f0 78 156 142 :mode :mix :alpha 125))
+      (is-astro           (r:sprite surf *tex-mist* 0f0 -42f0 74f0 175f0 78 156 142 :mode :mix :alpha 130))
       (t                  (r:sprite surf *tex-mist* 0f0 -42f0 74f0 165f0 94 114 96 :mode :mix :alpha 105)))
 
     ;; 1. Sculpted Torso, Lamellar Chestplate & Sloped Pauldrons
     (draw-tapered-prism surf *tex-cloth* 0f0 -4f0 8f0 46f0 94f0 46f0 72f0 38f0 rr rg rb)
-    ;; Crossed lapel / gold-trim collar V
+    ;; Crossed lapel / gold-trim collar V (+ turquoise astrolabe clasp for Scholars!)
     (draw-tapered-prism surf *tex-cloth* 0f0 16f0 18f0 48f0 42f0 12f0 28f0 14f0 tr tg tb)
+    (when is-astro
+      (r:draw-box surf *tex-ice* 0f0 22f0 38f0 9f0 4f0 9f0 108 232 212))
     ;; Flared shoulder pauldrons (layered iron or gold-trimmed robes)
     (draw-tapered-prism surf (if is-astro *tex-cloth* *tex-rock*) -44f0 -2f0 22f0 48f0 28f0 44f0 18f0 32f0 tr tg tb)
     (draw-tapered-prism surf (if is-astro *tex-cloth* *tex-rock*)  44f0 -2f0 22f0 48f0 28f0 44f0 18f0 32f0 tr tg tb)
@@ -1180,11 +1187,19 @@
     (r:draw-box surf *tex-skin* -23f0 2f0 74f0 6f0 10f0 14f0 184 150 118)
     (r:draw-box surf *tex-skin*  23f0 2f0 74f0 6f0 10f0 14f0 184 150 118)
 
-    ;; 3. Sculpted Facial Features (Nose bridge, brow ridge, eyes, lips/mouth)
+    ;; 3. Sculpted Facial Features (Nose bridge, expressive brow ridge, battle scar, eyes, mouth)
     (draw-tapered-prism surf *tex-skin* 0f0 22f0 74f0 89f0 9f0 10f0 6f0 6f0 228 194 158) ; nose bridge
-    ;; Brow shadow ridge (angrier/deeper if low loyalty)
-    (r:draw-box surf *tex-cloth* -10f0 23f0 (if low-loy 90f0 92f0) 12f0 4f0 4f0 hr hg hb)
-    (r:draw-box surf *tex-cloth*  10f0 23f0 (if low-loy 90f0 92f0) 12f0 4f0 4f0 hr hg hb)
+    ;; Furrowed angry V-brows on low loyalty / captive, calm level brows otherwise
+    (if (or low-loy captive-p)
+        (progn
+          (r:draw-line-3d surf *tex-cloth* -16f0 23.5f0 93f0 -4f0 23.5f0 89f0 3.5f0 hr hg hb)
+          (r:draw-line-3d surf *tex-cloth*  16f0 23.5f0 93f0  4f0 23.5f0 89f0 3.5f0 hr hg hb))
+        (progn
+          (r:draw-box surf *tex-cloth* -10f0 23f0 92f0 12f0 4f0 4f0 hr hg hb)
+          (r:draw-box surf *tex-cloth*  10f0 23f0 92f0 12f0 4f0 4f0 hr hg hb)))
+    ;; Subtle cheek battle scar on decorated duel/battle heroes!
+    (when hero-p
+      (r:draw-line-3d surf *tex-skin* 8f0 23.5f0 78f0 16f0 23.5f0 71f0 2.5f0 166 106 94))
     ;; Eyes (recessed sclera + dark pupils)
     (r:draw-box surf *tex-ice*   -10f0 22f0 84f0 9f0 2f0 4f0 224 218 206)
     (r:draw-box surf *tex-ice*    10f0 22f0 84f0 9f0 2f0 4f0 224 218 206)
@@ -1200,12 +1215,15 @@
       (r:draw-box surf *tex-cloth* -8f0 22f0 69f0 10f0 4f0 4f0 hr hg hb)
       (r:draw-box surf *tex-cloth*  8f0 22f0 69f0 10f0 4f0 4f0 hr hg hb))
 
-    ;; 5. Role-Distinct Headgear (Iron Helmet + Sweeping Plume | Tall Lacquer Cap | Gold Court Crown)
+    ;; 5. Role-Distinct Headgear (Iron Helmet + Sweeping Plume | Winged Futou Scholar Cap | Gold Court Crown)
     (cond
       (is-astro
-       ;; Tall faceted dark lacquer scholar cap (guan) + drifting incense wisp
+       ;; Tall faceted dark lacquer scholar cap (winged futou!) + drifting incense wisp
        (draw-tapered-prism surf *tex-roof* 0f0 -1f0 102f0 138f0 46f0 44f0 38f0 36f0 54 60 62)
        (r:draw-box surf *tex-cloth* 0f0 0f0 102f0 48f0 46f0 6f0 92 152 138)
+       ;; Traditional horizontal gauze scholar cap wings (futou)
+       (r:draw-box surf *tex-roof* -36f0 -2f0 114f0 30f0 4f0 6f0 48 54 58)
+       (r:draw-box surf *tex-roof*  36f0 -2f0 114f0 30f0 4f0 6f0 48 54 58)
        (r:sprite surf *tex-mist* 36f0 8f0 92f0 48f0 154 222 208 :mode :mix :alpha 145))
       (is-gov
        ;; Swept hair + gilded lacquer court crown + hairpin
@@ -1220,5 +1238,14 @@
        (r:draw-box surf *tex-rock* 0f0 22f0 97f0 48f0 8f0 6f0 156 158 162)
        (r:draw-box surf *tex-rock* -25f0 -2f0 74f0 8f0 28f0 26f0 122 126 130)
        (r:draw-box surf *tex-rock*  25f0 -2f0 74f0 8f0 28f0 26f0 122 126 130)
+       ;; Gilded battle-hero brow crest finial for decorated veterans!
+       (when hero-p
+         (r:draw-cone surf *tex-cloth* 0f0 22f0 104f0 9f0 16f0 238 198 92))
        ;; Sweeping crimson lacquer helmet plume
-       (draw-tapered-prism surf *tex-cloth* 0f0 -8f0 126f0 152f0 8f0 28f0 6f0 38f0 206 58 44)))))
+       (draw-tapered-prism surf *tex-cloth* 0f0 -8f0 126f0 152f0 8f0 28f0 6f0 38f0 206 58 44)))
+
+    ;; 6. Subtle Foreground Iron Dungeon Bars for Prisoners of War!
+    (when captive-p
+      (r:with-z-bias (surf -60f0)
+        (r:draw-box surf *tex-rock* -40f0 56f0 0f0 4f0 4f0 160f0 74 80 88)
+        (r:draw-box surf *tex-rock*  40f0 56f0 0f0 4f0 4f0 160f0 74 80 88)))))
