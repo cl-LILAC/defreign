@@ -733,7 +733,16 @@
                       (stringp perk)
                       (search "+6 Prod" perk)
                       (search "+5 Grain" perk)
-                      (search "+6 Coin" perk))))))
+                      (search "+6 Coin" perk)))))
+
+      ;; 48. P56 Mounted 1v1 Officer Duel Arena Cinema Zero-GC
+      (let ((dbat (b:make-battle* :seed 777 :arena :ford :season :autumn :att-val 94 :def-val 92)))
+        (setf (b:battle-duel-state dbat) :active (b:battle-duel-x dbat) 0f0 (b:battle-duel-y dbat) 0f0)
+        (sc:render-battle-3d gsurf dbat 0.5f0)
+        (let ((b0 (sb-ext:get-bytes-consed)))
+          (dotimes (i 10) (sc:render-battle-3d gsurf dbat (* 0.1f0 (float i 1f0))))
+          (check "Mounted 1v1 Officer Duel 3D arena preserves zero-GC (< 2048 B/frame)"
+                 (< (floor (- (sb-ext:get-bytes-consed) b0) 10) 2048)))))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
