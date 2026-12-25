@@ -320,23 +320,76 @@
           (r:draw-box surf *tex-cloth* (+ wx 18f0) (+ wy 24f0) (+ z0 8f0 wh) 5f0 5f0 14f0 176 58 44)
           (r:sprite surf *tex-mist* (- wx 30f0) (- wy 24f0) (+ z0 24f0 wh) (* ls 0.9f0) 252 198 92 :mode :add :alpha la)
           (r:sprite surf *tex-mist* (+ wx 18f0) (+ wy 24f0) (+ z0 24f0 wh) (* ls 0.9f0) 252 198 92 :mode :add :alpha la))))
-    ;; Mandate Grand Wonder: Gilded 3-Tier Imperial Heaven Spire + Orbiting Golden Celestial Halo!
+    ;; Mandate Grand Wonder: 4 Distinct Cultural Monument Crown Spires + Animated Celestial Halos (0 B/frame!)
     (when (s:city-wonder-p c)
       (r:with-z-bias (surf -32f0)
-        (r:draw-box  surf *tex-cloth* wx (- wy 6f0) (+ z0 90f0) 26f0 24f0 12f0 232 190 92)
-        (r:draw-cone surf *tex-roof*  wx (- wy 6f0) (+ z0 102f0) 24f0 16f0 184 58 44)
-        (r:draw-box  surf *tex-cloth* wx (- wy 6f0) (+ z0 112f0) 14f0 14f0 12f0 242 204 104)
-        (r:draw-cone surf *tex-cloth* wx (- wy 6f0) (+ z0 124f0) 14f0 36f0 248 214 108)
-        ;; Slowly orbiting 6-segment Celestial Mandate Ring around the spire!
         (let ((ang0 (* anim-phase 0.85f0))
-              (rz (+ z0 128f0))
-              (rad 30f0))
-          (dotimes (si 6)
-            (let* ((a0 (+ ang0 (* (float si 1f0) 1.0471976f0)))
-                   (a1 (+ ang0 (* (float (1+ si) 1f0) 1.0471976f0)))
-                   (x0 (+ wx (* rad (cos a0)))) (y0 (+ (- wy 6f0) (* rad (sin a0))))
-                   (x1 (+ wx (* rad (cos a1)))) (y1 (+ (- wy 6f0) (* rad (sin a1)))))
-              (r:draw-line-3d surf *tex-cloth* x0 y0 rz x1 y1 rz 6f0 250 218 112))))))
+              (wyw (- wy 6f0)))
+          (case cid
+            (:steppe-horselords
+             ;; Golden Sun-Wheel Sanctuary: twin lacquer pillars + rotating 4-spoke bronze solar dial!
+             (r:draw-box surf *tex-cloth* (- wx 12f0) wyw (+ z0 88f0) 8f0 8f0 34f0 176 54 42)
+             (r:draw-box surf *tex-cloth* (+ wx 12f0) wyw (+ z0 88f0) 8f0 8f0 34f0 176 54 42)
+             (r:draw-box surf *tex-cloth* wx wyw (+ z0 118f0) 32f0 10f0 8f0 238 196 88)
+             (let ((rz (+ z0 136f0)) (rad 24f0))
+               (dotimes (si 6)
+                 (let* ((a0 (+ ang0 (* (float si 1f0) 1.0471976f0)))
+                        (a1 (+ ang0 (* (float (1+ si) 1f0) 1.0471976f0))))
+                   (r:draw-line-3d surf *tex-cloth*
+                                   (+ wx (* rad (cos a0))) wyw (+ rz (* rad (sin a0)))
+                                   (+ wx (* rad (cos a1))) wyw (+ rz (* rad (sin a1)))
+                                   5.5f0 250 212 96)))
+               (dotimes (sp 2)
+                 (let* ((a (+ ang0 (* (float sp 1f0) 1.5707964f0)))
+                        (dx (* rad (cos a))) (dz (* rad (sin a))))
+                   (r:draw-line-3d surf *tex-cloth* (- wx dx) wyw (- rz dz) (+ wx dx) wyw (+ rz dz) 4.5f0 242 188 76)))))
+            (:mountain-smiths
+             ;; Obsidian Forge Obelisk: monolithic basalt tapered spire + pulsing molten ember brazier!
+             (r:draw-box  surf *tex-rock*  wx wyw (+ z0 88f0) 24f0 24f0 16f0 74 78 86)
+             (r:draw-box  surf *tex-rock*  wx wyw (+ z0 104f0) 16f0 16f0 28f0 62 66 74)
+             (r:draw-cone surf *tex-rock*  wx wyw (+ z0 132f0) 14f0 28f0 86 92 100)
+             (r:draw-box  surf *tex-cloth* wx wyw (+ z0 130f0) 18f0 18f0 4f0 236 172 68)
+             (let ((rz (+ z0 136f0)) (rad 28f0))
+               (dotimes (si 6)
+                 (let* ((a0 (+ (* -1.1f0 ang0) (* (float si 1f0) 1.0471976f0)))
+                        (a1 (+ (* -1.1f0 ang0) (* (float (1+ si) 1f0) 1.0471976f0))))
+                   (r:draw-line-3d surf *tex-cloth*
+                                   (+ wx (* rad (cos a0))) (+ wyw (* rad (sin a0))) rz
+                                   (+ wx (* rad (cos a1))) (+ wyw (* rad (sin a1))) rz
+                                   5.5f0 248 148 58)))))
+            (:marsh-starseers
+             ;; Floating Star-Astrolabe Ring: counter-tilted bronze armillary rings around a jade star crystal!
+             (r:draw-box  surf *tex-stone* wx wyw (+ z0 88f0) 26f0 24f0 14f0 176 196 188)
+             (r:draw-box  surf *tex-cloth* wx wyw (+ z0 102f0) 12f0 12f0 18f0 74 176 164)
+             (r:draw-cone surf *tex-cloth* wx wyw (+ z0 120f0) 10f0 22f0 126 232 218)
+             (let ((rz (+ z0 128f0)) (rad 30f0))
+               (dotimes (si 6)
+                 (let* ((a0 (+ ang0 (* (float si 1f0) 1.0471976f0)))
+                        (a1 (+ ang0 (* (float (1+ si) 1f0) 1.0471976f0)))
+                        (b0 (+ (* -0.9f0 ang0) (* (float si 1f0) 1.0471976f0)))
+                        (b1 (+ (* -0.9f0 ang0) (* (float (1+ si) 1f0) 1.0471976f0))))
+                   (r:draw-line-3d surf *tex-cloth*
+                                   (+ wx (* rad (cos a0))) (+ wyw (* rad 0.75f0 (sin a0))) (+ rz (* 12f0 (sin a0)))
+                                   (+ wx (* rad (cos a1))) (+ wyw (* rad 0.75f0 (sin a1))) (+ rz (* 12f0 (sin a1)))
+                                   5.0f0 236 204 108)
+                   (r:draw-line-3d surf *tex-cloth*
+                                   (+ wx (* rad 0.75f0 (cos b0))) (+ wyw (* rad (sin b0))) (+ rz (* -12f0 (cos b0)))
+                                   (+ wx (* rad 0.75f0 (cos b1))) (+ wyw (* rad (sin b1))) (+ rz (* -12f0 (cos b1)))
+                                   4.5f0 112 224 212)))))
+            (t
+             ;; River-Dynasty Jade Celestial Pagoda Crown: double upturned jade eaves + golden finial & halo!
+             (r:draw-box  surf *tex-cloth* wx wyw (+ z0 90f0) 26f0 24f0 12f0 232 190 92)
+             (r:draw-cone surf *tex-roof*  wx wyw (+ z0 102f0) 24f0 16f0 64 138 118)
+             (r:draw-box  surf *tex-cloth* wx wyw (+ z0 112f0) 14f0 14f0 12f0 242 204 104)
+             (r:draw-cone surf *tex-cloth* wx wyw (+ z0 124f0) 14f0 36f0 248 214 108)
+             (let ((rz (+ z0 128f0)) (rad 30f0))
+               (dotimes (si 6)
+                 (let* ((a0 (+ ang0 (* (float si 1f0) 1.0471976f0)))
+                        (a1 (+ ang0 (* (float (1+ si) 1f0) 1.0471976f0))))
+                   (r:draw-line-3d surf *tex-cloth*
+                                   (+ wx (* rad (cos a0))) (+ wyw (* rad (sin a0))) rz
+                                   (+ wx (* rad (cos a1))) (+ wyw (* rad (sin a1))) rz
+                                   6f0 250 218 112)))))))))
     ;; Coastal / River Port Harbor Pier, Moored Cargo Skiff & Tall Waterfront Lighthouse Beacon!
     (when (s:city-port-p c)
       (let ((blk-p (s:city-port-blockaded-p camp c)))
@@ -404,7 +457,13 @@
               (r:draw-box surf *tex-cloth* lx ly lz 6f0 6f0 9f0 250 184 74)
               (r:sprite surf *tex-mist* lx ly (+ lz 4f0) 24f0 255 198 86 :mode :add :alpha 195)))))
       (when (s:city-wonder-p c)
-        (r:sprite surf *tex-mist* wx (- wy 6f0) (+ z0 124f0) 64f0 254 218 112 :mode :add :alpha 195)))))
+        (case cid
+          (:mountain-smiths
+           (r:sprite surf *tex-mist* wx (- wy 6f0) (+ z0 138f0) 64f0 255 154 64 :mode :add :alpha 205))
+          (:marsh-starseers
+           (r:sprite surf *tex-mist* wx (- wy 6f0) (+ z0 128f0) 66f0 116 238 224 :mode :add :alpha 205))
+          (t
+           (r:sprite surf *tex-mist* wx (- wy 6f0) (+ z0 128f0) 64f0 254 218 112 :mode :add :alpha 195)))))))
 
 (defparameter *army-squad-offs* '((-24f0 . -14f0) (22f0 . -14f0) (-18f0 . 18f0) (20f0 . 16f0)))
 
@@ -1143,6 +1202,20 @@
                           (r:draw-cone surf *tex-cloth* (+ sx 2f0) sy (+ sz 8f0) 8f0 14f0 236 226 196)
                           (r:sprite surf *tex-mist* (- sx 11f0) sy (+ sz 6f0) 13f0 252 198 92 :mode :add :alpha 165)
                           (r:sprite surf *tex-mist* (+ sx 14f0) sy (+ z1 2f0) 16f0 218 242 238 :mode :add :alpha 95)))
+
+                      ;; Winter Frozen-Harbor Pack-Ice Floes bobbing along coastal waters (0 B/frame!)
+                      (when (and (eq (w:hex-terrain hx) :sea)
+                                 (eq season :winter)
+                                 (hex-adjacent-terrain-p wm hq hr :land)
+                                 (zerop (mod (+ (* hq 7) (* hr 11)) 2))
+                                 (null (s:army-at camp hq hr)))
+                        (let* ((seed (+ (* (float hq 1f0) 1.5f0) (* (float hr 1f0) 2.1f0)))
+                               (drift (* 6f0 (sin (+ (* anim-phase 0.55f0) seed))))
+                               (bob (* 1.2f0 (cos (+ (* anim-phase 1.8f0) seed))))
+                               (fx (+ wx drift)) (fy (+ wy (* 0.7f0 drift))))
+                          (r:draw-box surf *tex-ice* fx fy (+ z1 1f0 bob) 34f0 22f0 4f0 214 234 242)
+                          (r:draw-box surf *tex-ice* (+ fx 16f0) (- fy 12f0) (+ z1 1f0 (* -0.8f0 bob)) 18f0 14f0 3f0 226 242 248)
+                          (r:sprite surf *tex-mist* fx fy (+ z1 4f0) 32f0 212 238 246 :mode :add :alpha 82)))
 
                       ;; Living Mountain River Rapids Shimmer & Spring/Summer Shan-Shui River Lotus Reeds (0 B/frame!)
                       (when (and (eq (w:hex-terrain hx) :river)
