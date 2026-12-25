@@ -25,7 +25,7 @@
    :player-can-forecast-omen-p :rivers-frozen-p
    :camp-map :camp-houses :camp-cities :camp-armies :camp-officers
    :camp-pending-clashes :camp-dispatch :camp-victory :camp-victory-reason :camp-history
-   :camp-chronicle :camp-snapshots :camp-dilemma :camp-census-cd :camp-banquet-cd :camp-jubilee-cd :record-chronicle :record-map-snapshot
+   :camp-chronicle :camp-snapshots :camp-dilemma :camp-census-cd :camp-banquet-cd :camp-jubilee-cd :camp-exam-cd :record-chronicle :record-map-snapshot
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
@@ -35,7 +35,7 @@
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :rival-mandate-threat :choose-tactical-formation
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
-   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :imperial-census-edict :host-imperial-banquet :declare-tax-holiday :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
+   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :imperial-census-edict :host-imperial-banquet :declare-tax-holiday :hold-imperial-exam :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
    :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :toggle-army-forced-march :requisition-field-rations :banner-refit-count :refit-banner-arms :banner-pave-hex :adjacent-hostile-walled-city :dig-siege-sap :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :royal-marriage-pact :call-ally-to-war :integrate-vassal :demand-tribute :negotiate-reparations-peace :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
@@ -162,6 +162,7 @@
   (census-cd 0 :type fixnum)        ; Imperial Grand Census & Military Draft cooldown (12 seasons)
   (banquet-cd 0 :type fixnum)       ; Imperial Grand Court Banquet cooldown (8 seasons)
   (jubilee-cd 0 :type fixnum)       ; Imperial Golden Age Tax Holiday / Jubilee cooldown (14 seasons)
+  (exam-cd 0 :type fixnum)          ; Imperial Keju Palace Examination cooldown (10 seasons)
   (next-id 1 :type fixnum))
 
 (defun record-chronicle (camp kind text)
@@ -2614,6 +2615,49 @@ with :siege-breaker or Counterweight Siege, +6 Morale, and logs SIEGE SAP! Retur
            (record-chronicle camp :decree msg)
            (values t msg)))))))
 
+(defun hold-imperial-exam (camp &optional house-id)
+  "RotK X Imperial Scholarly Palace Examination (Keju): spend 95 Coin (75C w/ Bureaucracy, 10T CD)
+   to recruit an elite Top-Laureate Scholar/Strategist (GUI 82-95, STW 80-94, Loy >=88, 2 Traits)
+   and grant +25 Lore (+35 Lore if house has a Court Academy)."
+  (let* ((h (if house-id (find-house camp house-id) (player-house camp)))
+         (hid (and h (house-id h)))
+         (cities (and h (house-cities camp hid)))
+         (cost (if (and h (house-has-tech-p h :imperial-bureaucracy)) 75 95)))
+    (cond
+      ((or (null h) (null cities))
+       (values nil "Imperial Keju Examination requires at least one founded Commandery City."))
+      ((and (house-player-p h) (plusp (camp-exam-cd camp)))
+       (values nil (format nil "Imperial Keju Examination recovers in ~d season~:p." (camp-exam-cd camp))))
+      ((< (house-coin h) cost)
+       (values nil (format nil "Imperial Keju Examination requires ~d Coin." cost)))
+      (t
+       (decf (house-coin h) cost)
+       (let* ((acad-p (some #'city-academy-p cities))
+              (lore-gain (if acad-p 35 25))
+              (o (spawn-officer camp hid :role :astrologer))
+              (rng (camp-rng camp)))
+         (incf (house-lore h) lore-gain)
+         (setf (officer-gui o) (min 95 (max 82 (+ (officer-gui o) 14)))
+               (officer-stw o) (min 94 (max 80 (+ (officer-stw o) 12)))
+               (officer-cmd o) (min 92 (+ (officer-cmd o) 4))
+               (officer-loyalty o) (max 88 (min 98 (+ (officer-loyalty o) 8))))
+         (unless (member :omen-reader (officer-traits o))
+           (push :omen-reader (officer-traits o)))
+         (when (< (length (officer-traits o)) 2)
+           (let ((pool (remove-if (lambda (tr) (member tr (officer-traits o)))
+                                  '(:disciplined :logistician :ambusher :river-rat :iron-wall))))
+             (when pool
+               (push (d:rng-pick rng pool) (officer-traits o)))))
+         (when (house-player-p h)
+           (setf (camp-exam-cd camp) 10))
+         (let ((msg (format nil "IMPERIAL KEJU EXAM! Top Laureate ~a (G~d S~d · ~d Traits) entered court & +~d Lore (-~dC)!"
+                            (officer-name o) (officer-gui o) (officer-stw o)
+                            (length (officer-traits o)) lore-gain cost)))
+           (when (house-player-p h)
+             (push msg (camp-dispatch camp)))
+           (record-chronicle camp :decree msg)
+           (values o msg)))))))
+
 (defun imperial-market-rates (camp &optional house-id)
   "Return (values buy-coin-cost buy-grain-gain sell-grain-cost sell-coin-gain) for the RotK X seasonal Rice Exchange:
    Autumn harvest yields cheap Grain (+105G/-60C); Winter frost yields premium Coin (+80C/-90G)."
@@ -4485,6 +4529,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
     (decf (camp-banquet-cd camp)))
   (when (plusp (camp-jubilee-cd camp))
     (decf (camp-jubilee-cd camp)))
+  (when (plusp (camp-exam-cd camp))
+    (decf (camp-exam-cd camp)))
   (setf (camp-dispatch camp) nil)
   (let ((wm (camp-map camp))
         (season (camp-season camp))
@@ -5103,6 +5149,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                  :census-cd (camp-census-cd camp)
                  :banquet-cd (camp-banquet-cd camp)
                  :jubilee-cd (camp-jubilee-cd camp)
+                 :exam-cd (camp-exam-cd camp)
                  :victory (camp-victory camp) :victory-reason (camp-victory-reason camp)
                  :hex-deltas hex-deltas
                  :houses (mapcar (lambda (h)
@@ -5181,6 +5228,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                  :census-cd (or (getf pl :census-cd) 0)
                  :banquet-cd (or (getf pl :banquet-cd) 0)
                  :jubilee-cd (or (getf pl :jubilee-cd) 0)
+                 :exam-cd (or (getf pl :exam-cd) 0)
                  :victory (getf pl :victory) :victory-reason (getf pl :victory-reason)
                  :houses (mapcar (lambda (h)
                                    (make-house :id (getf h :id) :name (getf h :name) :culture-id (getf h :culture)
