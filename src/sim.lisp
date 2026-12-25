@@ -32,7 +32,7 @@
    :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :army-ambush-ready-p :city-port-blockaded-p :city-trade-winds-bonus :city-road-connected-p :city-road-network-bonus :city-festival-p :city-counter-spy-strength :city-counter-spy-p :house-has-deposit-p
    :count-bandit-camps :maybe-spawn-bandit-camp :suppress-bandit-camp :resolve-bandit-raids
    :house-treaty-with :house-diplomacy-summary :house-warlord-personality :run-continental-diplomacy
-   :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :choose-tactical-formation
+   :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :rival-mandate-threat :choose-tactical-formation
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
    :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :imperial-census-edict :host-imperial-banquet :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
@@ -475,6 +475,25 @@ Signal/Mirror Optics tech (+10), and Court Academy censors (+8)."
                   (* 60 (length (house-relics h)))
                   (if (some #'city-wonder-p cities) 400 0))))
     (if (house-has-tech-p h :celestial-accord) (* 2 base) base)))
+
+(defun rival-mandate-threat (camp)
+  "Return (values wonder-city rival-house turns-held) for the most urgent hostile Great Power Mandate Wonder, or NIL."
+  (let* ((ph (player-house camp))
+         (pid (and ph (house-id ph)))
+         (best-c nil) (best-h nil) (best-t -1))
+    (when pid
+      (dolist (c (camp-cities camp))
+        (when (and (city-wonder-p c)
+                   (/= (city-house-id c) pid)
+                   (>= (count-house-cities camp (city-house-id c)) 3)
+                   (not (member (house-treaty-with camp pid (city-house-id c)) '(:vassal :alliance))))
+          (let ((wt (city-wonder-turns c)))
+            (when (> wt best-t)
+              (setf best-c c
+                    best-h (find-house camp (city-house-id c))
+                    best-t wt))))))
+    (when best-c
+      (values best-c best-h best-t))))
 
 (defun house-dynastic-title (camp h)
   "Progressive RotK X Imperial Dynastic Title as (values title tier short-seal)."

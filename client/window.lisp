@@ -123,6 +123,7 @@
    (footer-rects     :initform nil :accessor footer-rects)
    (drawer-toggle-rect :initform nil :accessor drawer-toggle-rect)
    (tax-toggle-rect    :initform nil :accessor tax-toggle-rect)
+   (threat-rect        :initform nil :accessor threat-rect)
    (era-seal-rect      :initform nil :accessor era-seal-rect)
    (hover-x            :initform -1  :accessor hover-x)
    (hover-y            :initform -1  :accessor hover-y)
@@ -1700,6 +1701,7 @@
                for cdef = (d:find-culture (s:house-culture-id rh))
                for rcities = (length (s:house-cities camp (s:house-id rh)))
                for rarmies = (length (s:house-armies camp (s:house-id rh)))
+               for rw-city = (find-if #'s:city-wonder-p (s:house-cities camp (s:house-id rh)))
                for ptag = (nth-value 2 (s:house-warlord-personality camp rh))
                while (< ry (+ by bh -40)) do
            (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 4) (- bw 370) 28 #x243430ff))
@@ -1707,11 +1709,12 @@
            (put c (+ bx 20) ry (if is-sel +gold+ +ink+)
                 (format nil "~a~11a | ~20a | [~4a] | ~2dC ~2dA |"
                         (if is-sel "> " "  ") (s:house-name rh) (d:culture-name cdef) ptag rcities rarmies))
-           (put c (+ bx 574) ry (ecase tr (:war +bad+) (:alliance +ok+) (:trade +gold+) (:vassal +jade+) (:peace +muted+))
-                (format nil "~8a ~a~a"
+           (put c (+ bx 574) ry (if rw-city +bad+ (ecase tr (:war +bad+) (:alliance +ok+) (:trade +gold+) (:vassal +jade+) (:peace +muted+)))
+                (format nil "~8a ~a~a~a"
                         (string-upcase (symbol-name tr))
                         (case tr (:trade "+10C") (:alliance "+8C+4L") (:vassal "+14C+12G") (t ""))
-                        (if kin-p " [KIN]" "")))
+                        (if kin-p " [KIN]" "")
+                        (if rw-city (format nil " [W~d/24]" (s:city-wonder-turns rw-city)) "")))
            (incf ry 32))
          ;; Live 3D Sculpted Rival Warlord Bust & Cultural Dossier Card!
          (let ((sel-h (and (plusp cnt) (nth sel items))))
@@ -2920,9 +2923,9 @@
             (put c (+ bx 24) ry +muted+ "Wind-Fire (scorch) · Freeze-Ford (chill) · Soothe-Panic (rally morale) · Battle-Fog (shield arrows)"))
            (t
             (put-serif c (+ bx 20) ry +gold+ "Statecraft, Imperial Court, Highways & Frontier Command" :style :head) (incf ry 23)
-            (dolist (ll '("- Diplomacy (Tab 3): Archetypes (CONQ/WARD/SCHM/MAGN) · [P] Marriage/Reparations · Ransom Envoys · [T] Spy."
-                          "- Court & Captives (Tab 2): [F] Sort · [U] Rank I/II · [P] Relic +4 · [T] Oath / Magnanimous Release."
-                          "- Field Tactics: Forest/Hill Ambush (+10% ATK/-12% Mor) · Highways [HWY +1] · Trade Winds · Spy Shield."
+            (dolist (ll '("- Diplomacy (Tab 3): Archetypes · [P] Marriage/Reparations · Ransom Envoys · Rival Wonder Alerts."
+                          "- Court & Captives (Tab 2): [F] Sort · [B] Grand Banquet (+10 All Loy) · [U] Rank · [T] Oath/Release."
+                          "- Field & Highways: Ambush (+10%/-12%) · Road Net [NET] (+3-5C +2G +1L) · [HWY +1] · Trade Winds."
                           "- Dynastic Empire (Tab 4): Titles (Lord->Emperor) · [G] Census · [B/R] Rice Exchange · 26 Dilemmas."))
               (put c (+ bx 24) ry +ink+ ll)
               (incf ry 21))
@@ -3634,17 +3637,31 @@
               (canvas-fill-rect c (+ x 14) (+ y 104) 4 22 (if urg +bad+ +gold+))
               (put-serif c (+ x 24) (+ y 107) (if urg +bad+ +gold+) fit :style :seal))))
         ;; Astrolabe Celestial Omen Forecast Pill (when Bronze Astrolabe or Omen-Reader Scholar is active!)
-        (when (s:player-can-forecast-omen-p camp)
-          (let* ((fdef (d:find-omen (s:camp-next-omen camp)))
-                 (fsea (string-upcase (d:season-label (d:next-season (s:camp-season camp)))))
-                 (warn-p (and fdef (minusp (d:omen-loyalty-mod fdef))))
-                 (oy (+ y (if (s:actionable-items camp) 136 100))))
-            (when fdef
-              (lacquer-box c (+ x 12) oy 288 28 (if warn-p #x221614ec #x0e1615ec))
-              (canvas-fill-rect c (+ x 14) (+ oy 4) 4 20 (if warn-p +bad+ +jade+))
-              (put-serif c (+ x 24) (+ oy 6) (if warn-p +bad+ +jade+)
-                         (fit-serif-text c (format nil "Next ~a: ~a" (subseq fsea 0 3) (d:omen-name fdef)) 258 :style :italic)
-                         :style :italic))))))
+        (let ((next-y (+ y (if (s:actionable-items camp) 136 100))))
+          (when (s:player-can-forecast-omen-p camp)
+            (let* ((fdef (d:find-omen (s:camp-next-omen camp)))
+                   (fsea (string-upcase (d:season-label (d:next-season (s:camp-season camp)))))
+                   (warn-p (and fdef (minusp (d:omen-loyalty-mod fdef)))))
+              (when fdef
+                (lacquer-box c (+ x 12) next-y 288 28 (if warn-p #x221614ec #x0e1615ec))
+                (canvas-fill-rect c (+ x 14) (+ next-y 4) 4 20 (if warn-p +bad+ +jade+))
+                (put-serif c (+ x 24) (+ next-y 6) (if warn-p +bad+ +jade+)
+                           (fit-serif-text c (format nil "Next ~a: ~a" (subseq fsea 0 3) (d:omen-name fdef)) 258 :style :italic)
+                           :style :italic)
+                (incf next-y 34))))
+          ;; Strategic Rival Mandate Wonder Threat Pill (1-Click Camera Glide to stop Rival Mandate Fall!)
+          (setf (threat-rect v) nil)
+          (multiple-value-bind (wc rh wt) (s:rival-mandate-threat camp)
+            (when (and wc rh)
+              (let ((tx (+ x 12)) (ty next-y) (tw 288) (th 30))
+                (lacquer-box c tx ty tw th #x2e1210f2)
+                (canvas-fill-rect c (+ tx 2) (+ ty 4) 4 (- th 8) +bad+)
+                (let ((sw (hanko-seal c (+ tx 10) (+ ty 5) "WND" +lacquer+ +gold+)))
+                  (put-serif c (+ tx 16 sw) (+ ty 6) +gold+
+                             (fit-serif-text c (format nil "~a (~d/24T) · Click" (s:house-name rh) wt)
+                                             (- tw sw 24) :style :seal)
+                             :style :seal))
+                (setf (threat-rect v) (list tx ty (+ tx tw) (+ ty th) (s:city-q wc) (s:city-r wc)))))))))
 
     ;; Live Side-Drawer or Battle Morale Strip + Ritual Spotlight + 1v1 Officer Duel Banner + Event Ticker
     (if (and (eq (view-mode v) :battle) (active-clash v))
@@ -4852,6 +4869,17 @@
                (ui-invalidate v))
              (handle-action v tag)))
        t)
+      ;; Left click on top-left Rival Mandate Wonder Threat Pill glides camera straight to the rival Wonder!
+      ((and (eql state 1) (member button '(272 1)) (eq (view-mode v) :overland)
+            (rect-hit-p (threat-rect v) sx sy))
+       (let* ((tr (threat-rect v))
+              (tq (fifth tr)) (tr-r (sixth tr)))
+         (setf (cur-q v) tq (cur-r v) tr-r)
+         (center-camera-on-hex v tq tr-r)
+         (au:play-sfx :horn)
+         (setf (status-line v) (format nil "Gliding to Rival Mandate Wonder at (~d,~d) — strike before Turn 24!" tq tr-r))
+         (ui-invalidate v)
+         t))
       ;; Left click on top-left Imperial Era Medallion opens Imperial Canon Tech Tree (Tab 0)!
       ((and (eql state 1) (member button '(272 1)) (eq (view-mode v) :overland)
             (rect-hit-p (era-seal-rect v) sx sy))
