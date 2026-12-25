@@ -70,6 +70,8 @@
   (def-ritual-fired nil :type boolean)
   (att-ritual-timer 0 :type fixnum)
   (def-ritual-timer 0 :type fixnum)
+  (att-ritual-shock 0f0 :type single-float)
+  (def-ritual-shock 0f0 :type single-float)
   (squads nil :type list)
   (projectiles nil :type list)
   (log nil :type list)
@@ -78,12 +80,12 @@
   (captured-p nil :type boolean)
   (looted-relic-p nil :type boolean))
 
-(defun deploy-side (side unit-ids formation-id cmd val)
+(defun deploy-side (side unit-ids formation-id cmd val &key (hp-mult 1f0) (atk-mult 1f0))
   (let* ((fdef (d:find-formation formation-id))
          (slots (d:formation-slots fdef))
          (sign (if (eq side :att) 1f0 -1f0))
-         (stat-atk (+ 0.75f0 (* 0.004f0 (float val 1f0))))
-         (stat-hp  (+ 0.80f0 (* 0.0035f0 (float cmd 1f0)))))
+         (stat-atk (* (+ 0.75f0 (* 0.004f0 (float val 1f0))) (float atk-mult 1f0)))
+         (stat-hp  (* (+ 0.80f0 (* 0.0035f0 (float cmd 1f0))) (float hp-mult 1f0))))
     (loop for uid in unit-ids
           for idx from 0 below (length slots)
           for udef = (or (d:find-unit uid) (first d:*unit-defs*))
@@ -111,13 +113,17 @@
                           (att-cmd 75) (def-cmd 70) (att-val 75) (def-val 70) (att-gui 65) (def-gui 60)
                           (att-supply 100) (def-supply 100)
                           (att-ritual :wind-fire) (def-ritual nil)
+                          (att-hp-mult 1f0) (def-hp-mult 1f0)
+                          (att-atk-mult 1f0) (def-atk-mult 1f0)
+                          (att-ritual-shock 0f0) (def-ritual-shock 0f0)
+                          (gate-hp-mult 1f0)
                           (wall-level 0))
-  (let* ((asq (deploy-side :att att-squads att-formation att-cmd att-val))
-         (dsq (deploy-side :def def-squads def-formation def-cmd def-val))
+  (let* ((asq (deploy-side :att att-squads att-formation att-cmd att-val :hp-mult att-hp-mult :atk-mult att-atk-mult))
+         (dsq (deploy-side :def def-squads def-formation def-cmd def-val :hp-mult def-hp-mult :atk-mult def-atk-mult))
          (all (append asq dsq))
          (a-hp (max 1f0 (loop for s in asq sum (bsquad-max-hp s))))
          (d-hp (max 1f0 (loop for s in dsq sum (bsquad-max-hp s))))
-         (gate (if (eq arena :siege) (* 160f0 (float (max 1 wall-level) 1f0)) 0f0))
+         (gate (if (eq arena :siege) (* 160f0 (float (max 1 wall-level) 1f0) (float gate-hp-mult 1f0)) 0f0))
          (a-mor (cond ((<= att-supply 0) 64f0) ((< att-supply 80) 84f0) (t 100f0)))
          (d-mor (cond ((<= def-supply 0) 64f0) ((< def-supply 80) 84f0) (t 100f0))))
     (make-battle
@@ -125,6 +131,7 @@
      :att-name att-name :def-name def-name :att-color att-color :def-color def-color
      :att-formation att-formation :def-formation def-formation
      :att-ritual att-ritual :def-ritual def-ritual
+     :att-ritual-shock (float att-ritual-shock 1f0) :def-ritual-shock (float def-ritual-shock 1f0)
      :att-cmd att-cmd :def-cmd def-cmd :att-val att-val :def-val def-val :att-gui att-gui :def-gui def-gui
      :att-morale a-mor :def-morale d-mor :att-init-hp a-hp :def-init-hp d-hp
      :gate-hp gate :gate-max-hp gate
@@ -152,13 +159,18 @@
           (when (< d best-d) (setf best-d d best o)))))))
 
 (defun trigger-ritual (b side ritual)
-  (let ((rdef (d:find-ritual ritual)))
+  (let ((rdef (d:find-ritual ritual))
+        (shock (if (eq side :att) (battle-att-ritual-shock b) (battle-def-ritual-shock b))))
     (if (eq side :att)
         (setf (battle-att-ritual-fired b) t (battle-att-ritual-timer b) 75)
         (setf (battle-def-ritual-fired b) t (battle-def-ritual-timer b) 75))
     (push (format nil "~a channels ~a!" (if (eq side :att) (battle-att-name b) (battle-def-name b))
                   (d:ritual-name rdef))
           (battle-log b))
+    (when (plusp shock)
+      (if (eq side :att)
+          (decf (battle-def-morale b) shock)
+          (decf (battle-att-morale b) shock)))
     (case ritual
       (:wind-fire
        (if (eq side :att)

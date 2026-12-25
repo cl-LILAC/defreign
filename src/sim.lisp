@@ -25,7 +25,7 @@
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
    :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range
-   :house-treaty-with :valid-tile-build-p
+   :house-treaty-with :valid-tile-build-p :house-score
    :actionable-items :inspect-sexpr-for-hex
    ;; Player & Governor commands
    :found-city :queue-city-build :appoint-governor :bestow-stipend :equip-relic
@@ -163,6 +163,23 @@
      (if (house-has-tech-p h :grand-canals) 2 0)
      (if (house-has-tech-p h :dynastic-highways) 3 0)
      (if (some #'city-granary-p (house-cities camp (house-id h))) 1 0)))
+
+(defun house-vision-range (h)
+  (+ 3
+     (if (house-has-tech-p h :signal-watchtowers) 1 0)
+     (if (house-has-tech-p h :mirror-optics) 2 0)))
+
+(defun house-score (camp h)
+  "Compute Dynastic Reign Score for Era Cap & standings (doubled by Celestial Accord)."
+  (let* ((hid (house-id h))
+         (cities (house-cities camp hid))
+         (base (+ (* 120 (length cities))
+                  (* 18 (loop for c in cities sum (city-pop c)))
+                  (* 35 (length (house-techs h)))
+                  (* 90 (count-if (lambda (td) (member (d:tech-id td) (house-techs h))) d:*archive-techs*))
+                  (* 60 (length (house-relics h)))
+                  (if (some #'city-wonder-p cities) 400 0))))
+    (if (house-has-tech-p h :celestial-accord) (* 2 base) base)))
 
 (defun reveal-around (camp hid q r radius)
   (let ((bit (ash 1 (mod hid 30))))
@@ -333,12 +350,16 @@
             (push c (camp-cities camp))
             (setf (camp-armies camp) (remove a (camp-armies camp)))
             (claim-commandery camp c)
-            ;; Recruit an ambitious Border Governor on founding Capital so court drama begins immediately!
-            (when first-city-p
-              (let ((gov (spawn-officer camp hid :age 44 :role :governor)))
-                (setf (officer-name gov) "Shen Liang" (officer-stw gov) 84 (officer-loyalty gov) 54
-                      (officer-ambition gov) 76 (officer-city-id gov) (city-id c)
-                      (city-governor-id c) (officer-id gov) (city-mandate c) :fortify)))
+            ;; Appoint a Governor on founding Capital (Shen Liang) or frontier cities
+            (if first-city-p
+                (let ((gov (spawn-officer camp hid :age 44 :role :governor)))
+                  (setf (officer-name gov) "Shen Liang" (officer-stw gov) 84 (officer-loyalty gov) 54
+                        (officer-ambition gov) 76 (officer-city-id gov) (city-id c)
+                        (city-governor-id c) (officer-id gov) (city-mandate c) :fortify))
+                (let ((gov (spawn-officer camp hid :age (+ 28 (d:rng-range (camp-rng camp) 0 18)) :role :governor)))
+                  (setf (officer-city-id gov) (city-id c)
+                        (city-governor-id c) (officer-id gov)
+                        (city-mandate c) (if (evenp (city-id c)) :grow :supply-hub))))
             (push (format nil "Founded Commandery City: ~a at (~d,~d)!" cname q r) (camp-dispatch camp))
             (push (list :found-city (camp-turn camp) cname q r) (camp-history camp))
             (refresh-supply-tethers camp)
@@ -422,7 +443,8 @@
 (defun set-active-research (camp house-id tech-id)
   (let ((h (find-house camp house-id))
         (td (d:find-tech tech-id)))
-    (when (and h td (not (house-has-tech-p h tech-id)))
+    (when (and h td (not (house-has-tech-p h tech-id))
+               (every (lambda (pr) (house-has-tech-p h pr)) (d:tech-prereqs td)))
       (when (or (eq (d:tech-tree td) :canon)
                 (member tech-id (house-discovered-archives h)))
         (setf (house-active-tech h) tech-id)
@@ -443,6 +465,11 @@
     (when (and c h (>= (house-coin h) 80))
       (decf (house-coin h) 80)
       (let ((o (spawn-officer camp (house-id h) :role (if (city-academy-p c) :astrologer :general))))
+        (when (house-has-tech-p h :regional-academies)
+          (setf (officer-cmd o) (min 96 (+ (officer-cmd o) 8))
+                (officer-val o) (min 96 (+ (officer-val o) 8))
+                (officer-gui o) (min 96 (+ (officer-gui o) 8))
+                (officer-stw o) (min 96 (+ (officer-stw o) 8))))
         (push (format nil "Recruited ~a (CMD ~d · VAL ~d · GUI ~d · STW ~d) at ~a."
                       (officer-name o) (officer-cmd o) (officer-val o) (officer-gui o) (officer-stw o) (city-name c))
               (camp-dispatch camp))
@@ -453,9 +480,20 @@
          (captor-id (and o (officer-captive-by o)))
          (captor (and captor-id (find-house camp captor-id))))
     (when (and o captor)
+      ;; Cipher Translation tech: interrogating captives reveals Lost Archive nodes!
+      (when (and (house-has-tech-p captor :scholar-interrogation) (member decision '(:recruit :ransom)))
+        (let ((undisc (remove-if (lambda (td) (member (d:tech-id td) (house-discovered-archives captor))) d:*archive-techs*)))
+          (when undisc
+            (let ((rev (d:rng-pick (camp-rng camp) undisc)))
+              (pushnew (d:tech-id rev) (house-discovered-archives captor))
+              (when (house-player-p captor)
+                (push (format nil "Cipher Translation! Interrogation of ~a revealed Lost Archive: ~a!"
+                              (officer-name o) (d:tech-name rev))
+                      (camp-dispatch camp)))))))
       (ecase decision
         (:recruit
-         (setf (officer-house-id o) captor-id (officer-captive-by o) nil (officer-loyalty o) 58)
+         (setf (officer-house-id o) captor-id (officer-captive-by o) nil
+               (officer-loyalty o) (if (house-has-tech-p captor :officer-stipends) 68 58))
          (push (format nil "~a swore fealty to ~a!" (officer-name o) (house-name captor)) (camp-dispatch camp)))
         (:ransom
          (incf (house-coin captor) 180)
@@ -515,33 +553,130 @@
         (queue-city-build camp (city-id c) pick (and tile (w:hex-q tile)) (and tile (w:hex-r tile)))))))
 
 (defun run-rival-ai (camp h)
-  "Simple culture-flavored WeGo AI for rival houses."
-  (let ((rng (camp-rng camp))
-        (cdef (d:find-culture (house-culture-id h))))
-    (dolist (c (house-cities camp (house-id h)))
-      (run-governor-mandate camp c))
-    (dolist (a (house-armies camp (house-id h)))
+  "Procedural cultural WeGo AI: settles frontier cities, builds culture-themed armies & ports,
+   conducts continental diplomacy/warfare, relieves sieges, and contests Ancient Monoliths."
+  (let* ((hid (house-id h))
+         (wm (camp-map camp))
+         (rng (camp-rng camp))
+         (cdef (d:find-culture (house-culture-id h)))
+         (cid (house-culture-id h))
+         (cities (house-cities camp hid))
+         (armies (house-armies camp hid))
+         (banners (remove-if-not (lambda (a) (eq (army-kind a) :banner)) armies))
+         (settlers (remove-if-not (lambda (a) (eq (army-kind a) :settler)) armies)))
+    ;; 1. Cultural Rival Diplomacy: bold houses declare war on nearby exposed rivals (or player after Turn 16)
+    (when (and (>= (camp-turn camp) 12) (= (mod (+ (camp-turn camp) hid) 7) 0) cities)
+      (let* ((my-c (first cities))
+             (others (remove-if (lambda (oh)
+                                  (or (eql (house-id oh) hid)
+                                      (null (house-cities camp (house-id oh)))
+                                      (and (house-player-p oh) (< (camp-turn camp) 16))))
+                                (camp-houses camp)))
+             (nearest (car (sort (copy-list others) #'<
+                                 :key (lambda (oh)
+                                        (let ((oc (first (house-cities camp (house-id oh)))))
+                                          (w:hex-distance (city-q my-c) (city-r my-c) (city-q oc) (city-r oc))))))))
+        (when nearest
+          (let* ((oid (house-id nearest))
+                 (tr (house-treaty-with camp hid oid))
+                 (agg (case cid (:steppe-horselords 48) (:mountain-smiths 36) (:marsh-starseers 28) (t 24))))
+            (cond
+              ((and (eq tr :peace) (>= (length banners) 2) (d:rng-chance rng agg))
+               (set-treaty camp hid oid :war)
+               (when (house-player-p nearest)
+                 (push (format nil "WAR DECLARED! ~a (~a) mobilized banners against your frontier!"
+                               (house-name h) (d:culture-name cdef))
+                       (camp-dispatch camp))))
+              ((and (eq tr :war) (null banners) (d:rng-chance rng 45))
+               (set-treaty camp hid oid :peace)))))))
+
+    ;; 2. Settler Expansion: rival settlers march to unclaimed valleys and found frontier cities!
+    (dolist (sa (copy-list settlers))
+      (let ((near-c (some (lambda (c) (< (w:hex-distance (army-q sa) (army-r sa) (city-q c) (city-r c)) 5))
+                          (camp-cities camp))))
+        (if (or (null cities) (not near-c))
+            (found-city camp (army-id sa))
+            (when (null (army-target-q sa))
+              (let ((spot (w:find-good-start-hex wm (mapcar (lambda (c) (cons (city-q c) (city-r c))) (camp-cities camp)) :min-dist 5)))
+                (when spot (order-army-march camp (army-id sa) (car spot) (cdr spot))))))))
+
+    ;; 3. Cultural City Production Queues (expand to 4-5 cities, fortify, build ports, levy armies, Wonder!)
+    (setf cities (house-cities camp hid))
+    (dolist (c cities)
+      (when (null (city-queue c))
+        (let* ((want-settler (and (< (length cities) 4)
+                                  (null settlers)
+                                  (>= (camp-turn camp) 6)
+                                  (= (mod (+ (camp-turn camp) (city-id c)) 9) 0)))
+               (want-wonder (and (house-has-tech-p h :imperial-foundry)
+                                 (not (some #'city-wonder-p cities))
+                                 (>= (city-wall-level c) 2)))
+               (want-army (< (length banners) (min 6 (+ 1 (length cities)))))
+               (pick (cond
+                       (want-settler :settler-expedition)
+                       (want-wonder :grand-wonder)
+                       ((not (city-granary-p c)) :granary)
+                       ((and (eq cid :river-bureaucrats) (not (city-port-p c)) (pick-tile-for-build camp c :river-port)) :river-port)
+                       ((and (member cid '(:mountain-smiths :river-bureaucrats)) (< (city-wall-level c) 2) (>= (camp-turn camp) 14)) :citadel-walls)
+                       ((and (member cid '(:marsh-starseers :river-bureaucrats)) (not (city-academy-p c))) :academy)
+                       (want-army
+                        (case cid
+                          (:steppe-horselords (if (d:rng-chance rng 60) :levy-cavalry :levy-ranged))
+                          (:mountain-smiths   (if (d:rng-chance rng 35) :levy-siege :levy-infantry))
+                          (:marsh-starseers   (if (d:rng-chance rng 35) :levy-ritualist :levy-ranged))
+                          (t                  (if (d:rng-chance rng 55) :levy-infantry :levy-ranged))))
+                       ((and (< (city-wall-level c) 3) (house-has-tech-p h :star-fortifications)) :citadel-walls)
+                       (t nil))))
+          (if pick
+              (let ((tile (when (member pick '(:terraced-farm :iron-mine :stone-road :river-port :watchtower :frontier-fort))
+                            (pick-tile-for-build camp c pick))))
+                (queue-city-build camp (city-id c) pick (and tile (w:hex-q tile)) (and tile (w:hex-r tile))))
+              (run-governor-mandate camp c)))))
+
+    ;; 4. Banner Army Campaign Orders (Relieve Besieged Cities, Excavate Monoliths, Storm War Targets!)
+    (dolist (a banners)
       (setf (army-formation a) (d:culture-formation cdef))
-      (when (or (null (army-target-q a)) (and (= (army-q a) (army-target-q a)) (= (army-r a) (army-target-r a))))
-        ;; Pick a nearby unexcavated monolith or enemy city if at war, else patrol
-        (let* ((monolith (find-if (lambda (hx) (and (eq (w:hex-deposit hx) :monolith)
-                                                    (eq (w:hex-ruin-state hx) :unexcavated)))
-                                  (w:hex-ring-within (camp-map camp) (army-q a) (army-r a) 7)))
-               (nbs (w:hex-neighbors (camp-map camp) (army-q a) (army-r a)))
-               (step (d:rng-pick rng nbs)))
-          (cond
-            (monolith (setf (army-target-q a) (w:hex-q monolith) (army-target-r a) (w:hex-r monolith)))
-            (step     (setf (army-target-q a) (car step) (army-target-r a) (cdr step)))))))))
+      (when (and (null (army-ritual a)) (house-has-tech-p h :wind-calling))
+        (setf (army-ritual a) (if (eq cid :marsh-starseers) :battle-fog :wind-fire)))
+      (let* ((besieged-home (find-if (lambda (c) (plusp (city-besieged-turns c))) cities))
+             (wonder-threat (find-if (lambda (ec) (and (city-wonder-p ec) (not (eql (city-house-id ec) hid))))
+                                     (camp-cities camp)))
+             (war-enemy-cities
+              (remove-if-not (lambda (ec)
+                               (and (not (eql (city-house-id ec) hid))
+                                    (eq (house-treaty-with camp hid (city-house-id ec)) :war)))
+                             (camp-cities camp)))
+             (target-ec (or wonder-threat
+                            (car (sort (copy-list war-enemy-cities) #'<
+                                       :key (lambda (ec) (w:hex-distance (army-q a) (army-r a) (city-q ec) (city-r ec)))))))
+             (monolith (find-if (lambda (hx) (and (eq (w:hex-deposit hx) :monolith)
+                                                  (eq (w:hex-ruin-state hx) :unexcavated)))
+                                (w:hex-ring-within wm (army-q a) (army-r a) 9))))
+        (when wonder-threat (set-treaty camp hid (city-house-id wonder-threat) :war))
+        (cond
+          (besieged-home
+           (setf (army-target-q a) (city-q besieged-home) (army-target-r a) (city-r besieged-home)))
+          ((and target-ec (>= (length (army-squads a)) 3))
+           (setf (army-target-q a) (city-q target-ec) (army-target-r a) (city-r target-ec)))
+          ((and (null (army-target-q a)) monolith)
+           (setf (army-target-q a) (w:hex-q monolith) (army-target-r a) (w:hex-r monolith)))
+          ((null (army-target-q a))
+           (let ((step (d:rng-pick rng (w:hex-neighbors wm (army-q a) (army-r a)))))
+             (when step (setf (army-target-q a) (car step) (army-target-r a) (cdr step))))))))))
 
 ;;; ==================== WEGO TURN RESOLUTION ====================
 (defun excavate-monolith (camp a hx)
   (let* ((h (find-house camp (army-house-id a)))
          (rng (camp-rng camp))
-         (undisc (remove-if (lambda (td) (member (d:tech-id td) (house-discovered-archives h)))
+         (undisc (remove-if (lambda (td)
+                              (or (eq (d:tech-id td) :crown-of-silent-star)
+                                  (member (d:tech-id td) (house-discovered-archives h))))
                             d:*archive-techs*))
          (found-tech (and undisc (d:rng-pick rng undisc)))
          (found-relic (d:rng-pick rng d:*relics*)))
     (setf (w:hex-ruin-state hx) :excavated)
+    (when (house-has-tech-p h :ruin-surveying)
+      (incf (house-lore h) 15) (incf (house-coin h) 40))
     (when found-tech
       (pushnew (d:tech-id found-tech) (house-discovered-archives h)))
     (when found-relic
@@ -566,7 +701,30 @@
                   ((or (army-embarked-p att-a) (eq (w:hex-terrain hx) :sea)) :water)
                   ((eq (w:hex-terrain hx) :river) :ford)
                   (t :field)))
-         (def-sq (if def-a (army-squads def-a) '(:bronze-spear :bronze-spear :composite-bow))))
+         ;; Garrison scales with city walls & population!
+         (def-sq (if def-a
+                     (army-squads def-a)
+                     (let* ((inf (d:unit-id (d:best-unit-for-arm :infantry (house-techs dh))))
+                            (rng (d:unit-id (d:best-unit-for-arm :ranged (house-techs dh)))))
+                       (append (list inf inf rng)
+                               (when (>= (city-wall-level def-c) 2) (list inf))
+                               (when (>= (city-pop def-c) 6) (list rng))))))
+         ;; Apply Canon & Lost Archive tech modifiers deterministically!
+         (att-hp-m (* (if (house-has-tech-p ah :blood-bronze-plates) 1.15f0 1.0f0)
+                      (if (house-has-tech-p ah :imperial-drills) 1.10f0 1.0f0)))
+         (def-hp-m (* (if (house-has-tech-p dh :blood-bronze-plates) 1.15f0 1.0f0)
+                      (if (house-has-tech-p dh :imperial-drills) 1.10f0 1.0f0)))
+         (att-atk-m (* (if (and (eq arena :water) (house-has-tech-p ah :deep-water-fleets)) 1.15f0 1.0f0)
+                       (if (and (eq arena :ford) (house-has-tech-p ah :river-ambush-lore)) 1.10f0 1.0f0)))
+         (def-atk-m (* (if (and (eq arena :water) (house-has-tech-p dh :deep-water-fleets)) 1.15f0 1.0f0)
+                       (if (and (eq arena :ford) (house-has-tech-p dh :river-ambush-lore)) 1.10f0 1.0f0)))
+         (att-shock (+ (if (house-has-tech-p ah :eclipsed-banners) 10f0 0f0)
+                       (if (house-has-tech-p ah :star-cartography) 4f0 0f0)
+                       (if (and (eq (army-ritual att-a) :wind-fire) (house-has-tech-p ah :ashen-wind-sails)) 6f0 0f0)))
+         (def-shock (+ (if (house-has-tech-p dh :eclipsed-banners) 10f0 0f0)
+                       (if (house-has-tech-p dh :star-cartography) 4f0 0f0)))
+         (siege-starv (if def-c (max 0.45f0 (- 1.0f0 (* 0.15f0 (float (city-besieged-turns def-c) 1f0)))) 1.0f0))
+         (gate-m (* siege-starv (if (house-has-tech-p dh :star-fortifications) 1.45f0 1.0f0))))
     (b:make-battle*
      :seed (d:next-u32 (camp-rng camp))
      :arena arena :season (camp-season camp)
@@ -579,8 +737,12 @@
      :att-cmd (if ag (officer-cmd ag) 60) :def-cmd (if dg (officer-cmd dg) 62)
      :att-val (if ag (officer-val ag) 60) :def-val (if dg (officer-val dg) 60)
      :att-gui (if ag (officer-gui ag) 58) :def-gui (if dg (officer-gui dg) 58)
-     :att-supply (army-supply att-a) :def-supply (if def-a (army-supply def-a) 100)
+     :att-supply (army-supply att-a) :def-supply (if def-a (army-supply def-a) (if (and def-c (>= (city-besieged-turns def-c) 2)) 65 100))
      :att-ritual (army-ritual att-a) :def-ritual (and def-a (army-ritual def-a))
+     :att-hp-mult att-hp-m :def-hp-mult def-hp-m
+     :att-atk-mult att-atk-m :def-atk-mult def-atk-m
+     :att-ritual-shock att-shock :def-ritual-shock def-shock
+     :gate-hp-mult gate-m
      :wall-level (if def-c (city-wall-level def-c) 0))))
 
 (defun apply-battle-outcome (camp clash)
@@ -604,14 +766,31 @@
                         (camp-dispatch camp)))))
             (setf (camp-armies camp) (remove def (camp-armies camp))))
           (when (and dc att)
-            (setf (city-house-id dc) (army-house-id att)
-                  (city-governor-id dc) nil
-                  (city-besieged-turns dc) 0)
-            (claim-commandery camp dc)
-            (push (format nil "~a captured the walled city of ~a!" (army-name att) (city-name dc)) (camp-dispatch camp))))
+            (let ((old-hid (city-house-id dc))
+                  (old-gov (and (city-governor-id dc) (find-officer camp (city-governor-id dc)))))
+              (when (and old-gov (b:battle-captured-p bat))
+                (setf (officer-captive-by old-gov) (army-house-id att) (officer-city-id old-gov) nil)
+                (when (house-player-p (find-house camp (army-house-id att)))
+                  (push (format nil "Captured Governor ~a when ~a fell!" (officer-name old-gov) (city-name dc))
+                        (camp-dispatch camp))))
+              (setf (city-house-id dc) (army-house-id att)
+                    (city-governor-id dc) nil
+                    (city-besieged-turns dc) 0)
+              (claim-commandery camp dc)
+              (push (format nil "~a captured the walled city of ~a!" (army-name att) (city-name dc)) (camp-dispatch camp))
+              ;; Vassal Oaths: weakened rival down to 1 city may swear vassalage!
+              (let ((ah (find-house camp (army-house-id att))))
+                (when (and ah (house-has-tech-p ah :vassal-oaths)
+                           (= (length (house-cities camp old-hid)) 1)
+                           (null (house-armies camp old-hid)))
+                  (set-treaty camp (army-house-id att) old-hid :vassal)
+                  (when (house-player-p ah)
+                    (push (format nil "~a swore Fealty & Vassalage to your throne!" (house-name (find-house camp old-hid)))
+                          (camp-dispatch camp))))))))
         ;; Defender won
         (progn
           (when def (setf (army-squads def) (or (b:battle-surviving-squads bat :def) '(:bronze-spear))))
+          (when dc (incf (city-besieged-turns dc)))
           (when att
             (setf (army-q att) (army-prev-q att) (army-r att) (army-prev-r att)
                   (army-target-q att) nil (army-target-r att) nil
@@ -635,7 +814,12 @@
            (when (eq bid :river-port) (setf (city-port-p c) t)))))
       (:stone-road
        (let ((target (or hx (pick-tile-for-build camp c bid))))
-         (when target (setf (w:hex-road-p target) t))))
+         (when target
+           (setf (w:hex-road-p target) t)
+           (when (or (house-has-tech-p h :timber-bridges) (house-has-tech-p h :sunken-pilings))
+             (dolist (nb (w:hex-neighbors wm (w:hex-q target) (w:hex-r target)))
+               (let ((nhx (w:hex-at wm (car nb) (cdr nb))))
+                 (when (eq (w:hex-terrain nhx) :river) (setf (w:hex-bridge-p nhx) t))))))))
       (:granary (setf (city-granary-p c) t))
       (:academy (setf (city-academy-p c) t))
       (:citadel-walls (setf (city-wall-level c) (min 3 (1+ (city-wall-level c)))))
@@ -654,17 +838,20 @@
                                                   (eq (army-kind a) :banner)
                                                   (< (length (army-squads a)) 6)
                                                   (<= (w:hex-distance (city-q c) (city-r c) (army-q a) (army-r a)) 2)))
-                                 (camp-armies camp))))
+                                 (camp-armies camp)))
+              (banner-cnt (count-if (lambda (a) (eq (army-kind a) :banner)) (house-armies camp (house-id h)))))
          (when udef
-           (if existing
-               (setf (army-squads existing) (append (army-squads existing) (list (d:unit-id udef))))
-               (let ((g (spawn-officer camp (house-id h) :role :general)))
-                 (push (make-army :id (fresh-id camp) :name (format nil "~a Banner" (city-name c))
-                                  :house-id (house-id h) :kind :banner
-                                  :q (city-q c) :r (city-r c) :prev-q (city-q c) :prev-r (city-r c)
-                                  :general-id (officer-id g) :squads (list (d:unit-id udef) :bronze-spear)
-                                  :formation (d:culture-formation (d:find-culture (house-culture-id h))))
-                       (camp-armies camp))))))))
+           (cond
+             (existing
+              (setf (army-squads existing) (append (army-squads existing) (list (d:unit-id udef)))))
+             ((< banner-cnt (min 6 (+ 1 (length (house-cities camp (house-id h))))))
+              (let ((g (spawn-officer camp (house-id h) :role :general)))
+                (push (make-army :id (fresh-id camp) :name (format nil "~a Banner" (city-name c))
+                                 :house-id (house-id h) :kind :banner
+                                 :q (city-q c) :r (city-r c) :prev-q (city-q c) :prev-r (city-r c)
+                                 :general-id (officer-id g) :squads (list (d:unit-id udef) :bronze-spear)
+                                 :formation (d:culture-formation (d:find-culture (house-culture-id h))))
+                      (camp-armies camp)))))))))
     (when (house-player-p h)
       (push (format nil "~a completed ~a." (city-name c) (d:build-name (d:find-build bid)))
             (camp-dispatch camp)))))
@@ -678,7 +865,7 @@
                                 sum (length (house-cities camp (house-id h)))))
          (thresh (if (house-has-tech-p ph :mandate-charter) 0.55f0 0.65f0)))
     (cond
-      ((and (>= total-cities 4) (>= (/ (float (+ p-cities vassal-cities) 1f0) total-cities) thresh))
+      ((and (>= total-cities 6) (>= (/ (float (+ p-cities vassal-cities) 1f0) total-cities) thresh))
        (setf (camp-victory camp) :hegemony
              (camp-victory-reason camp) "Hegemony Victory: The realm bows beneath your Imperial Seal!"))
       ((some (lambda (c) (and (eql (city-house-id c) (house-id ph)) (city-wonder-p c) (>= (city-wonder-turns c) 8)))
@@ -690,8 +877,8 @@
              (camp-victory-reason camp) "Lost Archive Ascendancy: You united the Imperial Canon and the Crown of the Silent Star!"))
       ((>= (camp-turn camp) 160)
        (setf (camp-victory camp) :score
-             (camp-victory-reason camp) (format nil "Era Cap (Year 40): Dynastic Reign concluded with ~d Cities & ~d Techs."
-                                                p-cities (length (house-techs ph))))))))
+             (camp-victory-reason camp) (format nil "Era Cap (Year 40): Dynastic Reign concluded with Score ~d (~d Cities, ~d Techs)."
+                                                (house-score camp ph) p-cities (length (house-techs ph))))))))
 
 (defun end-turn-wego (camp)
   "Execute one complete simultaneous WeGo seasonal turn."
@@ -708,13 +895,16 @@
           (dolist (c (house-cities camp (house-id h))) (run-governor-mandate camp c))
           (run-rival-ai camp h)))
 
-    ;; 2. Simultaneous WeGo Army Movement & Collision Detection
+    ;; 2. Simultaneous WeGo Army Movement & Collision Detection (only engage hostile houses at WAR or defending!)
     (dolist (a (copy-list (camp-armies camp)))
       (setf (army-prev-q a) (army-q a) (army-prev-r a) (army-r a))
       (when (and (army-target-q a) (army-target-r a)
                  (not (and (= (army-q a) (army-target-q a)) (= (army-r a) (army-target-r a)))))
         (let* ((h (find-house camp (army-house-id a)))
-               (steps (if (eq season :spring) 1 2))
+               (base-steps (if (and (eq season :spring) (not (house-has-tech-p h :stone-causeways))) 1 2))
+               (steps (+ base-steps
+                         (if (house-has-tech-p h :dynastic-highways) 1 0)
+                         (if (and (army-embarked-p a) (or (house-has-tech-p h :deep-water-fleets) (house-has-tech-p h :ashen-wind-sails))) 1 0)))
                (eriv (house-can-embark-river-p camp h))
                (esea (house-can-embark-sea-p camp h)))
           (dotimes (i steps)
@@ -723,11 +913,19 @@
               (unless next (return))
               (let* ((nq (car next)) (nr (cdr next))
                      (other (army-at camp nq nr))
-                     (ecity (city-at camp nq nr)))
+                     (ecity (city-at camp nq nr))
+                     (foe-hid (or (and other (not (eql (army-house-id other) (house-id h))) (army-house-id other))
+                                  (and ecity (not (eql (city-house-id ecity) (house-id h))) (city-house-id ecity))))
+                     (at-war-p (and foe-hid (eq (house-treaty-with camp (house-id h) foe-hid) :war))))
                 (cond
-                  ;; Hostile collision!
-                  ((or (and other (not (eql (army-house-id other) (house-id h))))
-                       (and ecity (not (eql (city-house-id ecity) (house-id h)))))
+                  ;; Hostile collision! Player marching into a neutral/peace target declares war; AI respects Peace/Alliance!
+                  ((and foe-hid (or at-war-p (house-player-p h)))
+                   (unless at-war-p
+                     (set-treaty camp (house-id h) foe-hid :war)
+                     (when (house-player-p h)
+                       (push (format nil "WAR DECLARED on ~a as ~a crossed the frontier!"
+                                     (house-name (find-house camp foe-hid)) (army-name a))
+                             (camp-dispatch camp))))
                    (let* ((bat (make-clash-battle camp a other ecity nq nr))
                           (cl (make-pending-clash :att-army-id (army-id a)
                                                   :def-army-id (and other (army-id other))
@@ -739,6 +937,10 @@
                          (push cl (camp-pending-clashes camp))
                          (apply-battle-outcome camp cl)))
                    (return))
+                  ;; Peaceful/Allied foreign army or city blocks passage without fighting
+                  (foe-hid
+                   (setf (army-target-q a) nil (army-target-r a) nil)
+                   (return))
                   ;; Clear move
                   (t
                    (setf (army-q a) nq (army-r a) nr)
@@ -746,33 +948,62 @@
                      (setf (army-embarked-p a) (and (member (w:hex-terrain hx) '(:river :sea)) t))
                      (when (and (eq (w:hex-deposit hx) :monolith) (eq (w:hex-ruin-state hx) :unexcavated))
                        (excavate-monolith camp a hx)))
-                   (reveal-around camp (house-id h) nq nr 3)
+                   (reveal-around camp (house-id h) nq nr (house-vision-range h))
                    (when (and (= nq (army-target-q a)) (= nr (army-target-r a)))
                      (setf (army-target-q a) nil (army-target-r a) nil)
                      (return))))))))))
 
-    ;; 3. Refresh Live Grain Supply Tethers & Winter/Unsupplied Attrition
+    ;; 3. Multi-Turn Siege Starvation + Live Grain Supply Tethers & Winter Attrition
+    (dolist (c (camp-cities camp))
+      (let ((besieger (find-if (lambda (a)
+                                 (and (not (eql (army-house-id a) (city-house-id c)))
+                                      (eq (army-kind a) :banner)
+                                      (<= (w:hex-distance (city-q c) (city-r c) (army-q a) (army-r a)) 1)))
+                               (camp-armies camp))))
+        (if besieger
+            (progn
+              (incf (city-besieged-turns c))
+              (when (house-player-p (find-house camp (city-house-id c)))
+                (push (format nil "SIEGE: ~a is besieged by ~a (Turn ~d — send a Relief Army!)."
+                              (city-name c) (army-name besieger) (city-besieged-turns c))
+                      (camp-dispatch camp))))
+            (setf (city-besieged-turns c) 0))))
     (refresh-supply-tethers camp)
     (dolist (a (camp-armies camp))
-      (if (zerop (army-supply a))
-          (let ((loss (if (eq season :winter) 15 9)))
-            (setf (army-morale a) (max 20 (- (army-morale a) loss)))
-            (when (house-player-p (find-house camp (army-house-id a)))
-              (push (format nil "SUPPLY CUT: ~a is starving (-~d Morale)!" (army-name a) loss) (camp-dispatch camp))))
-          (setf (army-morale a) (min 100 (+ (army-morale a) 6)))))
+      (let ((h (find-house camp (army-house-id a))))
+        (if (zerop (army-supply a))
+            (let* ((raw-loss (if (eq season :winter) (if (house-has-tech-p h :frost-invocations) 8 15) 9))
+                   (loss (if (house-has-tech-p h :whispering-granaries) (max 3 (floor raw-loss 2)) raw-loss)))
+              (setf (army-morale a) (max 20 (- (army-morale a) loss)))
+              (when (house-player-p h)
+                (push (format nil "SUPPLY CUT: ~a is starving (-~d Morale)!" (army-name a) loss) (camp-dispatch camp))))
+            (setf (army-morale a) (min 100 (+ (army-morale a) 6))))))
 
-    ;; 4. Economy, City Queues, Wonder Counter & Dual Tech Research
+    ;; 4. Economy (All 56 Canon Techs Wired!), City Pop Growth, Queues & Dual Tech Research
     (dolist (h (camp-houses camp))
-      (let ((g 6) (s 6) (co 8) (lo 6))
-        (dolist (c (house-cities camp (house-id h)))
+      (let* ((hid (house-id h))
+             (g 6) (s 6) (co 8) (lo 6)
+             (banners (count-if (lambda (a) (eq (army-kind a) :banner)) (house-armies camp hid))))
+        (dolist (c (house-cities camp hid))
           (when (city-wonder-p c) (incf (city-wonder-turns c)))
-          (let ((cprod (+ 10 (* 2 (city-pop c)))))
+          (let ((cprod (floor (* (+ 10 (* 2 (city-pop c))) (if (plusp (city-besieged-turns c)) 50 100)) 100)))
             (dolist (hx (w:hex-ring-within wm (city-q c) (city-r c) 2))
               (when (eql (w:hex-city-id hx) (city-id c))
                 (multiple-value-bind (hg hs hc hl) (w:hex-yields hx season)
-                  (incf g hg) (incf s hs) (incf co hc) (incf lo hl))))
+                  (incf g hg) (incf s hs) (incf co hc) (incf lo hl))
+                (when (and (eq (w:hex-improvement hx) :terraced-farm) (house-has-tech-p h :terraced-granaries)) (incf g 2))
+                (when (and (eq (w:hex-improvement hx) :terraced-farm) (house-has-tech-p h :iron-plows)) (incf g 1) (incf s 1))
+                (when (and (eq (w:hex-deposit hx) :salt-silk) (house-has-tech-p h :salt-monopoly)) (incf co 12))
+                (when (and (eq (w:hex-deposit hx) :ley-stone) (house-has-tech-p h :ley-quarrying)) (incf lo 6))))
             (when (city-granary-p c) (incf g 6))
-            (when (city-academy-p c) (incf lo 5))
+            (when (city-academy-p c) (incf lo (if (house-has-tech-p h :merit-exams) 7 5)))
+            (when (and (city-governor-id c) (house-has-tech-p h :grand-chancellery)) (incf co 4) (incf g 4))
+            ;; City Population Growth from surplus Grain
+            (when (and (zerop (city-besieged-turns c))
+                       (< (city-pop c) 12)
+                       (>= (house-grain h) (+ 140 (* 25 (city-pop c))))
+                       (= (mod (+ (camp-turn camp) (city-id c)) (if (house-has-tech-p h :iron-plows) 5 7)) 0))
+              (incf (city-pop c)))
             ;; Progress city build queue
             (when (city-queue c)
               (incf (city-prod-bank c) cprod)
@@ -782,64 +1013,89 @@
                   (decf (city-prod-bank c) (d:build-cost bdef))
                   (pop (city-queue c))
                   (complete-city-build camp c head))))))
+        ;; Trade Pact & Alliance Diplomatic Dividends!
+        (dolist (tr (house-treaties h))
+          (case (cdr tr)
+            (:trade    (incf co 10))
+            (:alliance (incf co 8) (incf lo 4))
+            (:vassal   (incf co 14) (incf g 12))))
+        ;; Seasonal & Tech Economy Multipliers + Standing Banner Upkeep
+        (when (and (eq season :autumn) (house-has-tech-p h :crop-rotation)) (setf g (floor (* g 125) 100)))
+        (when (house-has-tech-p h :coin-minting) (setf co (floor (* co 120) 100)))
+        (when (house-has-tech-p h :imperial-bureaucracy) (setf co (floor (* co 120) 100)))
+        (let* ((upkeep-per (if (house-has-tech-p h :war-commissariat) 6 8))
+               (upkeep (* banners upkeep-per)))
+          (setf co (max 2 (- co upkeep))))
         (incf (house-grain h) g) (incf (house-stone h) s)
         (incf (house-coin h) co) (incf (house-lore h) lo)
-        ;; Advance Active Research (Canon or Lost Archive)
+        ;; Unlock Crown of the Silent Star once Archive Synthesis + 3 Lost Archives discovered!
+        (when (and (house-has-tech-p h :archive-synthesis)
+                   (>= (length (house-discovered-archives h)) 3))
+          (pushnew :crown-of-silent-star (house-discovered-archives h)))
+        ;; Advance Active Research (Canon or Lost Archive — balanced 4-Era Lore pacing!)
         (when (house-active-tech h)
-          (let ((td (d:find-tech (house-active-tech h))))
+          (let ((td (d:find-tech (house-active-tech h)))
+                (research-lore (max 6 (floor (* lo 56) 100))))
             (when td
-              (incf (house-tech-progress h) lo)
+              (incf (house-tech-progress h) research-lore)
               (when (>= (house-tech-progress h) (d:tech-cost td))
                 (decf (house-tech-progress h) (d:tech-cost td))
                 (pushnew (d:tech-id td) (house-techs h))
                 (when (house-player-p h)
                   (push (format nil "Breakthrough! Completed ~a (~a)." (d:tech-name td) (d:tech-tree td))
                         (camp-dispatch camp)))
-                ;; Auto-select next available Canon tech
-                (let ((next (find-if (lambda (nt)
-                                       (and (not (house-has-tech-p h (d:tech-id nt)))
-                                            (every (lambda (pr) (house-has-tech-p h pr)) (d:tech-prereqs nt))))
-                                     d:*canon-techs*)))
+                ;; Auto-select next available Canon tech (or discovered Archive capstone!)
+                (let ((next (or (when (and (member :crown-of-silent-star (house-discovered-archives h))
+                                           (not (house-has-tech-p h :crown-of-silent-star)))
+                                  (d:find-tech :crown-of-silent-star))
+                                (find-if (lambda (nt)
+                                           (and (not (house-has-tech-p h (d:tech-id nt)))
+                                                (every (lambda (pr) (house-has-tech-p h pr)) (d:tech-prereqs nt))))
+                                         d:*canon-techs*))))
                   (setf (house-active-tech h) (and next (d:tech-id next))))))))))
 
     ;; 5. Mortal Officer Aging, Loyalty/Ambition Revolt Rumors & Protégés
     (let ((new-year-p (eq season :winter)))
       (dolist (o (copy-list (camp-officers camp)))
-        (when new-year-p (incf (officer-age o)))
-        ;; Omen & Relic loyalty/ambition drift
-        (when (and (> (officer-ambition o) 65) (minusp (d:omen-loyalty-mod omen-def)))
-          (setf (officer-loyalty o) (max 10 (+ (officer-loyalty o) (d:omen-loyalty-mod omen-def)))))
-        (when (officer-relic o)
-          (let ((rd (d:find-relic (officer-relic o))))
-            (when (and rd (plusp (d:relic-ambition-drift rd)))
-              (setf (officer-ambition o) (min 100 (+ (officer-ambition o) (d:relic-ambition-drift rd)))))))
-        ;; Governor revolt warning / secession
-        (when (and (officer-city-id o) (null (officer-captive-by o)))
-          (let ((c (find-city camp (officer-city-id o))))
-            (when (and c (> (officer-ambition o) 65) (< (officer-loyalty o) 55))
-              (if (< (officer-loyalty o) 28)
-                  ;; Actual revolt into a rival/rebel banner!
-                  (let ((rebel-h (find-if-not #'house-player-p (camp-houses camp))))
-                    (when (and rebel-h (not (eql (city-house-id c) (house-id rebel-h))))
-                      (setf (city-house-id c) (house-id rebel-h) (officer-house-id o) (house-id rebel-h)
-                            (officer-loyalty o) 72)
-                      (claim-commandery camp c)
-                      (push (format nil "REVOLT! Governor ~a defected with ~a to ~a!"
-                                    (officer-name o) (city-name c) (house-name rebel-h))
-                            (camp-dispatch camp))))
-                  (when (house-player-p (find-house camp (officer-house-id o)))
-                    (push (format nil "COURT RUMOR: Gov. ~a at ~a (Loyalty ~d, High Ambition) is restless! Bestow Stipend."
-                                  (officer-name o) (city-name c) (officer-loyalty o))
-                          (camp-dispatch camp)))))))
-        ;; Mortal retirement / protégé handoff
-        (when (>= (officer-age o) (officer-max-age o))
-          (let ((h (find-house camp (officer-house-id o))))
-            (when (and h (house-player-p h))
-              (let ((prot (spawn-officer camp (house-id h) :age 21 :role :general)))
+        (let ((oh (find-house camp (officer-house-id o))))
+          (when new-year-p (incf (officer-age o)))
+          ;; Omen & Relic loyalty/ambition drift (shielded by Omen Warding / slowed by Bureaucracy & Stipends)
+          (when (and oh (> (officer-ambition o) 65) (minusp (d:omen-loyalty-mod omen-def))
+                     (not (house-has-tech-p oh :omen-warding)))
+            (let* ((mod (d:omen-loyalty-mod omen-def))
+                   (adj (if (or (house-has-tech-p oh :officer-stipends) (house-has-tech-p oh :imperial-bureaucracy))
+                            (min -1 (floor mod 2))
+                            mod)))
+              (setf (officer-loyalty o) (max 10 (+ (officer-loyalty o) adj)))))
+          (when (officer-relic o)
+            (let ((rd (d:find-relic (officer-relic o))))
+              (when (and rd (plusp (d:relic-ambition-drift rd)))
+                (setf (officer-ambition o) (min 100 (+ (officer-ambition o) (d:relic-ambition-drift rd)))))))
+          ;; Governor revolt warning / secession
+          (when (and (officer-city-id o) (null (officer-captive-by o)))
+            (let ((c (find-city camp (officer-city-id o))))
+              (when (and c (> (officer-ambition o) 65) (< (officer-loyalty o) 55))
+                (if (< (officer-loyalty o) 28)
+                    (let ((rebel-h (find-if (lambda (rh) (not (eql (house-id rh) (city-house-id c)))) (camp-houses camp))))
+                      (when rebel-h
+                        (setf (city-house-id c) (house-id rebel-h) (officer-house-id o) (house-id rebel-h)
+                              (officer-loyalty o) 72)
+                        (claim-commandery camp c)
+                        (push (format nil "REVOLT! Governor ~a defected with ~a to ~a!"
+                                      (officer-name o) (city-name c) (house-name rebel-h))
+                              (camp-dispatch camp))))
+                    (when (and oh (house-player-p oh))
+                      (push (format nil "COURT RUMOR: Gov. ~a at ~a (Loyalty ~d, High Ambition) is restless! Bestow Stipend."
+                                    (officer-name o) (city-name c) (officer-loyalty o))
+                            (camp-dispatch camp)))))))
+          ;; Mortal retirement / protégé handoff
+          (when (>= (officer-age o) (officer-max-age o))
+            (when (and oh (house-player-p oh))
+              (let ((prot (spawn-officer camp (house-id oh) :age 21 :role :general)))
                 (push (format nil "Veteran ~a passed on at age ~d, leaving protégé ~a to serve the throne."
                               (officer-name o) (officer-age o) (officer-name prot))
-                      (camp-dispatch camp)))))
-          (setf (camp-officers camp) (remove o (camp-officers camp))))))
+                      (camp-dispatch camp))))
+            (setf (camp-officers camp) (remove o (camp-officers camp)))))))
 
     ;; 6. Advance Season, Year & Roll Next Celestial Omen
     (incf (camp-turn camp))
