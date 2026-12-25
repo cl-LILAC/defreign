@@ -216,11 +216,29 @@
       (r:draw-box surf *tex-stone* (+ wx 16f0) (+ wy 48f0) (+ z0 2f0) 16f0 12f0 13f0 204 194 172)
       (r:draw-cone surf *tex-roof* (+ wx 16f0) (+ wy 48f0) (+ z0 15f0) 13f0 9f0 68 74 78)
       (r:sprite surf *tex-mist* (+ wx 16f0) (+ wy 48f0) (+ z0 26f0) 20f0 250 192 92 :mode :add :alpha 145))
-    ;; Lv.3 Imperial Metropolis 3rd pagoda tier & gilded ridge crest (pop >= 8 or wall >= 3)
+    ;; Lv.3 Imperial Metropolis 3rd pagoda tier, gilded ridge finial & courtyard lanterns (pop >= 8 or wall >= 3)
     (when (or (>= (s:city-pop c) 8) (>= (s:city-wall-level c) 3))
-      (r:with-z-bias (surf -28f0)
-        (r:draw-box surf *tex-cloth* wx (- wy 6f0) (+ z0 74f0) 16f0 14f0 12f0 226 186 92)
-        (r:draw-cone surf *tex-roof* wx (- wy 6f0) (+ z0 86f0) 18f0 14f0 52 58 64)))
+      (let* ((lp (sin (+ (* anim-phase 3.4f0) (* 0.015f0 wx))))
+             (la (the fixnum (+ 175 (the fixnum (round (* 35f0 lp))))))
+             (ls (+ 24f0 (* 3.5f0 lp))))
+        (r:with-z-bias (surf -28f0)
+          (r:draw-box surf *tex-cloth* wx (- wy 6f0) (+ z0 74f0) 16f0 14f0 12f0 226 186 92)
+          (r:draw-cone surf *tex-roof* wx (- wy 6f0) (+ z0 86f0) 18f0 14f0 52 58 64)
+          ;; Gilded lotus finial crowning the Lv.3 palace spire
+          (r:draw-cone surf *tex-cloth* wx (- wy 6f0) (+ z0 99f0) 6f0 12f0 248 214 114))
+        ;; Twin vermilion-lacquer Southern Gatehouse Lantern Pillars
+        (r:draw-box surf *tex-cloth* (- wx 24f0) (+ wy 52f0) (+ z0 8f0) 5f0 5f0 24f0 178 58 44)
+        (r:draw-box surf *tex-cloth* (+ wx 24f0) (+ wy 52f0) (+ z0 8f0) 5f0 5f0 24f0 178 58 44)
+        (r:draw-box surf *tex-cloth* (- wx 24f0) (+ wy 52f0) (+ z0 31f0) 8f0 8f0 6f0 248 206 102)
+        (r:draw-box surf *tex-cloth* (+ wx 24f0) (+ wy 52f0) (+ z0 31f0) 8f0 8f0 6f0 248 206 102)
+        (r:sprite surf *tex-mist* (- wx 24f0) (+ wy 52f0) (+ z0 34f0) ls 255 204 94 :mode :add :alpha la)
+        (r:sprite surf *tex-mist* (+ wx 24f0) (+ wy 52f0) (+ z0 34f0) ls 255 204 94 :mode :add :alpha la)
+        ;; Twin Upper Rampart Courtyard Lanterns illuminating the imperial keep
+        (r:with-z-bias (surf -22f0)
+          (r:draw-box surf *tex-cloth* (- wx 30f0) (- wy 24f0) (+ z0 8f0 wh) 5f0 5f0 14f0 176 58 44)
+          (r:draw-box surf *tex-cloth* (+ wx 18f0) (+ wy 24f0) (+ z0 8f0 wh) 5f0 5f0 14f0 176 58 44)
+          (r:sprite surf *tex-mist* (- wx 30f0) (- wy 24f0) (+ z0 24f0 wh) (* ls 0.9f0) 252 198 92 :mode :add :alpha la)
+          (r:sprite surf *tex-mist* (+ wx 18f0) (+ wy 24f0) (+ z0 24f0 wh) (* ls 0.9f0) 252 198 92 :mode :add :alpha la))))
     ;; Mandate Grand Wonder: Gilded 3-Tier Imperial Heaven Spire + Orbiting Golden Celestial Halo!
     (when (s:city-wonder-p c)
       (r:with-z-bias (surf -32f0)
@@ -403,7 +421,7 @@
                      42f0 232 82 54 :mode :mix :alpha 190)))))))
 
 (defun draw-seasonal-weather (surf cx cy season anim-phase)
-  "Lightweight 3D atmospheric weather particles (spring rain, autumn leaves, winter snow)."
+  "Lightweight 3D atmospheric weather particles (spring rain/petals, summer fireflies, autumn leaves, winter snow)."
   (case season
     (:spring
      (dotimes (i 14)
@@ -417,6 +435,22 @@
               (py (+ cy (- (mod (* (+ i 13) 227) 1200) 600)))
               (pz (- 340f0 (mod (+ (* i 47) (* anim-phase 48f0)) 300f0))))
          (r:sprite surf *tex-mist* px py pz 13f0 246 196 206 :mode :mix :alpha 175))))
+    (:summer
+     ;; Warm drifting Summer golden-jade fireflies hovering lazily above lush antiquity valleys!
+     (dotimes (i 18)
+       (let* ((fi (float i 1f0))
+              (ph (+ (* anim-phase 1.35f0) (* fi 1.17f0)))
+              (bx (+ cx (float (- (mod (* (+ i 5) 257) 1360) 680) 1f0)))
+              (by (+ cy (float (- (mod (* (+ i 9) 197) 1140) 570) 1f0)))
+              (px (+ bx (* 34f0 (cos ph))))
+              (py (+ by (* 26f0 (sin (* ph 0.85f0)))))
+              (pz (+ 48f0 (float (mod (* (+ i 3) 29) 88) 1f0) (* 14f0 (sin (+ (* anim-phase 2.4f0) fi)))))
+              (pulse (sin (+ (* anim-phase 4.2f0) (* fi 1.9f0))))
+              (al (the fixnum (+ 165 (the fixnum (round (* 55f0 pulse))))))
+              (sz (+ 13f0 (* 4f0 pulse))))
+         (r:sprite surf *tex-mist* px py pz sz
+                   (if (evenp i) 254 224) (if (evenp i) 224 246) (if (evenp i) 108 134)
+                   :mode :add :alpha al))))
     (:autumn
      (dotimes (i 16)
        (let* ((px (+ cx (- (mod (+ (* i 239) (round (* anim-phase 95f0))) 1400) 700)))
@@ -691,6 +725,25 @@
                         (draw-tree-3d surf (- wx 30f0) (- wy 14f0) z1 0.95f0 season)
                         (draw-tree-3d surf (+ wx 26f0) (+ wy 14f0) z1 1.15f0 season)
                         (draw-tree-3d surf (- wx 4f0)  (+ wy 24f0) z1 0.85f0 season))
+
+                      ;; Local Summer fireflies dancing low over sparkling rivers and shaded forest groves!
+                      (when (and (eq season :summer)
+                                 (or (eq (w:hex-terrain hx) :river)
+                                     (and (eq (w:hex-terrain hx) :forest) (null (s:city-at camp hq hr))))
+                                 (zerop (mod (+ hq (* hr 5)) 2)))
+                        (let* ((seed (+ (* (float hq 1f0) 1.3f0) (* (float hr 1f0) 2.1f0)))
+                               (ph1 (+ (* anim-phase 2.6f0) seed))
+                               (ph2 (+ (* anim-phase 2.1f0) seed 2.3f0))
+                               (al1 (the fixnum (+ 175 (the fixnum (round (* 48f0 (sin (* ph1 1.7f0))))))))
+                               (al2 (the fixnum (+ 168 (the fixnum (round (* 48f0 (cos (* ph2 1.5f0)))))))))
+                          (r:sprite surf *tex-mist*
+                                    (+ wx (* 24f0 (cos ph1))) (+ wy (* 18f0 (sin ph1)))
+                                    (+ z1 24f0 (* 8f0 (sin (* ph1 1.4f0))))
+                                    13f0 254 228 112 :mode :add :alpha al1)
+                          (r:sprite surf *tex-mist*
+                                    (+ wx (* 20f0 (sin ph2))) (+ wy (* 22f0 (cos ph2)))
+                                    (+ z1 32f0 (* 7f0 (cos (* ph2 1.3f0))))
+                                    11f0 226 248 134 :mode :add :alpha al2)))
 
                       ;; Craggy ink-wash mountain peaks (zero bricks!) + high valley mist wisps
                       (when (eq (w:hex-terrain hx) :mountain)
