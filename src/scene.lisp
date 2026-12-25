@@ -110,12 +110,14 @@
     (declare (type fixnum sr sg sb))
     ;; Cedar trunk
     (r:draw-box surf *tex-wood* x y z0 (* 6f0 scale) (* 6f0 scale) (* 18f0 scale) 96 72 52)
-    ;; Two stacked 4-sided pine canopy tiers
+    ;; Two stacked 4-sided pine canopy tiers (+ Winter gleaming snow-laden crown cap!)
     (r:draw-cone surf *tex-foliage* x y (+ z0 (* 14f0 scale)) (* 22f0 scale) (* 34f0 scale) sr sg sb)
     (r:draw-cone surf *tex-foliage* x y (+ z0 (* 34f0 scale)) (* 16f0 scale) (* 30f0 scale)
                  (+ sr (if win-p 72 16))
                  (+ sg (if win-p 66 16))
-                 (+ sb (if win-p 66 10)))))
+                 (+ sb (if win-p 66 10)))
+    (when win-p
+      (r:draw-cone surf *tex-ice* x y (+ z0 (* 48f0 scale)) (* 11.5f0 scale) (* 18f0 scale) 236 244 250))))
 
 (defun draw-mountain-3d (surf wx wy z0 season hq hr)
   "Craggy ink-wash faceted mountain peak + shoulder ridges, alpine snow crests & foot pines (0 B/frame)."
@@ -1182,6 +1184,26 @@
                               (r:draw-box surf *tex-cloth* lx ly lz 7f0 7f0 3.5f0 228 104 92)
                               (r:sprite surf *tex-mist* lx ly (+ lz 4.5f0) 16f0 254 204 88 :mode :add :alpha 188)))))
 
+                      ;; P272 Classical Shan-Shui Bamboo Cormorant-Fishing Rafts drifting on unfrozen rivers (0 B/frame!)
+                      (when (and (eq (w:hex-terrain hx) :river)
+                                 (not (w:hex-bridge-p hx))
+                                 (not (s:rivers-frozen-p camp))
+                                 (zerop (mod (+ (* hq 7) (* hr 11)) 4)))
+                        (r:with-z-bias (surf 52f0)
+                          (let* ((rseed (+ (* (float hq 1f0) 1.9f0) (* (float hr 1f0) 2.7f0)))
+                                 (rx (+ wx (* 18f0 (sin (+ (* anim-phase 0.55f0) rseed)))))
+                                 (ry (+ wy (* 12f0 (cos (+ (* anim-phase 0.48f0) rseed)))))
+                                 (rz (+ z1 2.0f0 (* 0.9f0 (sin (+ (* anim-phase 2.8f0) rseed))))))
+                            ;; Lashed bamboo hull + bow prow pole
+                            (r:draw-box surf *tex-wood* rx ry rz 26f0 9f0 3f0 162 132 82)
+                            (r:draw-box surf *tex-wood* (+ rx 11f0) ry (+ rz 3f0) 3f0 3f0 14f0 128 96 58)
+                            ;; Seated fisherman + conical bamboo hat
+                            (r:draw-box surf *tex-cloth* (- rx 4f0) ry (+ rz 3f0) 6f0 6f0 9f0 68 86 96)
+                            (r:draw-cone surf *tex-wheat* (- rx 4f0) ry (+ rz 12f0) 8f0 6f0 212 184 114)
+                            ;; Perched ink-black cormorant bird at the bow + warm hanging lantern
+                            (r:draw-box surf *tex-cloth* (+ rx 7f0) (+ ry 2f0) (+ rz 3f0) 4f0 4f0 7f0 34 38 44)
+                            (r:sprite surf *tex-mist* (+ rx 12f0) ry (+ rz 14f0) 16f0 254 206 96 :mode :add :alpha 188))))
+
                       ;; Craggy ink-wash mountain peaks (zero bricks!) + high valley mist wisps + soaring Mountain Eagles + Waterfalls!
                       (when (eq (w:hex-terrain hx) :mountain)
                         (draw-mountain-3d surf wx wy z1 season hq hr)
@@ -1397,7 +1419,18 @@
                                (r:draw-box surf *tex-wood* (- wx 8f0) (- wy 16f0) z1 3f0 3f0 24f0 112 82 54)
                                (r:draw-box surf *tex-cloth* (- wx 8f0) (- wy 16f0) (+ z1 22f0) 7f0 7f0 8f0 228 74 48)
                                (r:sprite surf *tex-mist* (- wx 8f0) (- wy 16f0) (+ z1 26f0) 24f0 254 196 88 :mode :add :alpha 185)
-                               (r:sprite surf *tex-mist* (- wx 22f0) (- wy 12f0) (+ z1 30f0) 20f0 252 196 92 :mode :add :alpha 155)))
+                               (r:sprite surf *tex-mist* (- wx 22f0) (- wy 12f0) (+ z1 30f0) 20f0 252 196 92 :mode :add :alpha 155)
+                               ;; P272 Crackling Autumn Harvest Hearth Bonfire & rising ember sparks (0 B/frame!)
+                               (let* ((bseed (+ (* (float hq 1f0) 2.3f0) (* (float hr 1f0) 1.5f0)))
+                                      (bx (+ wx 2f0)) (by (- wy 18f0))
+                                      (flick (+ 16f0 (* 4f0 (sin (+ (* anim-phase 6.8f0) bseed)))))
+                                      (emz1 (+ z1 12f0 (mod (+ (* anim-phase 22f0) (* bseed 5f0)) 24f0)))
+                                      (emz2 (+ z1 10f0 (mod (+ (* anim-phase 19f0) (* bseed 9f0) 11f0) 26f0))))
+                                 (r:draw-box surf *tex-wood* bx by z1 11f0 4f0 3.5f0 86 58 38)
+                                 (r:draw-box surf *tex-wood* bx by z1 4f0 11f0 3.5f0 78 52 34)
+                                 (r:sprite surf *tex-mist* bx by (+ z1 8f0) flick 254 148 48 :mode :add :alpha 210)
+                                 (r:sprite surf *tex-mist* (+ bx (* 3f0 (sin (+ (* anim-phase 4f0) bseed)))) by emz1 6.5f0 255 216 96 :mode :add :alpha 190)
+                                 (r:sprite surf *tex-mist* (- bx (* 3f0 (cos (+ (* anim-phase 3.5f0) bseed)))) by emz2 5.5f0 255 178 72 :mode :add :alpha 170))))
                             (:watchtower
                              (r:draw-box surf *tex-stone* wx wy z1 28f0 28f0 20f0 176 168 150)
                              (r:draw-box surf *tex-wood* wx wy (+ z1 20f0) 22f0 22f0 38f0 144 114 82)
