@@ -59,7 +59,7 @@
         (write-le16 buf (+ 44 (* i 2)) s)))))
 
 (defparameter *all-cues*
-  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade))
+  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate))
 
 (defun synthesize-cue-wav (cue)
   "Synthesize a procedural antiquity SFX cue to 16-bit mono PCM WAV bytes."
@@ -81,7 +81,9 @@
                 (:omen    0.72f0)
                 (:coin    0.24f0)
                 (:plunder 0.48f0)
-                (:blockade 0.62f0)))
+                (:blockade 0.62f0)
+                (:festival 0.64f0)
+                (:laureate 0.56f0)))
          (n (round (* dur *sample-rate*)))
          (samples (make-array n :element-type 'single-float :initial-element 0f0))
          (twopi (* 2.0d0 pi))
@@ -232,7 +234,27 @@
                   (let ((env (* (min 1.0d0 (* ti 35.0d0)) (exp (* -3.6d0 ti)))))
                     (* 0.32d0 env (+ (sin (* twopi 146.8d0 ti))
                                      (* 0.58d0 (sin (* twopi 149.2d0 ti)))
-                                     (* 0.42d0 (sin (* twopi 220.0d0 ti))))))))))
+                                     (* 0.42d0 (sin (* twopi 220.0d0 ti)))))))
+                 (:festival
+                  ;; Warm pentatonic bamboo dizi flute flourish (G5 -> A5 -> B5 -> D6) over a soft festival gong
+                  (let* ((gong (* (min 1.0d0 (* ti 40.0d0)) (exp (* -4.5d0 ti))
+                                  (+ (* 0.6d0 (sin (* twopi 196.0d0 ti)))
+                                     (* 0.35d0 (sin (* twopi 293.7d0 ti))))))
+                         (nf (cond ((< ti 0.14d0) 784.0d0) ((< ti 0.28d0) 880.0d0)
+                                   ((< ti 0.42d0) 987.8d0) (t 1174.7d0)))
+                         (lt (mod ti 0.14d0))
+                         (fenv (* (min 1.0d0 (* lt 65.0d0)) (exp (* -7.5d0 lt))))
+                         (flute (* fenv (+ (sin (* twopi nf ti)) (* 0.25d0 (sin (* twopi (* 2.0d0 nf) ti)))))))
+                    (* 0.28d0 (+ (* 0.45d0 gong) (* 0.55d0 flute)))))
+                 (:laureate
+                  ;; Clear jade imperial academy chime triad (E5 -> G#5 -> B5 -> E6)
+                  (let* ((nf (cond ((< ti 0.12d0) 659.3d0) ((< ti 0.24d0) 830.6d0)
+                                   ((< ti 0.36d0) 987.8d0) (t 1318.5d0)))
+                         (lt (mod ti 0.12d0))
+                         (env (* (min 1.0d0 (* lt 130.0d0)) (exp (* -10.0d0 lt)))))
+                    (* 0.26d0 env (+ (sin (* twopi nf lt))
+                                     (* 0.38d0 (sin (* twopi (* 2.0d0 nf) lt)))
+                                     (* 0.18d0 (sin (* twopi (* 3.0d0 nf) lt))))))))))
         (setf (aref samples i) (float val 1f0))))
     (encode-pcm16-wav samples)))
 
