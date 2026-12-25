@@ -647,37 +647,56 @@
                                     (+ z1 108f0) 118f0 226 232 224 :mode :mix :alpha 105)))
 
                       ;; Commandery tile improvements (sculpted early-PS2 miniatures!)
-                      (case (w:hex-improvement hx)
-                        (:terraced-farm
-                         (r:draw-box surf *tex-wood* (- wx 22f0) (- wy 12f0) z1 24f0 18f0 16f0 168 134 86)
-                         (r:draw-cone surf *tex-roof* (- wx 22f0) (- wy 12f0) (+ z1 16f0) 20f0 12f0 96 78 52)
-                         (r:draw-box surf *tex-wheat* (+ wx 18f0) (+ wy 12f0) z1 22f0 16f0 9f0 222 192 106)
-                         (when (eq season :autumn)
-                           (r:sprite surf *tex-mist* (- wx 22f0) (- wy 12f0) (+ z1 30f0) 22f0 252 196 92 :mode :add :alpha 170)))
-                        (:watchtower
-                         (r:draw-box surf *tex-stone* wx wy z1 28f0 28f0 20f0 176 168 150)
-                         (r:draw-box surf *tex-wood* wx wy (+ z1 20f0) 22f0 22f0 38f0 144 114 82)
-                         (r:draw-cone surf *tex-roof* wx wy (+ z1 58f0) 26f0 20f0 64 70 76)
-                         (r:sprite surf *tex-mist* wx wy (+ z1 82f0) 26f0 250 178 72 :mode :add :alpha 180))
-                        (:frontier-fort
-                         (r:draw-box surf *tex-stone* wx wy z1 76f0 76f0 28f0 182 174 156)
-                         (dolist (po '((-34f0 . -34f0) (34f0 . -34f0) (-34f0 . 34f0) (34f0 . 34f0)))
-                           (r:draw-box surf *tex-wood* (+ wx (car po)) (+ wy (cdr po)) (+ z1 24f0) 12f0 12f0 16f0 132 98 66))
-                         (r:draw-cone surf *tex-roof* wx wy (+ z1 28f0) 32f0 22f0 64 70 76)
-                         (r:draw-box surf *tex-wood* (+ wx 20f0) wy (+ z1 28f0) 3f0 3f0 34f0 112 86 60)
-                         (r:draw-box surf *tex-cloth* (+ wx 30f0) wy (+ z1 48f0) 18f0 3f0 12f0 206 72 54))
-                        (:river-port
-                         (r:draw-box surf *tex-wood* wx wy (+ z1 4f0) 70f0 40f0 10f0 136 104 72)
-                         (r:draw-box surf *tex-wood* (+ wx 18f0) wy (+ z1 14f0) 26f0 20f0 18f0 156 126 92)
-                         (r:draw-cone surf *tex-roof* (+ wx 18f0) wy (+ z1 32f0) 20f0 12f0 66 72 78)
-                         ;; Moored river skiff bobbing beside pier
-                         (let ((sb (* 2.5f0 (sin (* anim-phase 4f0)))))
-                           (r:draw-box surf *tex-wood* (- wx 22f0) (+ wy 24f0) (+ z1 2f0 sb) 28f0 12f0 7f0 122 90 58)
-                           (r:draw-box surf *tex-cloth* (- wx 18f0) (+ wy 24f0) (+ z1 9f0 sb) 4f0 14f0 16f0 232 222 194)))
-                        (:iron-mine
-                         (r:draw-box surf *tex-rock* wx wy z1 44f0 36f0 26f0 116 112 108)
-                         (r:draw-box surf *tex-wood* wx (+ wy 16f0) z1 18f0 8f0 18f0 112 84 56)
-                         (r:draw-cone surf *tex-rock* (- wx 16f0) (- wy 12f0) z1 18f0 24f0 94 102 114)))
+                      (when (w:hex-improvement hx)
+                        (let* ((oh (and (w:hex-owner hx) (s:find-house camp (w:hex-owner hx))))
+                               (ocol (and oh (d:culture-color (d:find-culture (s:house-culture-id oh)))))
+                               (fr (if ocol (first ocol) 206))
+                               (fg (if ocol (second ocol) 72))
+                               (fb (if ocol (third ocol) 54)))
+                          (case (w:hex-improvement hx)
+                            (:terraced-farm
+                             ;; Sculpted farmhouse + 3-step staggered golden paddy terraces & water sluice!
+                             (r:draw-box surf *tex-wheat* (+ wx 14f0) (+ wy 14f0) z1 42f0 24f0 6f0 218 188 102)
+                             (r:draw-box surf *tex-wheat* (+ wx 18f0) (+ wy 4f0)  (+ z1 6f0) 32f0 16f0 5f0 228 198 112)
+                             (r:draw-box surf *tex-water* (+ wx 4f0)  (+ wy 22f0) (+ z1 2f0) 14f0 8f0 3f0 82 162 154)
+                             (r:draw-box surf *tex-wood* (- wx 22f0) (- wy 12f0) z1 24f0 18f0 16f0 168 134 86)
+                             (r:draw-cone surf *tex-roof* (- wx 22f0) (- wy 12f0) (+ z1 16f0) 20f0 12f0 96 78 52)
+                             (when (eq season :autumn)
+                               (r:sprite surf *tex-mist* (- wx 22f0) (- wy 12f0) (+ z1 30f0) 22f0 252 196 92 :mode :add :alpha 170)))
+                            (:watchtower
+                             (r:draw-box surf *tex-stone* wx wy z1 28f0 28f0 20f0 176 168 150)
+                             (r:draw-box surf *tex-wood* wx wy (+ z1 20f0) 22f0 22f0 38f0 144 114 82)
+                             (r:draw-cone surf *tex-roof* wx wy (+ z1 58f0) 26f0 20f0 64 70 76)
+                             (r:draw-box surf *tex-wood* (+ wx 12f0) wy (+ z1 50f0) 4f0 4f0 32f0 112 86 60)
+                             (r:draw-box surf *tex-cloth* (+ wx 19f0) wy (+ z1 68f0) 16f0 4f0 11f0 fr fg fb)
+                             (r:sprite surf *tex-mist* wx wy (+ z1 82f0) 26f0 250 178 72 :mode :add :alpha 180))
+                            (:frontier-fort
+                             (r:draw-box surf *tex-stone* wx wy z1 76f0 76f0 28f0 182 174 156)
+                             (r:draw-box surf *tex-wood* wx (+ wy 38f0) z1 22f0 6f0 20f0 108 78 48)
+                             (dolist (po '((-34f0 . -34f0) (34f0 . -34f0) (-34f0 . 34f0) (34f0 . 34f0)))
+                               (r:draw-box surf *tex-wood* (+ wx (car po)) (+ wy (cdr po)) (+ z1 24f0) 12f0 12f0 16f0 132 98 66))
+                             (r:draw-cone surf *tex-roof* wx wy (+ z1 28f0) 32f0 22f0 64 70 76)
+                             (r:draw-box surf *tex-wood* (+ wx 20f0) wy (+ z1 28f0) 4f0 4f0 38f0 112 86 60)
+                             (r:draw-box surf *tex-cloth* (+ wx 28f0) wy (+ z1 50f0) 20f0 4f0 13f0 fr fg fb)
+                             (r:sprite surf *tex-mist* (- wx 22f0) (+ wy 22f0) (+ z1 38f0) 22f0 250 178 72 :mode :add :alpha 165))
+                            (:river-port
+                             (r:draw-box surf *tex-wood* wx wy (+ z1 4f0) 70f0 40f0 10f0 136 104 72)
+                             (r:draw-box surf *tex-wood* (+ wx 18f0) wy (+ z1 14f0) 26f0 20f0 18f0 156 126 92)
+                             (r:draw-cone surf *tex-roof* (+ wx 18f0) wy (+ z1 32f0) 20f0 12f0 66 72 78)
+                             (r:draw-box surf *tex-wood* (- wx 32f0) (- wy 12f0) (+ z1 14f0) 4f0 4f0 24f0 118 88 58)
+                             (r:sprite surf *tex-mist* (- wx 32f0) (- wy 12f0) (+ z1 40f0) 22f0 250 198 92 :mode :add :alpha 175)
+                             ;; Moored river skiff bobbing beside pier
+                             (let ((sb (* 2.5f0 (sin (* anim-phase 4f0)))))
+                               (r:draw-box surf *tex-wood* (- wx 22f0) (+ wy 24f0) (+ z1 2f0 sb) 28f0 12f0 7f0 122 90 58)
+                               (r:draw-box surf *tex-cloth* (- wx 18f0) (+ wy 24f0) (+ z1 9f0 sb) 4f0 14f0 16f0 232 222 194)))
+                            (:iron-mine
+                             ;; Quarry rockface + timber mine headframe + glowing amber iron-smelter furnace!
+                             (r:draw-box surf *tex-rock* wx wy z1 44f0 36f0 26f0 116 112 108)
+                             (r:draw-box surf *tex-wood* wx (+ wy 16f0) z1 20f0 8f0 24f0 112 84 56)
+                             (r:draw-box surf *tex-wood* wx (+ wy 16f0) (+ z1 24f0) 26f0 6f0 5f0 128 96 64)
+                             (r:draw-box surf *tex-rock* (+ wx 22f0) (- wy 8f0) z1 16f0 16f0 34f0 88 92 98)
+                             (r:sprite surf *tex-mist* (+ wx 22f0) (- wy 8f0) (+ z1 38f0) 28f0 252 146 52 :mode :add :alpha 185)
+                             (r:draw-cone surf *tex-rock* (- wx 16f0) (- wy 12f0) z1 18f0 24f0 94 102 114)))))
 
                       ;; Strategic deposits & Ancient Monoliths (rich sculpted landmarks!)
                       (case (w:hex-deposit hx)
@@ -706,8 +725,11 @@
                          (r:draw-box surf *tex-wood* (+ wx 10f0) (+ wy 6f0) z1 18f0 8f0 11f0 124 84 54)
                          (r:draw-box surf *tex-wood* (+ wx 18f0) (+ wy 6f0) (+ z1 10f0) 7f0 6f0 9f0 112 76 48))
                         (:salt-silk
-                         (r:draw-cone surf *tex-ice* (- wx 10f0) wy z1 22f0 24f0 232 226 208)
-                         (r:draw-cone surf *tex-ice* (+ wx 16f0) (+ wy 8f0) z1 16f0 16f0 218 212 192))
+                         ;; Gleaming salt mounds + jade-and-cream silk merchant pavilion tent
+                         (r:draw-cone surf *tex-ice* (- wx 14f0) (- wy 4f0) z1 20f0 22f0 232 226 208)
+                         (r:draw-cone surf *tex-ice* (+ wx 18f0) (+ wy 12f0) z1 15f0 15f0 218 212 192)
+                         (r:draw-box surf *tex-cloth* (+ wx 12f0) (- wy 12f0) z1 20f0 16f0 12f0 232 222 196)
+                         (r:draw-cone surf *tex-cloth* (+ wx 12f0) (- wy 12f0) (+ z1 12f0) 17f0 11f0 68 158 134))
                         (:ley-stone
                          (let ((lev (* 5f0 (sin (* anim-phase 3f0)))))
                            (r:draw-cone surf *tex-ice* wx wy (+ z1 4f0 lev) 18f0 46f0 102 222 208)
