@@ -394,6 +394,10 @@
     (when (s:city-port-p c)
       (let ((blk-p (s:city-port-blockaded-p camp c)))
         (r:draw-box surf *tex-wood* (- wx 56f0) (+ wy 32f0) (+ z0 2f0) 26f0 46f0 8f0 132 98 66)
+        ;; Wrought-iron Harbor Pier Brazier illuminating the pier & moored merchant junk!
+        (r:draw-box surf *tex-rock* (- wx 48f0) (+ wy 14f0) (+ z0 10f0) 6f0 6f0 12f0 74 78 82)
+        (r:sprite surf *tex-mist* (- wx 48f0) (+ wy 14f0) (+ z0 25f0)
+                  (+ 22f0 (* 3f0 (sin (+ (* anim-phase 7.5f0) (* 0.03f0 wx))))) 255 186 78 :mode :add :alpha 180)
         ;; Bobbing moored Crimson-Gold Imperial Merchant Junk with bow lantern beside Harbor Pier!
         (let ((jbob (* 1.6f0 (sin (+ (* anim-phase 3.0f0) (* 0.02f0 wx))))))
           (r:draw-box surf *tex-wood*  (- wx 34f0) (+ wy 56f0) (+ z0 2f0 jbob) 28f0 11f0 7f0 116 82 52)
@@ -1277,6 +1281,17 @@
                                  (r:draw-line-3d surf *tex-wood* wcx (+ wcy sa) (- wcz ca) wcx (- wcy sa) (+ wcz ca) 4.0f0 148 112 72)
                                  (unless (s:rivers-frozen-p camp)
                                    (r:sprite surf *tex-mist* wcx wcy (+ z1 6f0) 20f0 220 246 244 :mode :add :alpha 115))))
+                             (when (member season '(:spring :summer))
+                               ;; Fluttering golden-jade valley butterflies dancing above Spring/Summer paddies (0 B/frame!)
+                               (let* ((seed (+ (* (float hq 1f0) 1.7f0) (* (float hr 1f0) 2.3f0)))
+                                      (bx1 (+ wx 14f0 (* 14f0 (cos (+ (* anim-phase 2.2f0) seed)))))
+                                      (by1 (+ wy 10f0 (* 10f0 (sin (+ (* anim-phase 2.9f0) seed)))))
+                                      (bz1 (+ z1 18f0 (* 4f0 (sin (+ (* anim-phase 6.5f0) seed)))))
+                                      (bx2 (+ wx 8f0 (* 12f0 (sin (+ (* anim-phase 1.9f0) (* 1.4f0 seed))))))
+                                      (by2 (+ wy 16f0 (* 12f0 (cos (+ (* anim-phase 2.5f0) seed)))))
+                                      (bz2 (+ z1 22f0 (* 3.5f0 (cos (+ (* anim-phase 7.2f0) seed))))))
+                                 (r:sprite surf *tex-mist* bx1 by1 bz1 7.5f0 250 226 118 :mode :add :alpha 190)
+                                 (r:sprite surf *tex-mist* bx2 by2 bz2 6.5f0 172 238 214 :mode :add :alpha 175)))
                              (when (eq season :spring)
                                ;; Spring blossoming orchard tree beside the terraced farmhouse!
                                (r:draw-box surf *tex-wood* (- wx 34f0) (+ wy 10f0) z1 4f0 4f0 12f0 112 78 52)
