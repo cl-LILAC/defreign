@@ -2550,6 +2550,22 @@
              (put c (+ bx 126) (+ by 92) +jade+ (format nil "Squads ~d/~d · Morale ~d%" (getf rep :att-surviving) (getf rep :att-total) (getf rep :att-morale)))
              (paint-bar c (+ bx 126) (+ by 114) (- mid (+ bx 142)) 9 att-pct +ok+)
              (paint-bar c (+ bx 126) (+ by 128) (- mid (+ bx 142)) 7 (getf rep :att-morale) +gold+)
+             ;; Carved RotK X Battlefield Honor Medals ribbon (by+141)!
+             (let ((mx (+ bx 126)))
+               (dolist (md (getf rep :medals))
+                 (when (< (+ mx 118) (+ bx bw -126))
+                   (multiple-value-bind (mlbl mbg mrim)
+                       (case md
+                         (:duel-champion   (values "DUEL CHAMPION" +lacquer+ +gold+))
+                         (:gate-breaker    (values "GATE BREAKER"  #x7a4b18ff +gold+))
+                         (:flawless-line   (values "FLAWLESS LINE" #x1f5c44ff +ok+))
+                         (:tactical-master (values "COUNTER +18%"  #x28564cff +jade+))
+                         (:captive-seized  (values "POW SEIZED"    #x5e2c52ff +gold+))
+                         (:relic-trophy    (values "RELIC TROPHY"  #x8b621cff +gold+))
+                         (:iron-defense    (values "IRON DEFENSE"  #x344462ff +ink+))
+                         (t                (values "HONOR"         #x2b2416ff +gold+)))
+                     (let ((mw (hanko-seal c mx (+ by 141) mlbl mbg mrim)))
+                       (incf mx (+ mw 6)))))))
              ;; Right: Defender Summary + Visual Survival & Morale Bars
              (put-serif c (+ mid 14) (+ by 48) +rival+ (getf rep :def-name) :style :head)
              (put-serif c (+ mid 14) (+ by 69) +muted+ (format nil "Gen. ~a · ~a" (getf rep :def-gen) (getf rep :def-formation)) :style :italic)
