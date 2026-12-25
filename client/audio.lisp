@@ -59,7 +59,7 @@
         (write-le16 buf (+ 44 (* i 2)) s)))))
 
 (defparameter *all-cues*
-  '(:click :found :horn :duel :breach :season :volley :bombard :ritual :victory :revolt :scroll :omen :coin))
+  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin))
 
 (defun synthesize-cue-wav (cue)
   "Synthesize a procedural antiquity SFX cue to 16-bit mono PCM WAV bytes."
@@ -70,6 +70,8 @@
                 (:duel    0.36f0)
                 (:breach  0.30f0)
                 (:season  0.48f0)
+                (:winter  0.52f0)
+                (:oath    0.68f0)
                 (:volley  0.22f0)
                 (:bombard 0.44f0)
                 (:ritual  0.58f0)
@@ -130,6 +132,23 @@
                          (env (* (min 1.0d0 (* lt 110.0d0)) (exp (* -9.5d0 lt)))))
                     (* 0.26d0 env (+ (sin (* twopi note-f lt))
                                      (* 0.30d0 (sin (* twopi (* 2.0d0 note-f) lt)))))))
+                 (:winter
+                  ;; Crystalline Winter frost chime & crisp high mountain wind shimmer (B5 -> E6)
+                  (let* ((nf (if (< ti 0.22d0) 987.8d0 1318.5d0))
+                         (lt (if (< ti 0.22d0) ti (- ti 0.22d0)))
+                         (env (* (min 1.0d0 (* lt 95.0d0)) (exp (* -7.0d0 lt))))
+                         (frost (* 0.12d0 (sin (* pi u)) (sin (* twopi 2480.0d0 ti (1+ (* 0.25d0 (sin (* 42.0d0 ti)))))))))
+                    (* 0.24d0 (+ (* env (+ (sin (* twopi nf lt))
+                                           (* 0.42d0 (sin (* twopi (* 2.0d0 nf) lt)))))
+                                 frost))))
+                 (:oath
+                  ;; Ceremonial Sworn Brotherhood jade-bell & guzheng chord (D4 + A4 + D5 + F#5)
+                  (let* ((env (* (min 1.0d0 (* ti 55.0d0)) (exp (* -4.2d0 ti))))
+                         (pluck (* (min 1.0d0 (* ti 140.0d0)) (exp (* -11.0d0 ti)))))
+                    (* 0.28d0 (+ (* env (+ (* 0.55d0 (sin (* twopi 293.7d0 ti)))
+                                           (* 0.45d0 (sin (* twopi 440.0d0 ti)))
+                                           (* 0.35d0 (sin (* twopi 587.3d0 ti)))))
+                                 (* pluck 0.40d0 (sin (* twopi 740.0d0 ti)))))))
                  (:volley
                   ;; Soft bowstring snap + feathered arrow-swarm whoosh
                   (let* ((snap (* (exp (* -48.0d0 ti)) (sin (* twopi 290.0d0 ti))))
@@ -200,7 +219,7 @@
     (encode-pcm16-wav samples)))
 
 (defun ensure-sfx-cache ()
-  "Synthesize and cache all 14 procedural SFX WAVs on disk if missing."
+  "Synthesize and cache all 16 procedural SFX WAVs on disk if missing."
   (let ((dir (sfx-dir)))
     (ensure-directories-exist dir)
     (dolist (cue *all-cues*)

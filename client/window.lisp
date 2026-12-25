@@ -340,7 +340,11 @@
 
 (defun trigger-wego-turn (v)
   (s:end-turn-wego (camp v))
-  (au:play-sfx (if (s:camp-victory (camp v)) :victory :season))
+  (au:play-sfx (cond ((s:camp-victory (camp v)) :victory)
+                     ((some (lambda (m) (search "SWORN OATH!" m)) (s:camp-dispatch (camp v))) :oath)
+                     ((not (eq (s:camp-omen (camp v)) :clear-heavens)) :omen)
+                     ((eq (s:camp-season (camp v)) :winter) :winter)
+                     (t :season)))
   (when (s:camp-victory (camp v))
     (setf (hof-entries v)
           (s:record-hall-of-fame (camp v) (merge-pathnames "hall-of-fame.lisp" (data-dir)))))
@@ -2650,7 +2654,7 @@
                      (setf (status-line v) "Cannot promote General (already commanding this Banner or no Banner Army)."))))
               ((and (= tab 3) cur)
                (if (s:propose-alliance camp (s:house-id cur))
-                   (progn (au:play-sfx :victory)
+                   (progn (au:play-sfx :oath)
                           (setf (status-line v) (format nil "Forged Imperial Alliance with ~a (-120C)!" (s:house-name cur))))
                    (setf (status-line v) "Alliance requires 120 Coin + Trade Pact (or Bamboo-Slip Envoys tech).")))))
            (:gov
