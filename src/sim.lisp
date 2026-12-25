@@ -29,7 +29,7 @@
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
-   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range
+   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :city-port-blockaded-p
    :house-treaty-with :house-diplomacy-summary :run-continental-diplomacy
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :choose-tactical-formation
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
@@ -193,6 +193,19 @@
      (if (house-has-tech-p h :grand-canals) 2 0)
      (if (house-has-tech-p h :dynastic-highways) 3 0)
      (if (some #'city-granary-p (house-cities camp (house-id h))) 1 0)))
+
+(defun city-port-blockaded-p (camp c)
+  "T when Port City C has an embarked hostile Banner Army within 2 hexes choking maritime trade."
+  (when (and c (city-port-p c))
+    (let ((cid (city-house-id c))
+          (cq (city-q c)) (cr (city-r c)))
+      (some (lambda (a)
+              (and (army-embarked-p a)
+                   (eq (army-kind a) :banner)
+                   (not (eql (army-house-id a) cid))
+                   (not (member (house-treaty-with camp cid (army-house-id a)) '(:alliance :vassal)))
+                   (<= (w:hex-distance cq cr (army-q a) (army-r a)) 2)))
+            (camp-armies camp)))))
 
 (defun house-vision-range (h)
   (+ 3
@@ -600,6 +613,7 @@
               (when (and (eq (w:hex-deposit hx) :ley-stone) (house-has-tech-p h :ley-quarrying)) (incf lo 6))))
           (when (city-granary-p c) (incf g 6))
           (when (city-academy-p c) (incf lo (if (house-has-tech-p h :merit-exams) 7 5)))
+          (when (city-port-blockaded-p camp c) (setf co (max 0 (- co 3))))
           (when (city-governor-id c)
             (let ((gov (find-officer camp (city-governor-id c))))
               (when (house-has-tech-p h :grand-chancellery) (incf co 4) (incf g 4))
@@ -1735,14 +1749,34 @@
                     (city-besieged-turns dc) 0
                     (city-wonder-turns dc) 0)
               (claim-commandery camp dc)
-              (let ((cmsg (if (city-wonder-p dc)
-                              (format nil "WONDER SEIZED! ~a captured ~a's Mandate Grand Wonder — countdown reset!"
-                                      (army-name att) (city-name dc))
-                              (format nil "~a captured the walled city of ~a!" (army-name att) (city-name dc)))))
-                (push cmsg (camp-dispatch camp))
-                (record-chronicle camp :battle cmsg))
-              ;; Vassal Oaths: weakened rival down to 1 city may swear vassalage!
-              (let ((ah (find-house camp (army-house-id att))))
+              (let* ((ah (find-house camp (army-house-id att)))
+                     (oh (find-house camp old-hid))
+                     (plunder (max 35 (min (if oh (house-coin oh) 60) (+ 45 (* 15 (city-pop dc))))))
+                     (fell-dynasty-p (and oh (null (house-cities camp old-hid)))))
+                (when ah
+                  (incf (house-coin ah) plunder)
+                  (when oh (setf (house-coin oh) (max 0 (- (house-coin oh) plunder))))
+                  (when fell-dynasty-p
+                    (incf (house-coin ah) 120)
+                    (incf (house-grain ah) 60)
+                    (incf (house-lore ah) 20)
+                    ;; Absorb any remaining unequipped vault Relics from the fallen Dynasty!
+                    (dolist (rid (copy-list (house-relics oh)))
+                      (pushnew rid (house-relics ah))
+                      (setf (house-relics oh) (remove rid (house-relics oh))))))
+                (let ((cmsg (cond
+                              ((city-wonder-p dc)
+                               (format nil "WONDER SEIZED! ~a captured ~a's Mandate Grand Wonder (+~dC) — countdown reset!"
+                                       (army-name att) (city-name dc) plunder))
+                              (fell-dynasty-p
+                               (format nil "DYNASTY FALLEN! ~a seized ~a, ending ~a (+~dC imperial spoils)!"
+                                       (army-name att) (city-name dc) (house-name oh) (+ plunder 120)))
+                              (t
+                               (format nil "~a captured the walled city of ~a (+~dC war indemnity)!"
+                                       (army-name att) (city-name dc) plunder)))))
+                  (push cmsg (camp-dispatch camp))
+                  (record-chronicle camp :battle cmsg))
+                ;; Vassal Oaths: weakened rival down to 1 city may swear vassalage!
                 (when (and ah (house-has-tech-p ah :vassal-oaths)
                            (= (length (house-cities camp old-hid)) 1)
                            (null (house-armies camp old-hid)))
@@ -2182,6 +2216,11 @@
                 (when (and (eq (w:hex-deposit hx) :ley-stone) (house-has-tech-p h :ley-quarrying)) (incf lo 6))))
             (when (city-granary-p c) (incf g 6))
             (when (city-academy-p c) (incf lo (if (house-has-tech-p h :merit-exams) 7 5)))
+            (when (city-port-blockaded-p camp c)
+              (setf co (max 0 (- co 3)))
+              (when (house-player-p h)
+                (push (format nil "PORT BLOCKADE! Hostile war-junks choke maritime trade at ~a (-3 Coin)!" (city-name c))
+                      (camp-dispatch camp))))
             (when (city-governor-id c)
               (let ((gov (find-officer camp (city-governor-id c))))
                 (when (house-has-tech-p h :grand-chancellery) (incf co 4) (incf g 4))

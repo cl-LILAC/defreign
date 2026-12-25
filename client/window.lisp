@@ -2363,7 +2363,10 @@
                          (mine (eql (s:city-house-id ct) (s:house-id ph)))
                          (lbl (format nil "~a · Lv~d~a~a~a~a"
                                       (s:city-name ct) (s:city-wall-level ct)
-                                      (if (s:city-port-p ct) " [P]" "")
+                                      (cond
+                                        ((s:city-port-blockaded-p camp ct) " [P:BLK]")
+                                        ((s:city-port-p ct) " [P]")
+                                        (t ""))
                                       (if wonder-p (format nil " [W ~d/12]" (s:city-wonder-turns ct)) "")
                                       (if siege-p (format nil " [SIEGE T~d]" (s:city-besieged-turns ct)) "")
                                       (if risk " [!]" ""))))
