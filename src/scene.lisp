@@ -1859,8 +1859,11 @@
                                (if (>= era 3) 212 176) (if (>= era 3) 184 154) (if (>= era 3) 104 112))))))
             ;; Subtle battlefield dust plumes beneath charging cavalry & infantry (land arenas only!)
             (when (and (not (eq arena :water)) (member arm '(:cavalry :infantry)))
-              (r:sprite surf *tex-mist* (- ux 6f0) (+ uy 8f0) (+ base-z 8f0) 28f0 198 184 148 :mode :mix :alpha 85))
-            ;; Crisp Steel-Clash Spark Crosses when squad takes active combat impact!
+              (r:sprite surf *tex-mist* (- ux 6f0) (+ uy 8f0) (+ base-z 8f0) 28f0 198 184 148 :mode :mix :alpha 85)
+              (when (eq arm :cavalry)
+                (let ((trail (* 8f0 (sin (+ (* anim-phase 9f0) (* 0.05f0 uy))))))
+                  (r:sprite surf *tex-mist* (- ux (* dir 22f0)) (+ uy trail) (+ base-z 11f0) 22f0 206 190 152 :mode :mix :alpha 78))))
+            ;; Crisp Steel-Clash Spark Crosses (or Ranged Volley Flash) when squad takes active combat impact!
             (when (plusp (b:bsquad-hit-flash u))
               (let ((sx (+ ux (* dir 16f0))) (sz (+ base-z 24f0)))
                 (r:streak surf *tex-ice* (- sx 12f0) (- uy 8f0) (- sz 8f0) (+ sx 12f0) (+ uy 8f0) (+ sz 12f0)
@@ -1868,8 +1871,10 @@
                 (r:streak surf *tex-ice* (- sx 12f0) (+ uy 8f0) (+ sz 10f0) (+ sx 12f0) (- uy 8f0) (- sz 6f0)
                           5f0 2f0 255 206 108 :mode :add :alpha 210)
                 (r:sprite surf *tex-mist* sx uy sz 26f0 255 224 128 :mode :add :alpha 185)))
-            ;; Tall Fluttering Unit-Arm Battle Standard + Gilded Finial + Post-Clash Victory Salute!
-            (let* ((pz (+ base-z salute))
+            ;; Tall Fluttering Unit-Arm Battle Standard + Gilded Finial + Shaken Morale Dip + Victory Salute!
+            (let* ((side-morale (if (eq side :att) (b:battle-att-morale bat) (b:battle-def-morale bat)))
+                   (shaken-dip (if (< side-morale 45f0) -10f0 0f0))
+                   (pz (+ base-z salute shaken-dip))
                    (fx (- ux (* dir 12f0)))
                    (tr (case arm (:infantry 212) (:ranged 246) (:cavalry 96)  (:siege 236) (t 132)))
                    (tg (case arm (:infantry 218) (:ranged 202) (:cavalry 218) (:siege 128) (t 238)))

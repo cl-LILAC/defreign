@@ -2402,7 +2402,7 @@
             (put-serif c (+ bx 20) ry +gold+ "Hybrid Mouse & Quick-Stance Shortcuts" :style :head) (incf ry 23)
             (put c (+ bx 20) ry +muted+ "- Click any 3D hex or the Continent Mini-Map to glide smoothly; Right-Drag orbits & tilts freely.") (incf ry 20)
             (put c (+ bx 20) ry +muted+ "- All 6 Ledger tabs, War Council, Battle Playback, Tile Architect, Build Queue & Inspect are clickable!") (incf ry 20)
-            (put c (+ bx 20) ry +muted+ "- [F] Toggle Banner/City · [T] City Tribute (:light/:standard/:heavy) or Diplomacy Spy · [G] Entrench."))
+            (put c (+ bx 20) ry +muted+ "- [F] Toggle Banner/City · [T] Tribute / Road-Bridge / Court Oath / Spy · [G] Entrench / Auto-Counter."))
            (1
             (put-serif c (+ bx 20) ry +gold+ "Formation Counter-Triangle (+18% Attack & Morale Advantage)" :style :head) (incf ry 24)
             (put c (+ bx 24) ry +jade+ "MAIN LINE:   Crane Wing  >  Iron Wedge  >  Tortoise Wall  >  Crane Wing") (incf ry 21)
@@ -2424,11 +2424,11 @@
             (put-serif c (+ bx 20) ry +gold+ "4 Prepared Battle Rituals (Astrologer / Arch-Diviner Lieutenants)" :style :head) (incf ry 22)
             (put c (+ bx 24) ry +muted+ "Wind-Fire (scorch) · Freeze-Ford (chill) · Soothe-Panic (rally morale) · Battle-Fog (shield arrows)"))
            (t
-            (put-serif c (+ bx 20) ry +gold+ "Statecraft, Intrigue, Academies & Imperial Festivals" :style :head) (incf ry 23)
-            (dolist (ll '("- Spy Intrigue [T]: Diplomacy Dossier Spymaster (-90C) scouts walls, drops Gov Loy -18 & can defect cities!"
-                          "- Court Academy:   Graduates Imperial Laureates (+7 stats, +6 Loyalty, 2 distinct traits) via Radial [L]."
-                          "- Festivals:       Pop >= 6 & Gov Loy >= 85 (not Heavy Tax) sparks +4C/+2L, fast Pop & Kongming sky-lanterns."
-                          "- Logistics/Pacts: Forts (+15% Def HP & forward supply) · Watchtowers (R5 Fog) · Mutual Defense Alliances."))
+            (put-serif c (+ bx 20) ry +gold+ "Statecraft, Intrigue, Bandits, Field Engineers & Festivals" :style :head) (incf ry 23)
+            (dolist (ll '("- Spy Intrigue [T]: Diplomacy Spymaster (-90C) scouts, drops Gov Loy -18 & sparks City Defection (<32)!"
+                          "- Oath & Academy:  [T] Peach-Garden Banquet (-60C) forges Sworn Oaths; Academy trains Laureates (+7 stats)."
+                          "- Frontier Outlaws: Bandit Camps raid nearby (-8G/-6C); storm w/ Banner for +95C/+50G/+15L/+1 Win bounty!"
+                          "- Field Engineers: [T] on Banner paves Stone Roads or permanent Arched Moon Bridges (-45S -35C); Festivals!"))
               (put c (+ bx 24) ry +ink+ ll)
               (incf ry 21))
             (incf ry 6)
@@ -2447,13 +2447,13 @@
             (put c (+ bx 24) ry +muted+ "- 4 Victories: Hegemony (65% Cities) · Mandate Wonder (12 Seasons) · Lost Archive Ascendancy · Y40 Score.")))
          ;; Clickable Bottom Navigation Footer (Prev / Next / Return)
          (let ((fy (+ by bh -40)))
-           (canvas-fill-rect c (+ bx 16) (- fy 8) (- bw 32) 1 +inner+)
+           (brass-divider c (+ bx 16) (- fy 9) (- bw 32))
            (flet ((hbtn (bx0 bw0 lbl bg fg act)
                     (canvas-fill-rect c bx0 fy bw0 28 bg)
-                    (canvas-fill-rect c bx0 fy bw0 1 +inner+)
-                    (canvas-fill-rect c bx0 (+ fy 27) bw0 1 +inner+)
-                    (canvas-fill-rect c bx0 fy 1 28 +inner+)
-                    (canvas-fill-rect c (+ bx0 bw0 -1) fy 1 28 +inner+)
+                    (canvas-fill-rect c bx0 fy bw0 1 +bronze-hi+)
+                    (canvas-fill-rect c bx0 (+ fy 27) bw0 1 +bronze-lo+)
+                    (canvas-fill-rect c bx0 fy 1 28 +bronze-hi+)
+                    (canvas-fill-rect c (+ bx0 bw0 -1) fy 1 28 +bronze-lo+)
                     (put c (+ bx0 10) (+ fy 6) fg lbl)
                     (push (list bx0 fy (+ bx0 bw0) (+ fy 28) :help act) hrects)))
              (hbtn (+ bx 18)          146 "[<] Prev Page" #x1c2220ee +ink+  :left)
