@@ -1900,9 +1900,13 @@
        (if (> (b:battle-gate-hp bat) 0f0)
            (progn
              (r:draw-box surf *tex-wood* 42 0 0 28 84 62 118 82 52)
-             ;; Rising siege smoke wisps once citadel gate takes bombardment damage!
+             ;; Rising siege smoke wisps & flying timber splinter bursts once citadel gate takes damage!
              (when (< (b:battle-gate-hp bat) (* 0.85f0 (max 1f0 (b:battle-gate-max-hp bat))))
-               (let ((sm (mod (* anim-phase 1.4f0) 1f0)))
+               (let* ((sm (mod (* anim-phase 1.4f0) 1f0))
+                      (sp (* 18f0 sm)))
+                 (r:streak surf *tex-wood* 24f0 -12f0 32f0 (- 10f0 sp) (- -22f0 (* 0.4f0 sp)) (+ 42f0 (* 0.5f0 sp)) 4.5f0 2.0f0 176 124 72 :mode :mix :alpha 220)
+                 (r:streak surf *tex-wood* 24f0  10f0 28f0 (- 12f0 sp) (+ 22f0 (* 0.4f0 sp)) (+ 38f0 (* 0.4f0 sp)) 4.5f0 2.0f0 162 114 66 :mode :mix :alpha 210)
+                 (r:streak surf *tex-stone* 24f0 0f0  44f0 (- 8f0 sp)  (* 6f0 (sin (* anim-phase 9f0))) (+ 54f0 (* 0.5f0 sp)) 4.0f0 2.0f0 204 196 178 :mode :mix :alpha 200)
                  (r:sprite surf *tex-mist* 28f0 -14f0 (+ 54f0 (* 36f0 sm)) 44f0 218 148 92 :mode :mix :alpha 145)
                  (r:sprite surf *tex-mist* 32f0  16f0 (+ 62f0 (* 32f0 (mod (+ sm 0.5f0) 1f0))) 48f0 176 158 142 :mode :mix :alpha 125))))
            ;; Shattered charred timber & stone gatehouse rubble!
@@ -2050,13 +2054,23 @@
                       (r:draw-box surf *tex-rock* (+ ox (* dir 18f0)) oy (+ base-z 11f0) 6 12 12 172 132 58)
                       (r:sprite surf *tex-mist* (+ ox (* dir 22f0)) oy (+ base-z 17f0) 20f0 255 178 68 :mode :add :alpha 180))
                      (:trebuchet
-                      ;; Era 3 Tall Timber Counterweight Trebuchet Frame
-                      (r:draw-box surf *tex-wood* ox oy base-z 32 20 14 128 92 60)
-                      (r:draw-box surf *tex-wood* ox oy (+ base-z 14f0) 6 6 34 114 82 54)
-                      (r:draw-box surf *tex-stone* (- ox (* dir 8f0)) oy (+ base-z 22f0) 10 10 10 148 144 136))
+                      ;; Era 3 Tall Timber Counterweight Trebuchet Frame w/ pivoting throwing beam!
+                      (let* ((sw (sin (+ (* anim-phase 5.5f0) (* 0.04f0 oy))))
+                             (cw-z (+ base-z 22f0 (* -5f0 sw)))
+                             (tip-x (+ ox (* dir (+ 14f0 (* 12f0 sw)))))
+                             (tip-z (+ base-z 46f0 (* 14f0 sw))))
+                        (r:draw-box surf *tex-wood* ox oy base-z 32 20 14 128 92 60)
+                        (r:draw-box surf *tex-wood* ox oy (+ base-z 14f0) 6 6 34 114 82 54)
+                        (r:draw-line-3d surf *tex-wood* (- ox (* dir 10f0)) oy (+ base-z 34f0 (* -6f0 sw))
+                                        tip-x oy tip-z 4.0f0 154 114 72)
+                        (r:draw-box surf *tex-stone* (- ox (* dir 10f0)) oy cw-z 10 10 10 148 144 136)))
                      (t
-                      (r:draw-box surf *tex-wood*  ox oy base-z 32 20 22 132 96 64)
-                      (r:draw-cone surf *tex-roof* ox oy (+ base-z 22f0) 18 10 86 68 50))))
+                      ;; Wheeled Timber Battering Ram w/ animated lunging bronze-capped oak ramming beam!
+                      (let ((lunge (* dir 7f0 (sin (+ (* anim-phase 7.5f0) (* 0.05f0 oy))))))
+                        (r:draw-box surf *tex-wood*  ox oy base-z 32 20 22 132 96 64)
+                        (r:draw-cone surf *tex-roof* ox oy (+ base-z 22f0) 18 10 86 68 50)
+                        (r:draw-box surf *tex-wood* (+ ox lunge (* dir 14f0)) oy (+ base-z 9f0) 24 6 6 106 74 46)
+                        (r:draw-box surf *tex-rock* (+ ox lunge (* dir 25f0)) oy (+ base-z 9f0) 6 8 8 214 176 86)))))
                   (:ritualist
                    (r:draw-box surf *tex-cloth* ox oy base-z 14 14 28 70 134 120)
                    (r:draw-cone surf *tex-cloth* ox oy (+ base-z 28f0) 11 16 46 52 54)
