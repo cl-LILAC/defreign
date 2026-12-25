@@ -2331,7 +2331,7 @@
                       :style :title))
          (case pg
            (0
-            (put c (+ bx 20) ry +jade+ "GAMEPAD (Zero-C evdev)               KEYBOARD & HYBRID MOUSE") (incf ry 24)
+            (put-serif c (+ bx 20) ry +jade+ "Gamepad (Zero-C evdev)               Keyboard & Hybrid Mouse" :style :head) (incf ry 25)
             (dolist (row '("Left Stick   Glide 3D Camera         WASD / Arrows  Glide 3D Camera · 1-4 Jump City · 0 Capital"
                            "Right Stick  Orbit / Tilt Camera     [ / ] Orbit · - / = Tilt · Z/C or Wheel Zoom · Right-Drag"
                            "LB / RB      Cycle Action Queue      Q / E          Cycle Action Queue (Besieged & Cut First)"
@@ -2339,52 +2339,57 @@
                            "RT           Cycle 6 Tactical Lenses R              Lenses · Rush-Buy · Tribute · Export Annals"
                            "A / B        Confirm / Cancel        Space / Esc    Confirm · Battle Freeze-Pause · Left-Click"
                            "X            Inspect Lisp S-Expr     X              Inspect & Hot-Reload Lisp · Lane/Chronicle Filter"
-                           "Y            6-Tab Empire Ledger     Y / Tab        Canon · Archives [G] · Court · Diplomacy · Victory"
+                           "Y            6-Tab Empire Ledger     Y / Tab        Canon · Archives [G] · Court · Diplomacy [T] Spy"
                            "Start        End WeGo Season         Enter          End WeGo · F Toggle Banner/City · N New · M Mute"
                            "Select       PS1 Vertex Snap         1/2/3 Battle   Live 3D Camera Presets · F5/F6/F9 5-Slot Saves"))
               (put c (+ bx 20) ry +ink+ row)
               (incf ry 23))
-            (incf ry 10)
-            (put c (+ bx 20) ry +gold+ "HYBRID MOUSE SHORTCUTS:") (incf ry 22)
+            (incf ry 8)
+            (brass-divider c (+ bx 20) ry (- bw 40)) (incf ry 8)
+            (put-serif c (+ bx 20) ry +gold+ "Hybrid Mouse & Quick-Stance Shortcuts" :style :head) (incf ry 23)
             (put c (+ bx 20) ry +muted+ "- Click any 3D hex or the Continent Mini-Map to glide smoothly; Right-Drag orbits & tilts freely.") (incf ry 20)
-            (put c (+ bx 20) ry +muted+ "- All 6 Ledger tabs, War Council, Battle Playback, City Build Queue & Inspect Modal are clickable!") (incf ry 20)
-            (put c (+ bx 20) ry +muted+ "- Press [F] to toggle Banner/City · [T] cycles City Tribute (:light/:standard/:heavy) · [G] Entrenches Banner."))
+            (put c (+ bx 20) ry +muted+ "- All 6 Ledger tabs, War Council, Battle Playback, Tile Architect, Build Queue & Inspect are clickable!") (incf ry 20)
+            (put c (+ bx 20) ry +muted+ "- [F] Toggle Banner/City · [T] City Tribute (:light/:standard/:heavy) or Diplomacy Spy · [G] Entrench."))
            (1
-            (put c (+ bx 20) ry +gold+ "FORMATION COUNTER-TRIANGLE (+18% Attack & Morale Advantage in War Council):") (incf ry 24)
-            (put c (+ bx 24) ry +jade+ "MAIN LINE:   Crane Wing  >  Iron Wedge  >  Tortoise Wall  >  Crane Wing") (incf ry 22)
-            (put c (+ bx 24) ry +jade+ "MANEUVER:    Crescent    >  Fish Scale  >  River Ambush   >  Crescent") (incf ry 26)
-            (put c (+ bx 20) ry +gold+ "SWORN OATHS, ENTRENCHED CAMPS & EMERGENCY LEVIES:") (incf ry 22)
-            (put c (+ bx 24) ry +ink+  "- Sworn Oath: Victorious General + Lieutenant organically swear an Oath (+6 Loyalty & +10% ATK/HP!).") (incf ry 20)
-            (put c (+ bx 24) ry +ink+  "- Entrenched Camp [G]: Raise 3D Timber Palisade (+20% Def HP, +14 Morale/T, silences Idle queue).") (incf ry 20)
-            (put c (+ bx 24) ry +ink+  "- Emergency Garrison Levy: Spend 140C in Radial [L] to rally instant Era troops into a besieged Banner.") (incf ry 22)
-            (put c (+ bx 20) ry +gold+ "SEASONAL & CELESTIAL OMEN BATTLE MODIFIERS (Watch == Instant Skip Bit-Identical):") (incf ry 22)
+            (put-serif c (+ bx 20) ry +gold+ "Formation Counter-Triangle (+18% Attack & Morale Advantage)" :style :head) (incf ry 24)
+            (put c (+ bx 24) ry +jade+ "MAIN LINE:   Crane Wing  >  Iron Wedge  >  Tortoise Wall  >  Crane Wing") (incf ry 21)
+            (put c (+ bx 24) ry +jade+ "MANEUVER:    Crescent    >  Fish Scale  >  River Ambush   >  Crescent") (incf ry 24)
+            (brass-divider c (+ bx 20) ry (- bw 40)) (incf ry 8)
+            (put-serif c (+ bx 20) ry +gold+ "Battle Geography, Strategic Deposits, Sworn Oaths & Field Camps" :style :head) (incf ry 23)
+            (put c (+ bx 24) ry +ink+  "- Terrain Geography: Forest Field Arenas grant +15% Def HP; Hill Arenas grant +12% Def ATK.") (incf ry 20)
+            (put c (+ bx 24) ry +ink+  "- Deposit Mastery: Iron (+8% HP) · Horses (+8% ATK) · Ley-Stone (+5 Shock) · Salt-Silk (+10% Coin).") (incf ry 20)
+            (put c (+ bx 24) ry +ink+  "- Sworn Oath & Entrench [G]: Paired wins forge +10% ATK/HP Oaths; Timber Palisade grants +20% Def HP.") (incf ry 22)
+            (brass-divider c (+ bx 20) ry (- bw 40)) (incf ry 8)
+            (put-serif c (+ bx 20) ry +gold+ "Seasonal & Celestial Omen Battle Modifiers (Watch == Skip Exact)" :style :head) (incf ry 23)
             (dolist (ol '("- Winter / Early Frost:   Rivers freeze crossable; Ranged reach -12%, Infantry HP +6%."
                           "- Amber Comet / Eclipse:  Fierce heavens grant +6% Battle ATK & +6 Ritual shock damage."
                           "- Jade Spring Rain:       Lush vitality grants +15% Grain harvest, +2 Loyalty & +6% Battle HP."
                           "- Pale Aurora:            Crystal-clear skies extend Archer/Crossbow/Bombard reach by +10%."))
               (put c (+ bx 24) ry +ink+ ol)
               (incf ry 20))
-            (incf ry 8)
-            (put c (+ bx 20) ry +gold+ "4 PREPARED BATTLE RITUALS (Astrologer / Arch-Diviner Lieutenants):") (incf ry 22)
+            (incf ry 6)
+            (put-serif c (+ bx 20) ry +gold+ "4 Prepared Battle Rituals (Astrologer / Arch-Diviner Lieutenants)" :style :head) (incf ry 22)
             (put c (+ bx 24) ry +muted+ "Wind-Fire (scorch) · Freeze-Ford (chill) · Soothe-Panic (rally morale) · Battle-Fog (shield arrows)"))
            (t
-            (put c (+ bx 20) ry +gold+ "FRONTIER LOGISTICS, SUPPLY RAIDING & SILK ROAD TREATIES:") (incf ry 22)
-            (dolist (ll '("- Frontier Forts:  Forward Grain Supply Depots (extend tether range) & +15% Defender Battle HP."
-                          "- Watchtowers:     Reveal Radius-5 permanent Fog-of-War vision across contested mountain & river passes."
-                          "- Supply Raiding:  Stand a Banner on an orange enemy tether (:supply lens) for +35 Grain & -10 Morale!"
-                          "- Silk Road Pacts: Trade (+10C/T) · Mutual Defense Alliance (+8C/+4L & Siege Relief) · Vassal (+14C/+12G)."))
+            (put-serif c (+ bx 20) ry +gold+ "Statecraft, Intrigue, Academies & Imperial Festivals" :style :head) (incf ry 23)
+            (dolist (ll '("- Spy Intrigue [T]: Diplomacy Dossier Spymaster (-90C) scouts walls, drops Gov Loy -18 & can defect cities!"
+                          "- Court Academy:   Graduates Imperial Laureates (+7 stats, +6 Loyalty, 2 distinct traits) via Radial [L]."
+                          "- Festivals:       Pop >= 6 & Gov Loy >= 85 (not Heavy Tax) sparks +4C/+2L, fast Pop & Kongming sky-lanterns."
+                          "- Logistics/Pacts: Forts (+15% Def HP & forward supply) · Watchtowers (R5 Fog) · Mutual Defense Alliances."))
               (put c (+ bx 24) ry +ink+ ll)
               (incf ry 21))
-            (incf ry 8)
-            (put c (+ bx 20) ry +gold+ "4 ASYMMETRIC CULTURAL HERITAGE PASSIVES:") (incf ry 22)
-            (dolist (cl '("- River Bureaucrats: +1 Grain Supply Tether Range across river valleys."
-                          "- Steppe Horse-Lords: +10% Cavalry & Horse-Archer Battle Attack Power."
+            (incf ry 6)
+            (brass-divider c (+ bx 20) ry (- bw 40)) (incf ry 8)
+            (put-serif c (+ bx 20) ry +gold+ "4 Asymmetric Cultural Heritage Passives" :style :head) (incf ry 23)
+            (dolist (cl '("- River Bureaucrats: +1 Grain Supply Tether Range & +10% Harvest across river valleys."
+                          "- Steppe Horse-Lords: +10% Cavalry & Horse-Archer ATK + +50G/+20C Supply Raid loot."
                           "- Mountain Iron-Smiths: +15% Stone Quarry & Citadel Fortification Production."
                           "- Marsh Star-Seers:  Innate Celestial Omen Forecast (+1 turn early) & +15% Lore Generation."))
               (put c (+ bx 24) ry +jade+ cl)
               (incf ry 20))
-            (incf ry 8)
-            (put c (+ bx 20) ry +gold+ "SANDBOXED LISP DOCTRINES ([X]) & 4 IMPERIAL VICTORY PATHS:") (incf ry 22)
+            (incf ry 6)
+            (brass-divider c (+ bx 20) ry (- bw 40)) (incf ry 8)
+            (put-serif c (+ bx 20) ry +gold+ "Sandboxed Lisp Doctrines ([X]) & 4 Imperial Victory Paths" :style :head) (incf ry 23)
             (put c (+ bx 24) ry +ink+  "- Live Lisp Doctrines: Export starter library in [X], edit defmandate/defformation, hot-reload (*read-eval* NIL).") (incf ry 20)
             (put c (+ bx 24) ry +muted+ "- 4 Victories: Hegemony (65% Cities) · Mandate Wonder (12 Seasons) · Lost Archive Ascendancy · Y40 Score.")))
          ;; Clickable Bottom Navigation Footer (Prev / Next / Return)
