@@ -461,7 +461,7 @@
    (make-build-def :id :levy-cavalry :name "Levy Cavalry Squad" :kind :squad :cost 42 :tech nil :summary "Adds best era Cavalry squad.")
    (make-build-def :id :levy-siege :name "Build Siege Engine" :kind :squad :cost 48 :tech nil :summary "Adds best era Siege squad for storming walls.")
    (make-build-def :id :levy-ritualist :name "Appoint Ritualist" :kind :squad :cost 38 :tech nil :summary "Adds Ritualist/Support squad for battle rituals.")
-   (make-build-def :id :grand-wonder :name "Mandate Grand Wonder" :kind :wonder :cost 240 :tech :imperial-foundry :summary "Hold 8 seasons for Mandate of Heaven Victory!")))
+   (make-build-def :id :grand-wonder :name "Mandate Grand Wonder" :kind :wonder :cost 300 :tech :imperial-foundry :summary "Hold 12 seasons for Mandate of Heaven Victory!")))
 
 (defun find-build (id) (find id *build-defs* :key #'build-id))
 

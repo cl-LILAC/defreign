@@ -31,9 +31,9 @@
    ;; Player & Governor commands
    :found-city :queue-city-build :appoint-governor :bestow-stipend :equip-relic :assign-lieutenant
    :order-army-march :set-army-formation :set-army-ritual :set-active-research
-   :set-treaty :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma
+   :set-treaty :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
    ;; WeGo Turn & Battle resolution
-   :end-turn-wego :apply-battle-outcome
+   :end-turn-wego :apply-battle-outcome :build-battle-report
    ;; Persistence
    :save-campaign :load-campaign))
 (in-package :defreign.sim)
@@ -598,12 +598,59 @@
                      (setf msg (format nil "Funded Observatory (+28 Lore) & revealed Lost Archive: ~a!" (d:tech-name rev))))
                    (setf msg "Funded Observatory (+28 Lore toward Active Research)!")))
              (progn (incf (house-stone ph) 45)
-                    (setf msg "Diverted court masons to frontier stoneworks (+45 Stone).")))))
+                    (setf msg "Diverted court masons to frontier stoneworks (+45 Stone)."))))
+        (:rival-peace-offer
+         (let* ((rid (getf dil :rival-id))
+                (rh (and rid (find-house camp rid)))
+                (vassal-p (getf dil :vassal-p)))
+           (if (and (eq choice :a) rh)
+               (progn
+                 (set-treaty camp pid rid (if vassal-p :vassal :peace))
+                 (incf (house-coin ph) (if vassal-p 160 120))
+                 (setf msg (if vassal-p
+                               (format nil "Accepted Vassalage Fealty & 160 Coin tribute from ~a!" (house-name rh))
+                               (format nil "Signed Peace & received 120 Coin war tribute from ~a!" (house-name rh)))))
+               (progn
+                 (dolist (a (house-armies camp pid))
+                   (setf (army-morale a) (min 100 (+ (army-morale a) 10))))
+                 (setf msg (format nil "Rejected ~a's peace envoy and pressed the campaign (+10 Banner Morale)!"
+                                   (if rh (house-name rh) "rival"))))))))
       (setf (camp-dilemma camp) nil)
       (when msg
         (push msg (camp-dispatch camp))
         (record-chronicle camp :decree msg))
       msg)))
+
+(defun check-rival-overtures (camp)
+  "If a warring Rival House is badly outmatched, send a dynamic Peace/Vassalage Tribute envoy."
+  (when (null (camp-dilemma camp))
+    (let* ((ph (player-house camp)) (pid (house-id ph))
+           (my-c (length (house-cities camp pid))))
+      (when (>= my-c 2)
+        (let ((losing (find-if (lambda (rh)
+                                 (and (not (eql (house-id rh) pid))
+                                      (eq (house-treaty-with camp pid (house-id rh)) :war)
+                                      (let ((rc (length (house-cities camp (house-id rh)))))
+                                        (and (plusp rc) (< rc my-c) (<= rc 2)))))
+                               (camp-houses camp))))
+          (when losing
+            (let* ((rc (length (house-cities camp (house-id losing))))
+                   (vassal-p (= rc 1))
+                   (dil (list :id :rival-peace-offer
+                              :rival-id (house-id losing)
+                              :vassal-p vassal-p
+                              :title (if vassal-p
+                                         (format nil "~a Offers Vassalage & Fealty!" (house-name losing))
+                                         (format nil "~a Envoys Sue for Peace & Tribute" (house-name losing)))
+                              :body (if vassal-p
+                                        (format nil "Reduced to their final stronghold, envoys from ~a kneel before your Dragon Seal offering permanent Vassalage and 160 Coin tribute." (house-name losing))
+                                        (format nil "Battered by your banners, emissaries from ~a seek an immediate Peace Treaty and offer 120 Coin war reparations." (house-name losing)))
+                              :opt-a (if vassal-p
+                                         "Accept Vassalage Fealty (+160 Coin & Permanent Vassal)"
+                                         "Sign Peace Treaty (+120 Coin War Reparations)")
+                              :opt-b "Reject Envoy & Press the Campaign (+10 Morale to all Banners)")))
+              (setf (camp-dilemma camp) dil)
+              dil)))))))
 
 (defun bestow-stipend (camp officer-id)
   (let* ((o (find-officer camp officer-id))
@@ -855,8 +902,13 @@
         (cond
           (besieged-home
            (setf (army-target-q a) (city-q besieged-home) (army-target-r a) (city-r besieged-home)))
-          ((and target-ec (>= (length (army-squads a)) 3))
+          ((and target-ec (>= (length (army-squads a)) 3) (>= (army-morale a) 62) (>= (army-supply a) 50))
            (setf (army-target-q a) (city-q target-ec) (army-target-r a) (city-r target-ec)))
+          ((and cities (< (army-morale a) 62))
+           ;; Rally shaken banner back to nearest friendly city to recover morale & supply!
+           (let ((home (car (sort (copy-list cities) #'<
+                                  :key (lambda (c) (w:hex-distance (army-q a) (army-r a) (city-q c) (city-r c)))))))
+             (setf (army-target-q a) (city-q home) (army-target-r a) (city-r home))))
           ((and (null (army-target-q a)) monolith)
            (setf (army-target-q a) (w:hex-q monolith) (army-target-r a) (w:hex-r monolith)))
           ((null (army-target-q a))
@@ -976,6 +1028,38 @@
      :att-ritual-shock att-shock :def-ritual-shock def-shock
      :gate-hp-mult gate-m
      :wall-level (if def-c (city-wall-level def-c) 0))))
+
+(defun build-battle-report (camp clash)
+  "Build a deterministic After-Action Battle Report plist for CLASH (works for both Watch & Instant Skip)."
+  (let* ((bat (clash-battle clash))
+         (att-f (d:find-formation (b:battle-att-formation bat)))
+         (def-f (d:find-formation (b:battle-def-formation bat)))
+         (dc (and (clash-city-id clash) (find-city camp (clash-city-id clash))))
+         (def (and (clash-def-army-id clash) (find-army camp (clash-def-army-id clash))))
+         (cap-o (when (and (eq (b:battle-winner bat) :attacker) (b:battle-captured-p bat))
+                  (or (and def (army-general-id def) (find-officer camp (army-general-id def)))
+                      (and dc (city-governor-id dc) (find-officer camp (city-governor-id dc))))))
+         (att-all (count :att (b:battle-squads bat) :key #'b:bsquad-side))
+         (def-all (count :def (b:battle-squads bat) :key #'b:bsquad-side))
+         (att-srv (length (b:battle-surviving-squads bat :att)))
+         (def-srv (length (b:battle-surviving-squads bat :def))))
+    (list :winner (b:battle-winner bat)
+          :arena (b:battle-arena bat)
+          :att-name (b:battle-att-name bat) :def-name (b:battle-def-name bat)
+          :att-gen (b:battle-att-gen-name bat) :def-gen (b:battle-def-gen-name bat)
+          :att-formation (d:formation-name att-f) :def-formation (d:formation-name def-f)
+          :counter (cond ((eq (d:formation-counters att-f) (d:formation-id def-f)) :win)
+                         ((eq (d:formation-counters def-f) (d:formation-id att-f)) :lose)
+                         (t :even))
+          :att-morale (round (b:battle-att-morale bat)) :def-morale (round (b:battle-def-morale bat))
+          :att-surviving att-srv :att-total (max 1 att-all)
+          :def-surviving def-srv :def-total (max 1 def-all)
+          :duel-done-p (eq (b:battle-duel-state bat) :done)
+          :duel-winner (b:battle-duel-winner bat)
+          :gate-breached-p (and (eq (b:battle-arena bat) :siege) (<= (b:battle-gate-hp bat) 0f0))
+          :captured-city (and (eq (b:battle-winner bat) :attacker) dc (city-name dc))
+          :captured-officer (and cap-o (officer-name cap-o))
+          :highlights (subseq (b:battle-log bat) 0 (min 3 (length (b:battle-log bat)))))))
 
 (defun apply-battle-outcome (camp clash)
   "Apply finished battle result to armies, cities, officer captives, and relics."
@@ -1116,10 +1200,10 @@
       ((and (>= total-cities 6) (>= (/ (float (+ p-cities vassal-cities) 1f0) total-cities) thresh))
        (setf (camp-victory camp) :hegemony
              (camp-victory-reason camp) "Hegemony Victory: The realm bows beneath your Imperial Seal!"))
-      ((some (lambda (c) (and (eql (city-house-id c) (house-id ph)) (city-wonder-p c) (>= (city-wonder-turns c) 8)))
+      ((some (lambda (c) (and (eql (city-house-id c) (house-id ph)) (city-wonder-p c) (>= (city-wonder-turns c) 12)))
              (camp-cities camp))
        (setf (camp-victory camp) :mandate
-             (camp-victory-reason camp) "Mandate of Heaven: You held the Grand Imperial Wonder for 8 seasons!"))
+             (camp-victory-reason camp) "Mandate of Heaven: You held the Grand Imperial Wonder for 12 seasons!"))
       ((house-has-tech-p ph :crown-of-silent-star)
        (setf (camp-victory camp) :ascendancy
              (camp-victory-reason camp) "Lost Archive Ascendancy: You united the Imperial Canon and the Crown of the Silent Star!"))
@@ -1373,7 +1457,11 @@
             (camp-dispatch camp)))
     (when (eq (camp-season camp) :winter)
       (push "WINTER FREEZE: Rivers have frozen solid—armies may cross ice hexes!" (camp-dispatch camp)))
-    ;; Periodically roll an interactive Imperial Court Dilemma (every 8 turns once Capital founded!)
+    ;; Dynamic Rival Peace/Vassal Overtures when outmatched, else periodic Imperial Court Dilemma (every 8 turns)
+    (when (and (null (camp-dilemma camp))
+               (>= (camp-turn camp) 6)
+               (= (mod (camp-turn camp) 4) 0))
+      (check-rival-overtures camp))
     (when (and (null (camp-dilemma camp))
                (>= (camp-turn camp) 6)
                (= (mod (camp-turn camp) 8) 0)

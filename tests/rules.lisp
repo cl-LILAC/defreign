@@ -239,6 +239,36 @@
                     (or (null old-gov) (null (s:officer-city-id (s:find-officer camp old-gov)))))))
       (check "can-queue-city-build-p allows Levy Infantry and gates Mandate Grand Wonder on tech"
              (and (s:can-queue-city-build-p camp (s:city-id cap) :levy-infantry)
-                  (not (s:can-queue-city-build-p camp (s:city-id cap) :grand-wonder)))))))
+                  (not (s:can-queue-city-build-p camp (s:city-id cap) :grand-wonder))))))
+
+  ;; 20. P9 Post-Battle After-Action Report & Dynamic Rival Peace/Vassal Overtures
+  (let* ((bat (b:make-battle* :seed 919 :arena :ford :att-formation :crane-wing :def-formation :iron-wedge))
+         (cl  (s::make-pending-clash :att-army-id 0 :def-army-id 0 :q 10 :r 10 :battle bat)))
+    (b:resolve-battle-instant bat)
+    (let ((rep (s:build-battle-report camp cl)))
+      (check "build-battle-report summarizes winner, counter-triangle, squads & battle highlights"
+             (and (member (getf rep :winner) '(:attacker :defender))
+                  (eq (getf rep :counter) :win)
+                  (plusp (getf rep :att-total))))))
+  (let* ((riv (find-if-not #'s:house-player-p (s:camp-houses camp)))
+         (ph-id (s:house-id ph)))
+    (when riv
+      ;; Ensure player has 2 cities and rival has 1 city at war so Vassalage Overture triggers!
+      (let* ((c1 (first (s:house-cities camp ph-id)))
+             (rc (s:house-cities camp (s:house-id riv))))
+        (when (and c1 rc)
+          (s:set-treaty camp ph-id (s:house-id riv) :war)
+          (setf (s:camp-dilemma camp) nil)
+          (let* ((fake-c (s::make-city :id 9999 :house-id ph-id :name "Test Bastion" :q 2 :r 2))
+                 (orig-cities (s:camp-cities camp)))
+            (push fake-c (s:camp-cities camp))
+            (let ((ov (s:check-rival-overtures camp)))
+              (check "check-rival-overtures sends Peace/Vassal envoy from outmatched warring Rival"
+                     (and ov (eq (getf ov :id) :rival-peace-offer)))
+              (s:resolve-dilemma camp :a)
+              (check "Accepting rival overture updates treaty to Peace/Vassal and clears dilemma"
+                     (and (null (s:camp-dilemma camp))
+                          (member (s:house-treaty-with camp ph-id (s:house-id riv)) '(:peace :vassal)))))
+            (setf (s:camp-cities camp) orig-cities)))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
