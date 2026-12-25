@@ -1069,7 +1069,17 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
      :title "Royal Armory Master-Smith Petition"
      :body "A famed highland blade-smith offers to temper new lamellar plates and halberd heads for every standing Banner of the Throne."
      :opt-a "Fund Master-Smith Furnace (-65 Stone -40 Coin · Banners +12 Mor, Top Gen +4 VAL!)"
-     :opt-b "Forge Civic Iron Plowshares (+90 Grain & +45 Stone into Imperial Stores)")))
+     :opt-b "Forge Civic Iron Plowshares (+90 Grain & +45 Stone into Imperial Stores)")
+    (:id :imperial-library
+     :title "Lost Imperial Library Excavation"
+     :body "Canal engineers unearthed a sealed bronze-era vault packed with bamboo classics and forgotten siege engineering blueprints."
+     :opt-a "Fund Royal Scriptorium (-55 Coin · +50 Lore & Top Scholar +4 GUI / +4 STW!)"
+     :opt-b "Auction Bronze Plates to Guilds (+110 Coin & +30 Stone into Imperial Treasury)")
+    (:id :outlaw-amnesty
+     :title "Repentant Mountain Outlaw Chieftain"
+     :body "A renowned highland bandit captain kneels before your frontier gate, offering his sworn saber and riders for Imperial Amnesty."
+     :opt-a "Grant Imperial Amnesty (-60 Grain · Recruit VAL 85+ Chieftain & Banners +10 Mor!)"
+     :opt-b "Seize Outlaw Hoard & Disband (+95 Coin, +45 Stone & +25 Grain)")))
 
 (defun roll-court-dilemma (camp)
   (let ((d (d:rng-pick (camp-rng camp) *court-dilemmas*)))
@@ -1341,6 +1351,51 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
                  (incf (house-grain ph) 90)
                  (incf (house-stone ph) 45)
                  (setf msg "Master-smiths forged iron plowshares for valley farmers (+90 Grain, +45 Stone).")))))
+        (:imperial-library
+         (let ((top-s (car (sort (copy-list (house-officers camp pid)) #'> :key #'officer-gui))))
+           (if (and (eq choice :a) (>= (house-coin ph) 55))
+               (progn
+                 (decf (house-coin ph) 55)
+                 (incf (house-lore ph) 50)
+                 (incf (house-tech-progress ph) 50)
+                 (when top-s
+                   (setf (officer-gui top-s) (min 99 (+ (officer-gui top-s) 4))
+                         (officer-stw top-s) (min 99 (+ (officer-stw top-s) 4))
+                         (officer-loyalty top-s) (min 100 (+ (officer-loyalty top-s) 5))))
+                 (setf msg (format nil "LOST LIBRARY DECIPHERED! Royal Scriptorium gained +50 Lore~a!"
+                                   (if top-s (format nil " (~a +4 GUI/+4 STW)" (officer-name top-s)) ""))))
+               (progn
+                 (incf (house-coin ph) 110)
+                 (incf (house-stone ph) 30)
+                 (setf msg "Auctioned excavated bronze plates to merchant guilds (+110 Coin, +30 Stone).")))))
+        (:outlaw-amnesty
+         (if (and (eq choice :a) (>= (house-grain ph) 60))
+             (let* ((rng (camp-rng camp))
+                    (chief (make-officer :id (incf (camp-next-id camp))
+                                         :name (format nil "~a ~a"
+                                                       (d:rng-pick rng #("Yan" "Zang" "Liao" "Guan" "Ma" "Zhang"))
+                                                       (d:rng-pick rng #("Ba" "Hua" "Kui" "Xiong" "Tie" "Fei")))
+                                         :house-id pid
+                                         :age (+ 27 (d:rng-range rng 0 9)) :max-age (+ 62 (d:rng-range rng 0 10))
+                                         :cmd (+ 76 (d:rng-range rng 0 10))
+                                         :val (+ 85 (d:rng-range rng 0 8))
+                                         :gui (+ 54 (d:rng-range rng 0 14))
+                                         :stw (+ 52 (d:rng-range rng 0 14))
+                                         :loyalty 84 :ambition 48
+                                         :traits (list :shock-rider :iron-wall)
+                                         :bust-seed (d:rng-range rng 1 99999))))
+               (decf (house-grain ph) 60)
+               (push chief (camp-officers camp))
+               (dolist (a (house-armies camp pid))
+                 (when (eq (army-kind a) :banner)
+                   (setf (army-morale a) (min 100 (+ (army-morale a) 10)))))
+               (setf msg (format nil "IMPERIAL AMNESTY! Outlaw Chieftain ~a (VAL ~d) swore fealty & Banners gained +10 Morale!"
+                                 (officer-name chief) (officer-val chief))))
+             (progn
+               (incf (house-coin ph) 95)
+               (incf (house-stone ph) 45)
+               (incf (house-grain ph) 25)
+               (setf msg "Disbanded the highland warband and seized their hoard (+95 Coin, +45 Stone, +25 Grain)."))))
         (:rival-peace-offer
          (let* ((rid (getf dil :rival-id))
                 (rh (and rid (find-house camp rid)))
