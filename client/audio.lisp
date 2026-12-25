@@ -59,7 +59,7 @@
         (write-le16 buf (+ 44 (* i 2)) s)))))
 
 (defparameter *all-cues*
-  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil :highway :decree :market :veteran :marriage :spy :ambush :title :network :banquet :metropolis :mastery :sap :rally :beacon :nemesis :convoy :jubilee))
+  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil :highway :decree :market :veteran :marriage :spy :ambush :title :network :banquet :metropolis :mastery :sap :rally :beacon :nemesis :convoy :jubilee :exam :guard))
 
 (defun synthesize-cue-wav (cue)
   "Synthesize a procedural antiquity SFX cue to 16-bit mono PCM WAV bytes."
@@ -109,7 +109,9 @@
                 (:beacon    0.66f0)
                 (:nemesis   0.70f0)
                 (:convoy    0.60f0)
-                (:jubilee   0.76f0)))
+                (:jubilee   0.76f0)
+                (:exam      0.68f0)
+                (:guard     0.74f0)))
          (n (round (* dur *sample-rate*)))
          (samples (make-array n :element-type 'single-float :initial-element 0f0))
          (twopi (* 2.0d0 pi))
@@ -544,7 +546,26 @@
                          (lt (mod ti 0.14d0))
                          (env (* (min 1.0d0 (* lt 130.0d0)) (exp (* -7.0d0 lt))))
                          (chime (* env (+ (sin (* twopi nf lt)) (* 0.35d0 (sin (* twopi (* 2.0d0 nf) lt)))))))
-                    (* 0.28d0 (+ gong (* 0.72d0 chime))))))))
+                    (* 0.28d0 (+ gong (* 0.72d0 chime)))))
+                 (:exam
+                  ;; Imperial Keju Palace Examination: crisp jade bell + ascending scholarly pentatonic chimes (E5->F#5->A5->B5->E6)!
+                  (let* ((bell (* 0.36d0 (exp (* -3.2d0 ti)) (sin (* twopi 329.6d0 ti))))
+                         (nf (cond ((< ti 0.13d0) 659.3d0) ((< ti 0.26d0) 740.0d0)
+                                   ((< ti 0.39d0) 880.0d0) ((< ti 0.52d0) 987.8d0) (t 1318.5d0)))
+                         (lt (mod ti 0.13d0))
+                         (env (* (min 1.0d0 (* lt 140.0d0)) (exp (* -8.0d0 lt))))
+                         (chime (* env (+ (sin (* twopi nf lt)) (* 0.38d0 (sin (* twopi (* 2.0d0 nf) lt)))))))
+                    (* 0.28d0 (+ bell (* 0.75d0 chime)))))
+                 (:guard
+                  ;; Imperial Guard Dragon-Banner Consecration: triple war-drum roll + noble brass dragon-horn fifths (G3->D4->G4)!
+                  (let* ((dt (mod ti 0.16d0))
+                         (drum (if (< ti 0.48d0) (* 0.40d0 (exp (* -18.0d0 dt)) (sin (* twopi 92.0d0 dt))) 0.0d0))
+                         (nf (cond ((< ti 0.22d0) 196.0d0) ((< ti 0.44d0) 293.7d0) (t 392.0d0)))
+                         (lt (cond ((< ti 0.22d0) ti) ((< ti 0.44d0) (- ti 0.22d0)) (t (- ti 0.44d0))))
+                         (env (* (min 1.0d0 (* lt 100.0d0)) (exp (* -4.2d0 lt))))
+                         (horn (* env (+ (sin (* twopi nf lt)) (* 0.46d0 (sin (* twopi (* 2.0d0 nf) lt)))
+                                         (* 0.20d0 (sin (* twopi (* 3.0d0 nf) lt)))))))
+                    (* 0.28d0 (+ drum horn)))))))
         (setf (aref samples i) (float val 1f0))))
     (encode-pcm16-wav samples)))
 
