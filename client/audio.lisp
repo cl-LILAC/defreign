@@ -59,7 +59,7 @@
         (write-le16 buf (+ 44 (* i 2)) s)))))
 
 (defparameter *all-cues*
-  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil :highway :decree :market :veteran :marriage :spy :ambush :title :network :banquet :metropolis :mastery :sap :rally :beacon :nemesis :convoy :jubilee :exam :guard :fireship :foundry))
+  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil :highway :decree :market :veteran :marriage :spy :ambush :title :network :banquet :metropolis :mastery :sap :rally :beacon :nemesis :convoy :jubilee :exam :guard :fireship :foundry :remount :conclave))
 
 (defun synthesize-cue-wav (cue)
   "Synthesize a procedural antiquity SFX cue to 16-bit mono PCM WAV bytes."
@@ -113,7 +113,9 @@
                 (:exam      0.68f0)
                 (:guard     0.74f0)
                 (:fireship  0.72f0)
-                (:foundry   0.68f0)))
+                (:foundry   0.68f0)
+                (:remount   0.72f0)
+                (:conclave  0.70f0)))
          (n (round (* dur *sample-rate*)))
          (samples (make-array n :element-type 'single-float :initial-element 0f0))
          (twopi (* 2.0d0 pi))
@@ -585,7 +587,29 @@
                                           (* 0.55d0 (sin (* twopi 1480.0d0 ht)))
                                           (* 0.30d0 (sin (* twopi 2390.0d0 ht))))))
                          (bellows (* 0.28d0 (exp (* -2.2d0 ti)) (sin (* twopi 110.0d0 ti)))))
-                    (* 0.28d0 (+ clang bellows)))))))
+                    (* 0.28d0 (+ clang bellows))))
+                 (:remount
+                  ;; Imperial War-Horse Remounts: galloping hoofbeat triple cadence + ascending steppe cavalry horn!
+                  (let* ((gt (mod ti 0.14d0))
+                         (hoof (* 0.55d0 (min 1.0d0 (* gt 260.0d0)) (exp (* -24.0d0 gt))
+                                  (+ (sin (* twopi 165.0d0 gt)) (* 0.50d0 (sin (* twopi 330.0d0 gt))))))
+                         (nf (cond ((< ti 0.20d0) 293.66d0) ((< ti 0.42d0) 440.0d0) (t 587.33d0)))
+                         (lt (cond ((< ti 0.20d0) ti) ((< ti 0.42d0) (- ti 0.20d0)) (t (- ti 0.42d0))))
+                         (henv (* (min 1.0d0 (* lt 110.0d0)) (exp (* -4.5d0 lt))))
+                         (horn (* henv (+ (sin (* twopi nf lt)) (* 0.48d0 (sin (* twopi (* 2.0d0 nf) lt)))
+                                          (* 0.22d0 (sin (* twopi (* 3.0d0 nf) lt)))))))
+                    (* 0.28d0 (+ hoof horn))))
+                 (:conclave
+                  ;; Imperial Library Scholar Conclave: ascending jade-bell pentatonic chime + warm celadon drone!
+                  (let* ((nf (cond ((< ti 0.16d0) 523.25d0) ((< ti 0.32d0) 659.25d0)
+                                   ((< ti 0.48d0) 783.99d0) (t 1046.50d0)))
+                         (lt (cond ((< ti 0.16d0) ti) ((< ti 0.32d0) (- ti 0.16d0))
+                                   ((< ti 0.48d0) (- ti 0.32d0)) (t (- ti 0.48d0))))
+                         (env (* (min 1.0d0 (* lt 200.0d0)) (exp (* -7.5d0 lt))))
+                         (bell (* env (+ (sin (* twopi nf lt)) (* 0.42d0 (sin (* twopi (* 2.0d0 nf) lt)))
+                                         (* 0.18d0 (sin (* twopi (* 3.0d0 nf) lt))))))
+                         (drone (* 0.24d0 (exp (* -2.4d0 ti)) (sin (* twopi 261.63d0 ti)))))
+                    (* 0.28d0 (+ bell drone)))))))
         (setf (aref samples i) (float val 1f0))))
     (encode-pcm16-wav samples)))
 

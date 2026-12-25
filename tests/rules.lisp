@@ -776,8 +776,8 @@
             (let ((res (s:resolve-dilemma dcamp ch)))
               (unless (and (stringp res) (null (s:camp-dilemma dcamp)))
                 (setf all-ok nil)))))
-        (check "All 40 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
-               (and (= (length s::*court-dilemmas*) 40) all-ok)))
+        (check "All 42 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
+               (and (= (length s::*court-dilemmas*) 42) all-ok)))
 
       ;; 51. P60 Cartographic 48x32 Continent Scroll Map PPM Export
       (let* ((wcamp (s:make-campaign* :seed 20261224))
@@ -3040,5 +3040,34 @@
                         (= (s:camp-conclave-cd camp) 8)
                         (null cd-ref)
                         (= (s:camp-conclave-cd reloaded) 8)))))))))
+
+;; 178. P306 Steppe Imperial Remount Corral (#41) & Imperial Bamboo-Slip Vault (#42) Court Dilemmas
+(let* ((camp (s:make-campaign* :seed 30601))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (set (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+       (cap (s:found-city camp (s:army-id set)))
+       (ban (find :banner (s:house-armies camp pid) :key #'s:army-kind))
+       (rdil (find :steppe-remount-corral s::*court-dilemmas* :key (lambda (d) (getf d :id))))
+       (ldil (find :imperial-library-scrolls s::*court-dilemmas* :key (lambda (d) (getf d :id))))
+       (top-s (car (sort (copy-list (s:house-officers camp pid)) #'> :key #'s:officer-gui)))
+       (gui0 (s:officer-gui top-s)))
+  (declare (ignore cap))
+  (setf (s:house-coin ph) 200 (s:house-lore ph) 10
+        (s:house-tech-progress ph) 0
+        (s:army-morale ban) 76)
+  (setf (s:camp-dilemma camp) rdil)
+  (let ((m1 (s:resolve-dilemma camp :a)))
+    (setf (s:camp-dilemma camp) ldil)
+    (let ((m2 (s:resolve-dilemma camp :a)))
+      (check "Steppe Remount Corral (#41: 3T Remount/+12 Mor/+25L) & Bamboo-Slip Vault (#42: +48 Prog/+25L/+3 GUI) work cleanly"
+             (and (= (length s::*court-dilemmas*) 42)
+                  rdil ldil
+                  (search "FERGHANA REMOUNTS" m1)
+                  (= (s:army-remount-turns ban) 3)
+                  (= (s:army-morale ban) 88)
+                  (or (search "BAMBOO-SLIP BREAKTHROUGH" m2) (search "GRAND TRANSCRIPTION" m2))
+                  (= (s:house-lore ph) 60)
+                  (= (s:officer-gui top-s) (min 99 (+ gui0 3))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

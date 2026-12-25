@@ -73,7 +73,8 @@
                  (with-open-file (ef (format nil "~abuild/compile.log" ,*root*) :direction :output :if-exists :supersede)
                    (write-string txt ef))
                  (error "~a.lisp did not compile. See build/compile.log" file)))
-             (load fasl)))))
+             (load fasl)
+             (sb-ext:gc :full t)))))
      :defreign-ok))
 
 (defun compile-beside (program form)
