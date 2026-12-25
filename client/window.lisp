@@ -1643,11 +1643,12 @@
                                (cond (reforged-p +ok+) (has-rel +gold+) (t +muted+))
                                :refit-arms)))))))))
         (3 ;; DIPLOMACY (CIV II TREATIES + LIVE 3D RIVAL WARLORD BUST DOSSIER!)
-         (put c (+ bx 18) ry +jade+ "Rival Houses · [A] Cycle Treaty · [G] Silk Gift (-80C) · [X] War/Peace · [L] Demand Vassal")
+         (put c (+ bx 18) ry +jade+ "Rival Houses · [A] Cycle · [G] Gift -80C · [C] Ally · [P] Marriage/Reparations · [T] Spy · [L] Vassal")
          (incf ry 30)
          (loop for rh in items for i from 0
                for is-sel = (= i sel)
                for tr = (s:house-treaty-with camp pid (s:house-id rh))
+               for kin-p = (not (null (member (s:house-id rh) (s:house-kinship-ids ph))))
                for cdef = (d:find-culture (s:house-culture-id rh))
                for rcities = (length (s:house-cities camp (s:house-id rh)))
                for rarmies = (length (s:house-armies camp (s:house-id rh)))
@@ -1659,9 +1660,10 @@
                 (format nil "~a~11a | ~20a | [~4a] | ~2dC ~2dA |"
                         (if is-sel "> " "  ") (s:house-name rh) (d:culture-name cdef) ptag rcities rarmies))
            (put c (+ bx 574) ry (ecase tr (:war +bad+) (:alliance +ok+) (:trade +gold+) (:vassal +jade+) (:peace +muted+))
-                (format nil "~8a ~a"
+                (format nil "~8a ~a~a"
                         (string-upcase (symbol-name tr))
-                        (case tr (:trade "+10C") (:alliance "+8C+4L") (:vassal "+14C+12G") (t ""))))
+                        (case tr (:trade "+10C") (:alliance "+8C+4L") (:vassal "+14C+12G") (t ""))
+                        (if kin-p " [KIN]" "")))
            (incf ry 32))
          ;; Live 3D Sculpted Rival Warlord Bust & Cultural Dossier Card!
          (let ((sel-h (and (plusp cnt) (nth sel items))))
@@ -1768,10 +1770,17 @@
                        (dbtn (+ cx-card 14)  (+ cy-card 356) 150 "[X] War / Peace"  #x2c1614ee +bad+  :x)
                        (dbtn (+ cx-card 172) (+ cy-card 356) 150 "[A] Cycle Treaty" #x1c2220ee +ink+  :a)
                        (dbtn (+ cx-card 14)  (+ cy-card 388) 150 "[T] Spy Subvert"  #x261a2aee +gold+ :tax)
-                       (dbtn (+ cx-card 172) (+ cy-card 388) 150
-                             (if (eq tr :war) "[P] Peace+Spoils" "[P] Reparations")
-                             (if (eq tr :war) #x2a2614ee #x181e1dee)
-                             (if (eq tr :war) +gold+ +muted+) :refit-arms)))))))))
+                       (let ((kin-p (not (null (member (s:house-id sel-h) (s:house-kinship-ids ph))))))
+                         (dbtn (+ cx-card 172) (+ cy-card 388) 150
+                               (cond ((eq tr :war) "[P] Peace+Spoils")
+                                     (kin-p        "Royal Kinship")
+                                     (t            "[P] Marriage -140"))
+                               (cond ((eq tr :war) #x2a2614ee)
+                                     (kin-p        #x182b24ee)
+                                     (t            #x351c20ee))
+                               (cond ((eq tr :war) +gold+)
+                                     (kin-p        +ok+)
+                                     (t            +gold+)) :refit-arms))))))))))
         (4 ;; COMMANDERY CITIES, 4 VICTORY PATHS & CONTINENTAL POWER RANKINGS CARD
          (let* ((all-c (max 1 (length (s:camp-cities camp))))
                 (my-c (length items))
@@ -4143,10 +4152,15 @@
                  (when ok (setf (bust-for v) nil))
                  (setf (status-line v) msg)))
               ((and (= tab 3) cur)
-               (multiple-value-bind (cgain msg) (s:negotiate-reparations-peace camp (s:house-id cur))
-                 (au:play-sfx (if cgain :treaty :click))
-                 (when cgain (setf (dirty-3d v) t))
-                 (setf (status-line v) msg)))))
+               (if (eq (s:house-treaty-with camp pid (s:house-id cur)) :war)
+                   (multiple-value-bind (cgain msg) (s:negotiate-reparations-peace camp (s:house-id cur))
+                     (au:play-sfx (if cgain :treaty :click))
+                     (when cgain (setf (dirty-3d v) t))
+                     (setf (status-line v) msg))
+                   (multiple-value-bind (consort msg) (s:royal-marriage-pact camp (s:house-id cur))
+                     (au:play-sfx (if consort :oath :click))
+                     (when consort (setf (dirty-3d v) t (bust-for v) nil))
+                     (setf (status-line v) msg))))))
            (:tax
             (cond
               ((and (= tab 2) cur)

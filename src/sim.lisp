@@ -19,7 +19,7 @@
    :army-target-q :army-target-r :army-general-id :army-lt1-id :army-lt2-id
    :army-squads :army-formation :army-ritual :army-morale :army-supply :army-supply-path :army-embarked-p :army-entrenched-p :army-forced-march-p
    :house :house-id :house-name :house-culture-id :house-player-p :house-grain :house-stone :house-coin :house-lore
-   :house-techs :house-active-tech :house-tech-progress :house-discovered-archives :house-treaties :house-relics :house-reforged-relics
+   :house-techs :house-active-tech :house-tech-progress :house-discovered-archives :house-treaties :house-relics :house-reforged-relics :house-kinship-ids
    :pending-clash :clash-att-army-id :clash-def-army-id :clash-city-id :clash-q :clash-r :clash-battle
    :campaign :make-campaign* :camp-seed :camp-year :camp-season :camp-turn :camp-omen :camp-next-omen
    :player-can-forecast-omen-p :rivers-frozen-p
@@ -38,7 +38,7 @@
    :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :imperial-census-edict :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
    :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :toggle-army-forced-march :requisition-field-rations :banner-refit-count :refit-banner-arms :banner-pave-hex :set-active-research
-   :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :call-ally-to-war :integrate-vassal :demand-tribute :negotiate-reparations-peace :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
+   :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :royal-marriage-pact :call-ally-to-war :integrate-vassal :demand-tribute :negotiate-reparations-peace :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
    ;; WeGo Turn & Battle resolution
    :end-turn-wego :apply-battle-outcome :build-battle-report
    ;; Persistence
@@ -129,7 +129,8 @@
   (discovered-archives nil :type list)
   (treaties nil :type list)         ; alist of (other-house-id . :peace/:war/:alliance/:trade/:vassal)
   (relics nil :type list)
-  (reforged-relics nil :type list))
+  (reforged-relics nil :type list)
+  (kinship-ids nil :type list))
 
 (defstruct (pending-clash (:conc-name clash-))
   att-army-id def-army-id city-id q r battle)
@@ -1860,6 +1861,66 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
         (push amsg (camp-dispatch camp))
         (record-chronicle camp :decree amsg))
       t)))
+
+(defun royal-marriage-pact (camp rival-id)
+  "RotK X Royal Marriage & Dynastic Kinship Pact (-140 Coin): requires Peace/Trade/Alliance with a living
+Rival House not yet linked by kinship. Elevates treaty to :alliance (Mutual Defense & shared vision),
+awards +35 Lore, +6 Loyalty to all player officers, and welcomes a high-STW/GUI Royal Consort Envoy
+into the player's Mortal Court. Returns (values consort-officer msg)."
+  (let* ((ph (player-house camp))
+         (pid (and ph (house-id ph)))
+         (rh (find-house camp rival-id))
+         (tr (and ph rh (house-treaty-with camp pid rival-id))))
+    (cond
+      ((or (null ph) (null rh) (eql pid rival-id))
+       (values nil "Select a Rival House to propose a Royal Marriage."))
+      ((not (house-has-cities-p camp rival-id))
+       (values nil (format nil "~a holds no seat for a Royal Marriage." (house-name rh))))
+      ((eq tr :war)
+       (values nil (format nil "Cannot seal a Royal Marriage while at WAR with ~a!" (house-name rh))))
+      ((member rival-id (house-kinship-ids ph))
+       (values nil (format nil "Royal Kinship is already sealed with ~a." (house-name rh))))
+      ((< (house-coin ph) 140)
+       (values nil "Need 140 Coin for Imperial Betrothal Gifts & Banquet."))
+      (t
+       (decf (house-coin ph) 140)
+       (incf (house-lore ph) 35)
+       (pushnew rival-id (house-kinship-ids ph))
+       (pushnew pid (house-kinship-ids rh))
+       (unless (member tr '(:alliance :vassal))
+         (set-treaty camp pid rival-id :alliance))
+       (dolist (c (house-cities camp rival-id))
+         (reveal-around camp pid (city-q c) (city-r c) 4))
+       (dolist (o (house-officers camp pid))
+         (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 6))))
+       (let* ((rng (camp-rng camp))
+              (surnames '("Lady Sun" "Lady Zhen" "Lady Cai" "Lady Qiao" "Consort Wu" "Consort Lin" "Princess Zhao" "Princess Yan"))
+              (cname (d:rng-pick rng surnames))
+              (traits (case (house-culture-id rh)
+                        (:steppe-horselords '(:shock-rider :disciplined))
+                        (:mountain-smiths   '(:master-builder :iron-wall))
+                        (:marsh-starseers   '(:omen-reader :wind-caller))
+                        (t                  '(:master-builder :river-rat))))
+              (consort (make-officer
+                        :id (fresh-id camp)
+                        :name cname
+                        :house-id pid
+                        :age (d:rng-range rng 22 27)
+                        :max-age (d:rng-range rng 68 78)
+                        :cmd (d:rng-range rng 68 76)
+                        :val (d:rng-range rng 62 72)
+                        :gui (d:rng-range rng 81 89)
+                        :stw (d:rng-range rng 83 91)
+                        :loyalty 94
+                        :ambition 18
+                        :traits traits
+                        :bust-seed (d:rng-range rng 100 99999))))
+         (push consort (camp-officers camp))
+         (let ((msg (format nil "ROYAL MARRIAGE! ~a joined Court from ~a! Alliance sealed, +35 Lore & +6 Court Loyalty!"
+                            cname (house-name rh))))
+           (push msg (camp-dispatch camp))
+           (record-chronicle camp :decree msg)
+           (values consort msg)))))))
 
 (defun call-ally-to-war (camp ally-id)
   "Spend 60 Coin to summon a Sworn Ally into WAR against all living rivals currently at war with the Player."
@@ -4005,7 +4066,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                                          :active (house-active-tech h) :progress (house-tech-progress h)
                                          :archives (house-discovered-archives h) :treaties (house-treaties h)
                                          :relics (house-relics h)
-                                         :reforged-relics (house-reforged-relics h)))
+                                         :reforged-relics (house-reforged-relics h)
+                                         :kinship-ids (house-kinship-ids h)))
                                  (camp-houses camp))
                  :cities (mapcar (lambda (c)
                                    (list :id (city-id c) :name (city-name c) :house (city-house-id c)
@@ -4077,7 +4139,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                                                :active-tech (getf h :active) :tech-progress (getf h :progress)
                                                :discovered-archives (getf h :archives) :treaties (getf h :treaties)
                                                :relics (getf h :relics)
-                                              :reforged-relics (getf h :reforged-relics)))
+                                              :reforged-relics (getf h :reforged-relics)
+                                              :kinship-ids (getf h :kinship-ids)))
                                  (getf pl :houses))
                  :cities (mapcar (lambda (c)
                                    (make-city :id (getf c :id) :name (getf c :name) :house-id (getf c :house)
