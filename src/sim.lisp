@@ -17,7 +17,7 @@
    :city-governor-id :city-mandate :city-tax-rate :city-queue :city-prod-bank :city-besieged-turns :city-fire-ship-cd
    :army :army-id :army-name :army-house-id :army-kind :army-q :army-r :army-prev-q :army-prev-r
    :army-target-q :army-target-r :army-general-id :army-lt1-id :army-lt2-id
-   :army-squads :army-formation :army-ritual :army-morale :army-supply :army-supply-path :army-embarked-p :army-entrenched-p :army-forced-march-p :army-wins :army-guard-tier :army-fire-scorched-turns
+   :army-squads :army-formation :army-ritual :army-morale :army-supply :army-supply-path :army-embarked-p :army-entrenched-p :army-forced-march-p :army-wins :army-guard-tier :army-fire-scorched-turns :army-remount-turns
    :house :house-id :house-name :house-culture-id :house-player-p :house-grain :house-stone :house-coin :house-lore
    :house-techs :house-active-tech :house-tech-progress :house-discovered-archives :house-treaties :house-relics :house-reforged-relics :house-kinship-ids :house-title-tier :house-dynastic-title
    :pending-clash :clash-att-army-id :clash-def-army-id :clash-city-id :clash-q :clash-r :clash-battle
@@ -25,7 +25,7 @@
    :player-can-forecast-omen-p :rivers-frozen-p
    :camp-map :camp-houses :camp-cities :camp-armies :camp-officers
    :camp-pending-clashes :camp-dispatch :camp-victory :camp-victory-reason :camp-history
-   :camp-chronicle :camp-snapshots :camp-dilemma :camp-census-cd :camp-banquet-cd :camp-jubilee-cd :camp-exam-cd :camp-foundry-cd :record-chronicle :record-map-snapshot
+   :camp-chronicle :camp-snapshots :camp-dilemma :camp-census-cd :camp-banquet-cd :camp-jubilee-cd :camp-exam-cd :camp-foundry-cd :camp-remount-cd :record-chronicle :record-map-snapshot
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
@@ -35,7 +35,7 @@
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :rival-mandate-threat :choose-tactical-formation
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
-   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :launch-fire-ships :imperial-census-edict :host-imperial-banquet :declare-tax-holiday :hold-imperial-exam :mobilize-imperial-foundry :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
+   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :launch-fire-ships :imperial-census-edict :host-imperial-banquet :declare-tax-holiday :hold-imperial-exam :mobilize-imperial-foundry :remount-muster-cost :muster-imperial-remounts :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
    :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :toggle-army-forced-march :requisition-field-rations :banner-refit-count :refit-banner-arms :banner-pave-hex :adjacent-hostile-walled-city :dig-siege-sap :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :royal-marriage-pact :call-ally-to-war :integrate-vassal :demand-tribute :negotiate-reparations-peace :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
@@ -116,7 +116,8 @@
   (entrenched-p nil :type boolean)
   (forced-march-p nil :type boolean)
   (wins 0 :type fixnum)
-  (fire-scorched-turns 0 :type fixnum))
+  (fire-scorched-turns 0 :type fixnum)
+  (remount-turns 0 :type fixnum))
 
 (defstruct house
   (id 0 :type fixnum)
@@ -171,6 +172,7 @@
   (jubilee-cd 0 :type fixnum)       ; Imperial Golden Age Tax Holiday / Jubilee cooldown (14 seasons)
   (exam-cd 0 :type fixnum)          ; Imperial Keju Palace Examination cooldown (10 seasons)
   (foundry-cd 0 :type fixnum)       ; Imperial Arsenal & Foundry Mobilization cooldown (12 seasons)
+  (remount-cd 0 :type fixnum)       ; Imperial War-Horse Remount & Cavalry Muster cooldown (10 seasons)
   (next-id 1 :type fixnum))
 
 (defun record-chronicle (camp kind text)
@@ -3003,6 +3005,58 @@ with :siege-breaker or Counterweight Siege, +6 Morale, and logs SIEGE SAP! Retur
            (record-chronicle camp :decree msg)
            (values (+ stone-gain refit-done) msg)))))))
 
+(defun remount-muster-cost (camp &optional house-id)
+  "Return (values coin-cost grain-cost discounted-p) for RotK X Imperial War-Horse Remount & Cavalry Muster."
+  (let* ((h (if house-id (find-house camp house-id) (player-house camp)))
+         (hid (and h (house-id h)))
+         (disc-p (and h (or (eq (house-culture-id h) :steppe-horselords)
+                            (house-has-deposit-p camp hid :horses)
+                            (house-has-tech-p h :stirrups-barding)
+                            (house-has-tech-p h :steppe-archery)))))
+    (if disc-p (values 55 25 t) (values 75 35 nil))))
+
+(defun muster-imperial-remounts (camp &optional house-id)
+  "RotK X Imperial War-Horse Remount & Cavalry Muster Decree (-75C/-35G, or -55C/-25G w/ Horses, Stirrups,
+   Mounted Archery, or Steppe Horse-Lords heritage; 10-season CD persisted in v2 saves):
+   grants all friendly Banners 3 seasons of Fresh War-Horse Remounts (+1 free WeGo march hex/season,
+   +8% battle ATK, +10 Morale, +15% Supply) and musters 1 free era-appropriate Cavalry squad into the
+   leading Banner if below 6 squads."
+  (let* ((h (if house-id (find-house camp house-id) (player-house camp)))
+         (hid (and h (house-id h)))
+         (banners (and h (remove-if-not (lambda (a) (eq (army-kind a) :banner)) (house-armies camp hid)))))
+    (multiple-value-bind (ccost gcost) (remount-muster-cost camp hid)
+      (cond
+        ((or (null h) (null banners))
+         (values nil "Imperial War-Horse Remounts requires at least one fielded Banner Army."))
+        ((and (house-player-p h) (plusp (camp-remount-cd camp)))
+         (values nil (format nil "Imperial War-Horse Remounts recover in ~d season~:p." (camp-remount-cd camp))))
+        ((or (< (house-coin h) ccost) (< (house-grain h) gcost))
+         (values nil (format nil "Imperial War-Horse Remounts requires ~d Coin & ~d Grain." ccost gcost)))
+        (t
+         (decf (house-coin h) ccost)
+         (decf (house-grain h) gcost)
+         (let ((techs (house-techs h))
+               (bolstered 0)
+               (added-cav nil))
+           (dolist (a banners)
+             (incf bolstered)
+             (setf (army-remount-turns a) (max 3 (army-remount-turns a))
+                   (army-morale a) (min 100 (+ (army-morale a) 10))
+                   (army-supply a) (min 100 (+ (army-supply a) 15)))
+             (when (and (null added-cav) (< (length (army-squads a)) 6))
+               (let ((cav (d:best-unit-for-arm :cavalry techs)))
+                 (when cav
+                   (setf (army-squads a) (append (army-squads a) (list (d:unit-id cav)))
+                         added-cav (d:unit-name cav))))))
+           (when (house-player-p h)
+             (setf (camp-remount-cd camp) 10))
+           (let ((msg (format nil "WAR-HORSE REMOUNTS MUSTERED! ~d Banner~:p +1 Move/+8% ATK (3T), +10 Mor/+15% Sup~a (-~dC/-~dG)!"
+                              bolstered (if added-cav (format nil " & +1 ~a" added-cav) "") ccost gcost)))
+             (when (house-player-p h)
+               (push msg (camp-dispatch camp)))
+             (record-chronicle camp :decree msg)
+             (values bolstered msg added-cav))))))))
+
 (defun imperial-market-rates (camp &optional house-id)
   "Return (values buy-coin-cost buy-grain-gain sell-grain-cost sell-coin-gain) for the RotK X seasonal Rice Exchange:
    Autumn harvest yields cheap Grain (+105G/-60C); Winter frost yields premium Coin (+80C/-90G)."
@@ -4308,6 +4362,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                        (case (army-guard-tier att-a) (2 1.06f0) (1 1.04f0) (t 1.0f0))
                        (if ambush-p 1.10f0 1.0f0)
                        (if nemesis-p 1.08f0 1.0f0)
+                       (if (plusp (army-remount-turns att-a)) 1.08f0 1.0f0)
                        (if att-oath-p 1.10f0 1.0f0)))
          (def-atk-m (* (if (and (eq arena :water) (house-has-tech-p dh :deep-water-fleets)) 1.15f0 1.0f0)
                        (if (and (eq arena :ford) (house-has-tech-p dh :river-ambush-lore)) 1.10f0 1.0f0)
@@ -4321,6 +4376,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                        (case (army-guard-tier def-a) (2 1.06f0) (1 1.04f0) (t 1.0f0))
                        (if def-beacon-p 1.08f0 1.0f0)
                        (if nemesis-p 1.08f0 1.0f0)
+                       (if (and def-a (plusp (army-remount-turns def-a))) 1.08f0 1.0f0)
                        (if def-oath-p 1.10f0 1.0f0)))
          (att-shock (+ (if (house-has-tech-p ah :eclipsed-banners) 10f0 0f0)
                        (if (house-has-tech-p ah :star-cartography) 4f0 0f0)
@@ -4895,12 +4951,16 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
     (decf (camp-exam-cd camp)))
   (when (plusp (camp-foundry-cd camp))
     (decf (camp-foundry-cd camp)))
+  (when (plusp (camp-remount-cd camp))
+    (decf (camp-remount-cd camp)))
   (dolist (c (camp-cities camp))
     (when (plusp (city-fire-ship-cd c))
       (decf (city-fire-ship-cd c))))
   (dolist (a (camp-armies camp))
     (when (plusp (army-fire-scorched-turns a))
-      (decf (army-fire-scorched-turns a))))
+      (decf (army-fire-scorched-turns a)))
+    (when (plusp (army-remount-turns a))
+      (decf (army-remount-turns a))))
   (setf (camp-dispatch camp) nil)
   (let ((wm (camp-map camp))
         (season (camp-season camp))
@@ -4937,6 +4997,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                (base-steps (if (and (eq season :spring) (not (house-has-tech-p h :stone-causeways))) 1 2))
                (steps (+ base-steps
                          (if fm-ok 1 0)
+                         (if (plusp (army-remount-turns a)) 1 0)
                          (if (house-has-tech-p h :dynastic-highways) 1 0)
                          (if (and (army-embarked-p a) (or (house-has-tech-p h :deep-water-fleets) (house-has-tech-p h :ashen-wind-sails))) 1 0)))
                (eriv (house-can-embark-river-p camp h))
@@ -5521,6 +5582,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                  :jubilee-cd (camp-jubilee-cd camp)
                  :exam-cd (camp-exam-cd camp)
                  :foundry-cd (camp-foundry-cd camp)
+                 :remount-cd (camp-remount-cd camp)
                  :victory (camp-victory camp) :victory-reason (camp-victory-reason camp)
                  :hex-deltas hex-deltas
                  :houses (mapcar (lambda (h)
@@ -5553,7 +5615,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                                          :morale (army-morale a) :supply (army-supply a)
                                          :embarked (army-embarked-p a) :entrenched (army-entrenched-p a)
                                          :forced-march (army-forced-march-p a) :wins (army-wins a)
-                                         :scorched (army-fire-scorched-turns a)))
+                                         :scorched (army-fire-scorched-turns a)
+                                         :remount (army-remount-turns a)))
                                  (camp-armies camp))
                  :officers (mapcar (lambda (o)
                                      (list :id (officer-id o) :name (officer-name o) :house (officer-house-id o)
@@ -5603,6 +5666,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                  :jubilee-cd (or (getf pl :jubilee-cd) 0)
                  :exam-cd (or (getf pl :exam-cd) 0)
                  :foundry-cd (or (getf pl :foundry-cd) 0)
+                 :remount-cd (or (getf pl :remount-cd) 0)
                  :victory (getf pl :victory) :victory-reason (getf pl :victory-reason)
                  :houses (mapcar (lambda (h)
                                    (make-house :id (getf h :id) :name (getf h :name) :culture-id (getf h :culture)
@@ -5638,7 +5702,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                                               :entrenched-p (and (getf a :entrenched) t)
                                               :forced-march-p (and (getf a :forced-march) t)
                                               :wins (or (getf a :wins) 0)
-                                              :fire-scorched-turns (or (getf a :scorched) 0)))
+                                              :fire-scorched-turns (or (getf a :scorched) 0)
+                                              :remount-turns (or (getf a :remount) 0)))
                                  (getf pl :armies))
                  :officers (mapcar (lambda (o)
                                      (make-officer :id (getf o :id) :name (getf o :name) :house-id (getf o :house)
