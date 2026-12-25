@@ -1871,4 +1871,31 @@
                     (= (s:army-morale ban) 92)
                     (= (s:city-prod-bank cap) (+ pb0 25))))))))
 
+;; 139. P188 Post-Battle MVP Honor Medals in build-battle-report
+(let* ((camp (s:make-campaign* :seed 18801))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (att-a (find :banner (s:house-armies camp pid) :key #'s:army-kind))
+       (def-a (find-if (lambda (a) (and (not (eql (s:army-house-id a) pid)) (eq (s:army-kind a) :banner)))
+                       (s:camp-armies camp)))
+       (bat (b:make-battle* :seed 188 :arena :siege :wall-level 1
+                            :att-formation :crane-wing :def-formation :iron-wedge
+                            :att-squads '(:bastion-pike :bastion-pike :fire-lancer :bombard :dragoon)
+                            :def-squads '(:bronze-spear :composite-bow))))
+  (b:resolve-battle-instant bat)
+  (setf (b:battle-duel-state bat) :done
+        (b:battle-duel-winner bat) :attacker)
+  (let* ((cl (s::make-pending-clash :q (s:army-q def-a) :r (s:army-r def-a)
+                                    :att-army-id (s:army-id att-a)
+                                    :def-army-id (s:army-id def-a)
+                                    :battle bat))
+         (rep (s:build-battle-report camp cl))
+         (meds (getf rep :medals)))
+    (check "Post-Battle Report awards deterministic MVP Honor Medals (:duel-champion, :gate-breaker, :tactical-master)"
+           (and (eq (getf rep :winner) :attacker)
+                (member :duel-champion meds)
+                (member :gate-breaker meds)
+                (member :tactical-master meds)
+                (member :flawless-line meds)))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
