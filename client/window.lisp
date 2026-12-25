@@ -8,7 +8,7 @@
   (:use :cl :generix.protocol :generix.ui :generix.canvas)
   (:local-nicknames (:d :defreign.data) (:doc :defreign.doctrines) (:w :defreign.world) (:b :defreign.battle)
                     (:s :defreign.sim) (:r :defreign.raster) (:sc :defreign.scene)
-                    (:gpu :defreign.gpu) (:p :defreign.pad)
+                    (:gpu :defreign.gpu) (:au :defreign.audio) (:p :defreign.pad)
                     (:win :generix.windows) (:session :generix.session) (:wm :generix.tier1))
   (:export :open-defreign :reign-window :moving-p
            :live-state :drive :set-camera :measure-idle-bytes :load-demo-battle :reset-campaign))
@@ -249,11 +249,12 @@
              (cons "Inspect Lisp Rule (X)" (lambda () (setf (view-mode v) :inspect))))))))
 
 (defun trigger-wego-turn (v)
+  (au:play-sfx :season)
   (s:end-turn-wego (camp v))
   (setf (wego-anim v) 0.01f0
         (march-from-id v) nil
         (dirty-3d v) t
-        (view-mode v) :overland
+        (view-mode v) (if (s:camp-victory (camp v)) :victory :overland)
         (status-line v) (format nil "WeGo Playback · Year ~d ~a..." (s:camp-year (camp v)) (d:season-label (s:camp-season (camp v)))))
   (ui-invalidate v))
 
@@ -747,6 +748,26 @@
                                                     (string-capitalize (symbol-name (b:battle-arena bat))))))
          (put c (+ bx 18) (+ by 82) +jade+ "Zero mid-battle RTS micro — pure prep-only 3D auto-battler spectacle.")
          (put c (+ bx 18) (+ by 122) +gold+ "[A / Space] Watch 3D Auto-Battle      [X] Instant Skip (Bit-Identical)")))
+      (:victory
+       (let* ((ph (s:player-house camp))
+              (bw (min (- w 60) 720)) (bh 280)
+              (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2))))
+         (lacquer-box c bx by bw bh #x181310f6)
+         (canvas-fill-rect c (+ bx 6) (+ by 6) (- bw 12) 3 +gold+)
+         (put c (+ bx 22) (+ by 22) +gold+
+              (format nil "IMPERIAL MANDATE ACHIEVED · ~a VICTORY!"
+                      (string-upcase (symbol-name (or (s:camp-victory camp) :score)))))
+         (let ((ry (+ by 62)))
+           (dolist (ln (wrap-text (or (s:camp-victory-reason camp) "Your dynasty endures across the continent.") 68))
+             (put c (+ bx 22) ry +ink+ ln)
+             (incf ry 24)))
+         (put c (+ bx 22) (+ by 134) +jade+
+              (format nil "Dynastic Score: ~d  ·  Year ~d  ·  Cities: ~d/~d  ·  Techs: ~d  ·  Annals: ~d"
+                      (s:house-score camp ph) (s:camp-year camp)
+                      (length (s:house-cities camp (s:house-id ph))) (length (s:camp-cities camp))
+                      (length (s:house-techs ph)) (length (s:camp-chronicle camp))))
+         (put c (+ bx 22) (+ by 212) +gold+ "[A / Space] Continue Playing & Inspect Dynasty Chronicle")
+         (put c (+ bx 22) (+ by 240) +muted+ "[R] Begin New Procedural Campaign")))
       (:dispatch
        (let* ((bw (min (- w 60) 760)) (bh (min (- h 110) 360))
               (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2)))
@@ -966,6 +987,10 @@
                      (view-mode v) (if (s:camp-pending-clashes camp) :clash-prompt :dispatch)
                      (active-clash v) (first (s:camp-pending-clashes camp))
                      (dirty-3d v) t)))))
+      (:victory
+       (case act
+         ((:a :b) (setf (view-mode v) :overland (dirty-3d v) t))
+         (:rt (reset-campaign (logand #xffffffff (get-universal-time))))))
       (:dispatch
        (when (member act '(:a :b :start))
          (setf (view-mode v) :overland (dirty-3d v) t)))
@@ -1105,27 +1130,33 @@
               (let ((it (nth (queue-idx v) items)))
                 (glide-to-hex v (first it) (second it))
                 (setf (status-line v) (format nil "Queue (~d/~d): ~a" (1+ (queue-idx v)) (length items) (fifth it)))))))
-         (:x (setf (view-mode v) :inspect (inspect-idx v) 0))
-         (:y (setf (view-mode v) :ledger (ledger-tab v) 0))
+         (:x (au:play-sfx :click) (setf (view-mode v) :inspect (inspect-idx v) 0))
+         (:y (au:play-sfx :click) (setf (view-mode v) :ledger (ledger-tab v) 0))
          (:start (trigger-wego-turn v))
+         (:mute (au:toggle-audio)
+                (setf (status-line v) (format nil "Procedural PipeWire SFX: ~:[MUTED~;ON~]" au:*audio-enabled*)))
          (:snap (when (surf3d v)
                   (setf (r:surface-snap-p (surf3d v)) (not (r:surface-snap-p (surf3d v))) (dirty-3d v) t
                         (status-line v) (format nil "PS1 Vertex Snap: ~:[OFF~;Subtle ON~]" (r:surface-snap-p (surf3d v))))))
          (:save (let ((p (merge-pathnames "quicksave.lisp" (data-dir))))
                   (s:save-campaign camp p)
+                  (au:play-sfx :click)
                   (setf (status-line v) (format nil "Saved S-expr campaign to ~a" p))))
          (:a
           (let ((a (s:army-at camp (cur-q v) (cur-r v))))
             (cond
               ((march-from-id v)
                (s:order-army-march camp (march-from-id v) (cur-q v) (cur-r v))
+               (au:play-sfx :horn)
                (setf (status-line v) (format nil "WeGo march plotted to (~d,~d). Press START/Enter to execute!" (cur-q v) (cur-r v))
                      (march-from-id v) nil (dirty-3d v) t))
               ((and a (eq (s:army-kind a) :settler))
                (when (s:found-city camp (s:army-id a))
+                 (au:play-sfx :found)
                  (setf (status-line v) "Founded Commandery City! Press LT/L to queue builds or manage Gov. Shen Liang."
                        (dirty-3d v) t)))
               (a
+               (au:play-sfx :click)
                (setf (march-from-id v) (s:army-id a)
                      (status-line v) "Glide camera to destination hex and press A to plot march."))))))))
     (ui-invalidate v)))
@@ -1139,7 +1170,7 @@
       ((#xff0d #xff8d) :start)
       (91 :orbit-l) (93 :orbit-r) (45 :tilt-d) (61 :tilt-u)
       (122 :zoom-in) (99 :zoom-out)
-      (118 :snap) (#xffc2 :save))))
+      (109 :mute) (118 :snap) (#xffc2 :save))))
 
 (defun continuous-camera-key-p (act)
   (member act '(:up :down :left :right :orbit-l :orbit-r :tilt-u :tilt-d :zoom-in :zoom-out)))

@@ -171,7 +171,7 @@ void main() {
   (vao  0 :type fixnum)
   (fbo  0 :type fixnum))
 
-(defun make-gpu-ctx* (w h &key (max-tris 28000))
+(defun make-gpu-ctx* (w h &key (max-tris 20000))
   "Create a persistent GLisp EGL pipeline, VBO/SSBO, VAO mesh, and WxH FBO target."
   (setf *gpu-last-error* nil)
   (unless (gpu-available-p)

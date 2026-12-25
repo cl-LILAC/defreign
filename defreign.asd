@@ -24,5 +24,6 @@
   :depends-on ("defreign/core" "defreign/render" "generix/base")
   :serial t
   :components ((:file "src/gpu")
+               (:file "client/audio")
                (:file "client/pad")
                (:file "client/window")))
