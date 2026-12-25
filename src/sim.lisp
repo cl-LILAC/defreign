@@ -10,7 +10,7 @@
    :officer-cmd :officer-val :officer-gui :officer-stw :officer-loyalty :officer-ambition
    :officer-traits :officer-relic :officer-city-id :officer-army-id :officer-captive-by :officer-bust-seed
    :officer-wins :officer-duels :officer-sieges :officer-oath-ids :officer-epithet
-   :forge-sworn-oath :host-oath-banquet :army-oath-bonus-p
+   :forge-sworn-oath :host-oath-banquet :mentor-officer :army-oath-bonus-p
    :predict-governor-build :governor-trait-perk-summary :army-combat-power :house-military-power :house-has-tech-p
    :city :city-id :city-name :city-house-id :city-q :city-r :city-pop :city-wall-level
    :city-granary-p :city-academy-p :city-port-p :city-wonder-p :city-wonder-turns
@@ -2084,6 +2084,86 @@ on a multi-city rival. Returns (values status message) where status is :defected
                (values partner
                        (format nil "PEACH-GARDEN OATH! ~a & ~a swore Brotherhood (-60C, +6 Loy, +10% Battle ATK/HP)!"
                                (officer-name o1) (officer-name partner))))))))))
+
+(defun officer-mentor-eligible-p (o)
+  (and o (null (officer-captive-by o))
+       (or (>= (officer-age o) 38)
+           (>= (officer-wins o) 2)
+           (>= (max (officer-cmd o) (officer-val o) (officer-gui o) (officer-stw o)) 84))))
+
+(defun mentor-officer (camp officer-id)
+  "RotK X Elder Officer Mentorship (-45C): pair a seasoned Veteran (Age>=38 / 2+ Wins / 84+ Stat)
+with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to their 2nd stat,
++4 Loyalty each, and transferring a rare Trait when the protégé has < 2 traits."
+  (let* ((ph (player-house camp))
+         (pid (and ph (house-id ph)))
+         (sel (find-officer camp officer-id)))
+    (cond
+      ((or (null ph) (null sel) (not (eql (officer-house-id sel) pid)) (officer-captive-by sel))
+       (values nil "Select a free officer of your court."))
+      ((< (house-coin ph) 45)
+       (values nil "Need 45 Coin to sponsor a Court Mentorship session."))
+      (t
+       (let ((mentor nil) (protege nil))
+         (if (<= (officer-age sel) 34)
+             (let ((best-m nil) (best-sc -1))
+               (dolist (cand (camp-officers camp))
+                 (when (and (eql (officer-house-id cand) pid)
+                            (not (eql (officer-id cand) officer-id))
+                            (officer-mentor-eligible-p cand))
+                   (let ((sc (+ (officer-cmd cand) (officer-val cand) (officer-gui cand) (officer-stw cand)
+                                (* 12 (officer-wins cand)))))
+                     (when (> sc best-sc) (setf best-sc sc best-m cand)))))
+               (setf mentor best-m protege sel))
+             (when (officer-mentor-eligible-p sel)
+               (let ((best-p nil) (best-age 999))
+                 (dolist (cand (camp-officers camp))
+                   (when (and (eql (officer-house-id cand) pid)
+                              (null (officer-captive-by cand))
+                              (not (eql (officer-id cand) officer-id))
+                              (<= (officer-age cand) 34)
+                              (< (officer-age cand) best-age))
+                     (setf best-age (officer-age cand) best-p cand)))
+                 (setf mentor sel protege best-p))))
+         (cond
+           ((null mentor)
+            (values nil "Requires a seasoned Mentor (Age >= 38, 2+ Wins, or any Stat >= 84)."))
+           ((null protege)
+            (values nil "No young protégé (Age <= 34) available in your court."))
+           (t
+            (decf (house-coin ph) 45)
+            (let* ((stats (sort (list (cons :cmd (officer-cmd mentor))
+                                      (cons :val (officer-val mentor))
+                                      (cons :gui (officer-gui mentor))
+                                      (cons :stw (officer-stw mentor)))
+                                #'> :key #'cdr))
+                   (top-k (car (first stats)))
+                   (sec-k (car (second stats)))
+                   (gained-trait nil))
+              (flet ((bump (k amt)
+                       (ecase k
+                         (:cmd (setf (officer-cmd protege) (min 99 (+ (officer-cmd protege) amt))))
+                         (:val (setf (officer-val protege) (min 99 (+ (officer-val protege) amt))))
+                         (:gui (setf (officer-gui protege) (min 99 (+ (officer-gui protege) amt))))
+                         (:stw (setf (officer-stw protege) (min 99 (+ (officer-stw protege) amt)))))))
+                (bump top-k 4)
+                (bump sec-k 2))
+              (setf (officer-loyalty mentor)  (min 100 (+ (officer-loyalty mentor) 4))
+                    (officer-loyalty protege) (min 100 (+ (officer-loyalty protege) 4)))
+              (when (< (length (officer-traits protege)) 2)
+                (let ((tr (find-if (lambda (tk) (not (member tk (officer-traits protege)))) (officer-traits mentor))))
+                  (when tr
+                    (setf (officer-traits protege) (append (officer-traits protege) (list tr))
+                          gained-trait tr))))
+              (let ((msg (format nil "COURT MENTORSHIP! ~a tutored ~a (+4 ~a, +2 ~a~a, -45C)!"
+                                 (officer-name mentor) (officer-name protege)
+                                 (symbol-name top-k) (symbol-name sec-k)
+                                 (if gained-trait
+                                     (format nil ", learned ~a" (string-capitalize (substitute #\Space #\- (symbol-name gained-trait))))
+                                     ""))))
+                (push msg (camp-dispatch camp))
+                (record-chronicle camp :court msg)
+                (values protege msg))))))))))
 
 (defun army-oath-bonus-p (camp a)
   "T when Army A's General shares a Sworn Brotherhood Oath with at least one Lieutenant in the same Banner."

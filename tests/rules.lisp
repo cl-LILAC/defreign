@@ -1623,4 +1623,29 @@
                     (= (length (s:house-cities camp pid)) (+ c-before vc-cnt))
                     (null (s:house-cities camp (s:house-id vas)))))))))
 
+(let* ((camp (s:make-campaign* :seed 16201))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph)))
+  (s:found-city camp (s:army-id (find :settler (s:house-armies camp pid) :key #'s:army-kind)))
+  (let* ((offs (s:house-officers camp pid))
+         (mentor (first offs))
+         (youth  (second offs)))
+    (setf (s:house-coin ph) 200
+          (s:officer-age mentor) 46
+          (s:officer-val mentor) 92
+          (s:officer-cmd mentor) 86
+          (s:officer-traits mentor) '(:iron-wall :shock-rider)
+          (s:officer-age youth) 24
+          (s:officer-val youth) 62
+          (s:officer-cmd youth) 60
+          (s:officer-traits youth) '(:disciplined))
+    (multiple-value-bind (prot msg) (s:mentor-officer camp (s:officer-id mentor))
+      (check "RotK X Elder Officer Mentorship (-45C) passes +4/+2 top stats, +4 Loyalty & rare Trait to youth"
+             (and (eq prot youth) (stringp msg)
+                  (= (s:house-coin ph) 155)
+                  (= (s:officer-val youth) 66)
+                  (= (s:officer-cmd youth) 62)
+                  (member :iron-wall (s:officer-traits youth))
+                  (some (lambda (e) (search "COURT MENTORSHIP!" (fourth e))) (s:camp-chronicle camp)))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
