@@ -316,6 +316,26 @@
       (s:queue-city-build camp (s:city-id cap) :academy)
       (multiple-value-bind (ok cost bname) (s:rush-city-queue camp (s:city-id cap))
         (check "rush-city-queue spends Coin and immediately finishes queued Court Academy"
-               (and ok (plusp cost) (stringp bname) (s:city-academy-p cap)))))))
+               (and ok (plusp cost) (stringp bname) (s:city-academy-p cap))))))
+
+  ;; 24. P16 Banner General Promotion & Adjacent Banner Squad Merge
+  (let* ((ban (find :banner (s:house-armies camp (s:house-id ph)) :key #'s:army-kind))
+         (other-o (and ban (find-if (lambda (o) (not (eql (s:officer-id o) (s:army-general-id ban))))
+                                    (s:house-officers camp (s:house-id ph))))))
+    (when (and ban other-o)
+      (check "appoint-general cleanly swaps Banner General and updates officer-army-id"
+             (and (s:appoint-general camp (s:army-id ban) (s:officer-id other-o))
+                  (eql (s:army-general-id ban) (s:officer-id other-o))
+                  (eql (s:officer-army-id other-o) (s:army-id ban)))))
+    (when ban
+      (setf (s:army-squads ban) '(:bronze-spear :composite-bow))
+      (let ((a2 (s::make-army :id 9998 :name "2nd Banner" :house-id (s:house-id ph) :kind :banner
+                              :q (s:army-q ban) :r (s:army-r ban) :prev-q (s:army-q ban) :prev-r (s:army-r ban)
+                              :squads '(:bronze-chariot :war-drummer))))
+        (push a2 (s:camp-armies camp))
+        (check "merge-armies consolidates adjacent friendly Banner squads cleanly up to 6"
+               (and (s:merge-armies camp 9998 (s:army-id ban))
+                    (= (length (s:army-squads ban)) 4)
+                    (null (s:find-army camp 9998))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
