@@ -1393,7 +1393,17 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
      :title "Imperial Last-Stand War-Standard"
      :body "Veteran standard-bearers present a dragon-silk war-banner woven to rally faltering lines in desperate battle."
      :opt-a "Consecrate Standard (-45C · Top VAL +4, +14 Morale & +25 Lore)"
-     :opt-b "Enshrine in Ancestral Hall (+45 Lore & +5 All Court Loyalty)")))
+     :opt-b "Enshrine in Ancestral Hall (+45 Lore & +5 All Court Loyalty)")
+    (:id :frontier-beacon-chain
+     :title "Frontier Signal Tower Chain"
+     :body "Border wardens petition to raise a stone signal watchtower overlooking your Capital approaches to foil ambushes."
+     :opt-a "Erect Signal Watchtower (-45C -25S · Free Watchtower & +25L)"
+     :opt-b "Drill Border Patrol Scouts (+4 Top GUI & +10 Banner Morale)")
+    (:id :nemesis-challenge-letter
+     :title "Rival Warlord's Challenge Letter"
+     :body "An opposing general sends a crimson-inked challenge across the border, goading your foremost champion into a blood-feud."
+     :opt-a "Accept Blood-Feud (Swear Nemesis · Top VAL +4, +30L, +8 Mor)"
+     :opt-b "Study His Tactical Habits (+45 Lore & +4 Top Officer GUI)")))
 
 (defun roll-court-dilemma (camp)
   (let ((d (d:rng-pick (camp-rng camp) *court-dilemmas*)))
@@ -1923,6 +1933,47 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
                  (dolist (o offs)
                    (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 5))))
                  (setf msg "Enshrined war-standard in Ancestral Hall (+45 Lore, +5 All Court Loyalty).")))) )
+        (:frontier-beacon-chain
+         (let* ((cap (first (house-cities camp pid)))
+                (wt-hx (and cap (pick-tile-for-build camp cap :watchtower))))
+           (if (and (eq choice :a) (>= (house-coin ph) 45) (>= (house-stone ph) 25) cap wt-hx)
+               (progn
+                 (decf (house-coin ph) 45)
+                 (decf (house-stone ph) 25)
+                 (incf (house-lore ph) 25)
+                 (setf (w:hex-improvement wt-hx) :watchtower
+                       (w:hex-owner wt-hx) pid)
+                 (reveal-around camp pid (w:hex-q wt-hx) (w:hex-r wt-hx) 5)
+                 (let ((gov (and (city-governor-id cap) (find-officer camp (city-governor-id cap)))))
+                   (when gov (setf (officer-loyalty gov) (min 100 (+ (officer-loyalty gov) 4)))))
+                 (setf msg (format nil "BEACON TOWER RAISED! Watchtower at (~d,~d) guards ~a (+8% Def ATK & +25 Lore)!"
+                                   (w:hex-q wt-hx) (w:hex-r wt-hx) (city-name cap))))
+               (let ((top-g (car (sort (copy-list (house-officers camp pid)) #'> :key #'officer-gui))))
+                 (when top-g (setf (officer-gui top-g) (min 99 (+ (officer-gui top-g) 4))))
+                 (dolist (a (house-armies camp pid))
+                   (when (eq (army-kind a) :banner)
+                     (setf (army-morale a) (min 100 (+ (army-morale a) 10)))))
+                 (setf msg "Drilled border patrol scouts (+4 Top GUI & +10 Banner Morale).")))))
+        (:nemesis-challenge-letter
+         (let* ((offs (house-officers camp pid))
+                (top-v (car (sort (copy-list offs) #'> :key #'officer-val)))
+                (r-offs (remove-if (lambda (o) (or (eql (officer-house-id o) pid) (officer-captive-by o)))
+                                   (camp-officers camp)))
+                (foe-v (car (sort (copy-list r-offs) #'> :key #'officer-val))))
+           (if (and (eq choice :a) top-v foe-v)
+               (progn
+                 (forge-officer-rivalry camp (officer-id top-v) (officer-id foe-v))
+                 (setf (officer-val top-v) (min 99 (+ (officer-val top-v) 4)))
+                 (incf (house-lore ph) 30)
+                 (dolist (a (house-armies camp pid))
+                   (when (eq (army-kind a) :banner)
+                     (setf (army-morale a) (min 100 (+ (army-morale a) 8)))))
+                 (setf msg (format nil "BLOOD-FEUD SWORN! ~a accepted ~a's challenge (+4 VAL, +30 Lore, +8 Morale)!"
+                                   (officer-name top-v) (officer-name foe-v))))
+               (let ((top-g (car (sort (copy-list offs) #'> :key #'officer-gui))))
+                 (incf (house-lore ph) 45)
+                 (when top-g (setf (officer-gui top-g) (min 99 (+ (officer-gui top-g) 4))))
+                 (setf msg "Studied the enemy general's tactical treatise (+45 Lore & +4 Top GUI).")))))
         (:rival-ransom-offer
          (let* ((rid (getf dil :rival-id))
                 (rh (and rid (find-house camp rid)))
