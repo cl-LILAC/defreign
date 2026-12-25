@@ -1580,16 +1580,17 @@
                for cdef = (d:find-culture (s:house-culture-id rh))
                for rcities = (length (s:house-cities camp (s:house-id rh)))
                for rarmies = (length (s:house-armies camp (s:house-id rh)))
+               for ptag = (nth-value 2 (s:house-warlord-personality camp rh))
                while (< ry (+ by bh -40)) do
            (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 4) (- bw 370) 28 #x243430ff))
            (push (list (+ bx 14) (- ry 4) (+ bx bw -356) (+ ry 24) i) rrects)
            (put c (+ bx 20) ry (if is-sel +gold+ +ink+)
-                (format nil "~a~12a | ~20a | ~2dC ~2dA | "
-                        (if is-sel "> " "  ") (s:house-name rh) (d:culture-name cdef) rcities rarmies))
-           (put c (+ bx 516) ry (ecase tr (:war +bad+) (:alliance +ok+) (:trade +gold+) (:vassal +jade+) (:peace +muted+))
+                (format nil "~a~11a | ~20a | [~4a] | ~2dC ~2dA |"
+                        (if is-sel "> " "  ") (s:house-name rh) (d:culture-name cdef) ptag rcities rarmies))
+           (put c (+ bx 574) ry (ecase tr (:war +bad+) (:alliance +ok+) (:trade +gold+) (:vassal +jade+) (:peace +muted+))
                 (format nil "~8a ~a"
                         (string-upcase (symbol-name tr))
-                        (case tr (:trade "+10C/T") (:alliance "+8C +4L/T") (:vassal "+14C +12G/T") (t ""))))
+                        (case tr (:trade "+10C") (:alliance "+8C+4L") (:vassal "+14C+12G") (t ""))))
            (incf ry 32))
          ;; Live 3D Sculpted Rival Warlord Bust & Cultural Dossier Card!
          (let ((sel-h (and (plusp cnt) (nth sel items))))
@@ -1625,74 +1626,80 @@
                          "\"May our grain barges ply the river in harmony.\"")
                         (t "\"Keep your banners on your side of the valley.\""))))
                (multiple-value-bind (rwars rpacts) (s:house-diplomacy-summary camp (s:house-id sel-h))
-                 (let ((rel-str (cond
-                                  ((and rwars rpacts) (format nil "War:~a · Pact:~a" (first rwars) (first rpacts)))
-                                  (rwars (format nil "At War: ~{~a~^, ~}" rwars))
-                                  (rpacts (format nil "Pacts: ~{~a~^, ~}" rpacts))
-                                  (t "Relations: Neutral Frontier"))))
-                   (lacquer-box c cx-card cy-card cw-card ch-card #x131b19ff)
-                   (when r-off
-                     (unless (stage-bust-foe v) (setf (stage-bust-foe v) (make-rgba-canvas +bust-w+ +bust-h+)))
-                     (unless (eq (bust-foe-for v) r-off)
-                       (setf (bust-foe-for v) r-off)
-                       (sc:render-officer-bust-3d (surf-bust v) r-off :yaw -0.25f0
-                                                  :culture-id (s:house-culture-id sel-h))
-                       (upload-surface (surf-bust v) (stage-bust-foe v)))
-                     (rotk-bust-alcove c (+ cx-card 14) (+ cy-card 14) 98 108)
-                     (blit-nearest c (stage-bust-foe v) (surf-bust v) (+ cx-card 17) (+ cy-card 17) 92 102))
-                   (put-serif c (+ cx-card 120) (+ cy-card 15) +gold+
-                              (fit-serif-text c (s:house-name sel-h) (- cw-card 130) :style :head) :style :head)
-                   (put-serif c (+ cx-card 120) (+ cy-card 36) +jade+
-                              (fit-serif-text c (d:culture-name cdef) (- cw-card 130) :style :italic) :style :italic)
-                   (put c (+ cx-card 120) (+ cy-card 58) +ink+
-                        (format nil "Form: ~a" (d:formation-name (d:find-formation (d:culture-formation cdef)))))
-                   (put c (+ cx-card 120) (+ cy-card 78) (ecase tr (:war +bad+) (:alliance +ok+) (:trade +gold+) (:vassal +jade+) (:peace +muted+))
-                        (format nil "Treaty: ~a" (string-upcase (symbol-name tr))))
-                   (put c (+ cx-card 120) (+ cy-card 98) (cond ((> mpwr (* 1.25 rpwr)) +ok+) ((> rpwr (* 1.25 mpwr)) +bad+) (t +gold+))
-                        (format nil "Power: ~d (You ~d)" rpwr mpwr))
-                   (put c (+ cx-card 120) (+ cy-card 116) +muted+
-                        (format nil "Techs: ~d · Score ~d" (length (s:house-techs sel-h)) (s:house-score camp sel-h)))
-                   (when r-off
-                     (put c (+ cx-card 16) (+ cy-card 136) +gold+
-                          (format nil "Warlord: ~a (V~d G~d)" (s:officer-name r-off) (s:officer-val r-off) (s:officer-gui r-off)))
-                     (put c (+ cx-card 16) (+ cy-card 155) +jade+
-                          (format nil "Traits: ~a" (if (> (length trait-str) 28) (subseq trait-str 0 28) trait-str))))
-                   (put c (+ cx-card 16) (+ cy-card 174) (if rwars +bad+ (if rpacts +ok+ +muted+))
-                        (if (> (length rel-str) 36) (subseq rel-str 0 36) rel-str))
-                   (put c (+ cx-card 16) (+ cy-card 194) (ecase tr (:war +bad+) (:alliance +ok+) (:trade +gold+) (:vassal +jade+) (:peace +muted+))
-                        tr-yield)
-                   (let ((qy (+ cy-card 216)))
-                     (dolist (ln (wrap-text quote-txt 36))
-                       (when (< qy (+ cy-card 274))
-                         (put-serif c (+ cx-card 16) qy +ink+ ln :style :italic)
-                         (incf qy 19))))
-                   (brass-divider c (+ cx-card 14) (+ cy-card 278) (- cw-card 28))
-                   ;; 8 Clickable Diplomacy Action Buttons (Symmetrical 4x2 Grid: Treaties, Coalition, Spy & Reparations!)
-                   (flet ((dbtn (bx0 by0 bw0 lbl bg fg act)
-                            (canvas-fill-rect c bx0 by0 bw0 26 bg)
-                            (canvas-fill-rect c bx0 by0 bw0 1 +bronze-hi+)
-                            (canvas-fill-rect c bx0 (+ by0 25) bw0 1 +bronze-lo+)
-                            (canvas-fill-rect c bx0 by0 1 26 +bronze-hi+)
-                            (canvas-fill-rect c (+ bx0 bw0 -1) by0 1 26 +bronze-lo+)
-                            (put c (+ bx0 8) (+ by0 5) fg lbl)
-                            (push (list bx0 by0 (+ bx0 bw0) (+ by0 26) act) rrects)))
-                     (dbtn (+ cx-card 14)  (+ cy-card 288) 150 "[G] Gift -80C"    #x2d2416ee +gold+ :gov)
-                     (dbtn (+ cx-card 172) (+ cy-card 288) 150
-                           (if (eq tr :alliance) "[C] Call War -60" "[C] Ally -120C")
-                           (if (eq tr :alliance) #x301c16ee #x1a2d28ee)
-                           (if (eq tr :alliance) +gold+ +ok+) :zoom-out)
-                     (dbtn (+ cx-card 14)  (+ cy-card 322) 150 "[R] Tribute +100" #x242618ee +gold+ :rt)
-                     (dbtn (+ cx-card 172) (+ cy-card 322) 150
-                           (if (eq tr :vassal) "[L] Annex -200C" "[L] Vassalize")
-                           (if (eq tr :vassal) #x2b2414ee #x1b2624ee)
-                           (if (eq tr :vassal) +gold+ +jade+) :lt)
-                     (dbtn (+ cx-card 14)  (+ cy-card 356) 150 "[X] War / Peace"  #x2c1614ee +bad+  :x)
-                     (dbtn (+ cx-card 172) (+ cy-card 356) 150 "[A] Cycle Treaty" #x1c2220ee +ink+  :a)
-                     (dbtn (+ cx-card 14)  (+ cy-card 388) 150 "[T] Spy Subvert"  #x261a2aee +gold+ :tax)
-                     (dbtn (+ cx-card 172) (+ cy-card 388) 150
-                           (if (eq tr :war) "[P] Peace+Spoils" "[P] Reparations")
-                           (if (eq tr :war) #x2a2614ee #x181e1dee)
-                           (if (eq tr :war) +gold+ +muted+) :refit-arms))))))))
+                 (multiple-value-bind (pkw ptitle ptag psumm) (s:house-warlord-personality camp sel-h)
+                   (declare (ignore psumm))
+                   (let ((rel-str (cond
+                                    ((and rwars rpacts) (format nil "War:~a · Pact:~a" (first rwars) (first rpacts)))
+                                    (rwars (format nil "At War: ~{~a~^, ~}" rwars))
+                                    (rpacts (format nil "Pacts: ~{~a~^, ~}" rpacts))
+                                    (t "Relations: Neutral Frontier"))))
+                     (lacquer-box c cx-card cy-card cw-card ch-card #x131b19ff)
+                     (when r-off
+                       (unless (stage-bust-foe v) (setf (stage-bust-foe v) (make-rgba-canvas +bust-w+ +bust-h+)))
+                       (unless (eq (bust-foe-for v) r-off)
+                         (setf (bust-foe-for v) r-off)
+                         (sc:render-officer-bust-3d (surf-bust v) r-off :yaw -0.25f0
+                                                    :culture-id (s:house-culture-id sel-h))
+                         (upload-surface (surf-bust v) (stage-bust-foe v)))
+                       (rotk-bust-alcove c (+ cx-card 14) (+ cy-card 14) 98 108)
+                       (blit-nearest c (stage-bust-foe v) (surf-bust v) (+ cx-card 17) (+ cy-card 17) 92 102))
+                     (put-serif c (+ cx-card 120) (+ cy-card 15) +gold+
+                                (fit-serif-text c (s:house-name sel-h) (- cw-card 186) :style :head) :style :head)
+                     (hanko-seal c (+ cx-card cw-card -58) (+ cy-card 14) ptag
+                                 (ecase pkw (:conqueror +lacquer+) (:fortifier #x3d485cff) (:schemer #x4f2c5cff) (:merchant #x245c48ff))
+                                 +gold+)
+                     (put-serif c (+ cx-card 120) (+ cy-card 36) +jade+
+                                (fit-serif-text c (d:culture-name cdef) (- cw-card 130) :style :italic) :style :italic)
+                     (put c (+ cx-card 120) (+ cy-card 58) +ink+
+                          (format nil "Form: ~a" (d:formation-name (d:find-formation (d:culture-formation cdef)))))
+                     (put c (+ cx-card 120) (+ cy-card 78) (ecase tr (:war +bad+) (:alliance +ok+) (:trade +gold+) (:vassal +jade+) (:peace +muted+))
+                          (format nil "Treaty: ~a" (string-upcase (symbol-name tr))))
+                     (put c (+ cx-card 120) (+ cy-card 98) (cond ((> mpwr (* 1.25 rpwr)) +ok+) ((> rpwr (* 1.25 mpwr)) +bad+) (t +gold+))
+                          (format nil "Power: ~d (You ~d)" rpwr mpwr))
+                     (put c (+ cx-card 120) (+ cy-card 116) +muted+
+                          (format nil "Techs: ~d · Score ~d" (length (s:house-techs sel-h)) (s:house-score camp sel-h)))
+                     (when r-off
+                       (put c (+ cx-card 16) (+ cy-card 136) +gold+
+                            (format nil "Warlord: ~a (V~d G~d)" (s:officer-name r-off) (s:officer-val r-off) (s:officer-gui r-off)))
+                       (let ((nat-str (format nil "~a · ~a" ptitle trait-str)))
+                         (put c (+ cx-card 16) (+ cy-card 155) +jade+
+                              (if (> (length nat-str) 36) (subseq nat-str 0 36) nat-str))))
+                     (put c (+ cx-card 16) (+ cy-card 174) (if rwars +bad+ (if rpacts +ok+ +muted+))
+                          (if (> (length rel-str) 36) (subseq rel-str 0 36) rel-str))
+                     (put c (+ cx-card 16) (+ cy-card 194) (ecase tr (:war +bad+) (:alliance +ok+) (:trade +gold+) (:vassal +jade+) (:peace +muted+))
+                          tr-yield)
+                     (let ((qy (+ cy-card 216)))
+                       (dolist (ln (wrap-text quote-txt 36))
+                         (when (< qy (+ cy-card 274))
+                           (put-serif c (+ cx-card 16) qy +ink+ ln :style :italic)
+                           (incf qy 19))))
+                     (brass-divider c (+ cx-card 14) (+ cy-card 278) (- cw-card 28))
+                     ;; 8 Clickable Diplomacy Action Buttons (Symmetrical 4x2 Grid: Treaties, Coalition, Spy & Reparations!)
+                     (flet ((dbtn (bx0 by0 bw0 lbl bg fg act)
+                              (canvas-fill-rect c bx0 by0 bw0 26 bg)
+                              (canvas-fill-rect c bx0 by0 bw0 1 +bronze-hi+)
+                              (canvas-fill-rect c bx0 (+ by0 25) bw0 1 +bronze-lo+)
+                              (canvas-fill-rect c bx0 by0 1 26 +bronze-hi+)
+                              (canvas-fill-rect c (+ bx0 bw0 -1) by0 1 26 +bronze-lo+)
+                              (put c (+ bx0 8) (+ by0 5) fg lbl)
+                              (push (list bx0 by0 (+ bx0 bw0) (+ by0 26) act) rrects)))
+                       (dbtn (+ cx-card 14)  (+ cy-card 288) 150 "[G] Gift -80C"    #x2d2416ee +gold+ :gov)
+                       (dbtn (+ cx-card 172) (+ cy-card 288) 150
+                             (if (eq tr :alliance) "[C] Call War -60" "[C] Ally -120C")
+                             (if (eq tr :alliance) #x301c16ee #x1a2d28ee)
+                             (if (eq tr :alliance) +gold+ +ok+) :zoom-out)
+                       (dbtn (+ cx-card 14)  (+ cy-card 322) 150 "[R] Tribute +100" #x242618ee +gold+ :rt)
+                       (dbtn (+ cx-card 172) (+ cy-card 322) 150
+                             (if (eq tr :vassal) "[L] Annex -200C" "[L] Vassalize")
+                             (if (eq tr :vassal) #x2b2414ee #x1b2624ee)
+                             (if (eq tr :vassal) +gold+ +jade+) :lt)
+                       (dbtn (+ cx-card 14)  (+ cy-card 356) 150 "[X] War / Peace"  #x2c1614ee +bad+  :x)
+                       (dbtn (+ cx-card 172) (+ cy-card 356) 150 "[A] Cycle Treaty" #x1c2220ee +ink+  :a)
+                       (dbtn (+ cx-card 14)  (+ cy-card 388) 150 "[T] Spy Subvert"  #x261a2aee +gold+ :tax)
+                       (dbtn (+ cx-card 172) (+ cy-card 388) 150
+                             (if (eq tr :war) "[P] Peace+Spoils" "[P] Reparations")
+                             (if (eq tr :war) #x2a2614ee #x181e1dee)
+                             (if (eq tr :war) +gold+ +muted+) :refit-arms)))))))))
         (4 ;; COMMANDERY CITIES, 4 VICTORY PATHS & CONTINENTAL POWER RANKINGS CARD
          (let* ((all-c (max 1 (length (s:camp-cities camp))))
                 (my-c (length items))

@@ -31,7 +31,7 @@
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
    :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :city-port-blockaded-p :city-festival-p :house-has-deposit-p
    :count-bandit-camps :maybe-spawn-bandit-camp :suppress-bandit-camp :resolve-bandit-raids
-   :house-treaty-with :house-diplomacy-summary :run-continental-diplomacy
+   :house-treaty-with :house-diplomacy-summary :house-warlord-personality :run-continental-diplomacy
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :choose-tactical-formation
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
@@ -1708,6 +1708,24 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
            (record-chronicle camp :city msg)
            (values c-cnt msg)))))))
 
+(defun house-warlord-personality (camp h)
+  "Deterministically derive a RotK Warlord Personality Archetype for house H from campaign seed, house-id & culture.
+Returns (values archetype-kw title short-tag summary)."
+  (let* ((bias (case (house-culture-id h)
+                 (:steppe-horselords 0)
+                 (:mountain-smiths   1)
+                 (:marsh-starseers   2)
+                 (t                  3)))
+         (h32 (logand #xffffffff (logxor (logand #xffffffff (* (house-id h) 2654435761))
+                                         (logand #xffffffff (* (camp-seed camp) 2246822519))
+                                         (logand #xffffffff (* bias 3266489917)))))
+         (roll (logand 3 (ash h32 -16))))
+    (ecase roll
+      (0 (values :conqueror "Warlord Conqueror" "CONQ" "Aggressive raids · Resists tribute · Seeks Hegemony"))
+      (1 (values :fortifier "Iron Warden"       "WARD" "Builds Frontier Forts & high walls · Stubborn siege defense"))
+      (2 (values :schemer   "Court Schemer"     "SCHM" "Favors coalitions & ambushes · Pragmatic peace accords"))
+      (3 (values :merchant  "Silk Magnate"      "MAGN" "Pursues Trade Pacts & Granaries · Yields tribute cleanly")))))
+
 (defun demand-tribute (camp rival-id)
   "Demand 100 Coin Tribute from a Vassal or outnumbered Rival. Returns :paid, :refused, or :war."
   (let* ((ph (player-house camp)) (pid (house-id ph))
@@ -1715,16 +1733,17 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
          (tr (and ph rh (house-treaty-with camp pid rival-id))))
     (when (and ph rh (not (eql pid rival-id)) (not (member tr '(:war :alliance))))
       (let ((my-c (length (house-cities camp pid)))
-            (rc   (length (house-cities camp rival-id))))
+            (rc   (length (house-cities camp rival-id)))
+            (pers (nth-value 0 (house-warlord-personality camp rh))))
         (cond
-          ((or (eq tr :vassal) (> my-c rc))
+          ((or (eq tr :vassal) (> my-c rc) (and (eq pers :merchant) (>= my-c rc)))
            (incf (house-coin ph) 100)
            (when (eq tr :trade) (set-treaty camp pid rival-id :peace))
            (let ((tmsg (format nil "TRIBUTE RECEIVED! ~a dispatched +100 Coin to your treasury." (house-name rh))))
              (push tmsg (camp-dispatch camp))
              (record-chronicle camp :decree tmsg))
            :paid)
-          ((member (house-culture-id rh) '(:steppe-horselords :mountain-smiths))
+          ((or (eq pers :conqueror) (member (house-culture-id rh) '(:steppe-horselords :mountain-smiths)))
            (set-treaty camp pid rival-id :war)
            (let ((wmsg (format nil "DEFIANCE! ~a answered your tribute demand with WAR!" (house-name rh))))
              (push wmsg (camp-dispatch camp))
@@ -1734,8 +1753,8 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
 
 (defun negotiate-reparations-peace (camp rival-id)
   "Force a Civ II / RotK War Reparations Peace Accord with a rival at :war when player holds
-military (>= 90% power) or territorial (>= cities) leverage. Signs :peace and extracts scaled
-Coin (+100..+180), Grain (+55..+100), and +15 Lore indemnity. Returns (values coin-gain msg)."
+military or territorial leverage (adjusted by Rival Warlord Personality: Silk Magnates yield at 80%
+power; Warlord Conquerors demand 105% power or superior cities). Returns (values coin-gain msg)."
   (let* ((ph (player-house camp)) (pid (and ph (house-id ph)))
          (rh (find-house camp rival-id))
          (tr (and ph rh (house-treaty-with camp pid rival-id))))
@@ -1748,11 +1767,14 @@ Coin (+100..+180), Grain (+55..+100), and +15 Lore indemnity. Returns (values co
        (let* ((r-c (count-house-cities camp rival-id))
               (my-c (count-house-cities camp pid))
               (my-pwr (house-military-power camp pid))
-              (r-pwr (house-military-power camp rival-id)))
+              (r-pwr (house-military-power camp rival-id))
+              (pers (nth-value 0 (house-warlord-personality camp rh)))
+              (pwr-num (case pers (:merchant 8) (:conqueror 105) (t 9)))
+              (pwr-den (case pers (:conqueror 100) (t 10))))
          (cond
            ((zerop r-c)
             (values nil (format nil "~a holds no commanderies to pay reparations." (house-name rh))))
-           ((or (>= my-pwr (floor (* r-pwr 9) 10)) (>= my-c r-c))
+           ((or (>= my-pwr (floor (* r-pwr pwr-num) pwr-den)) (>= my-c r-c))
             (let ((coin-gain  (min 180 (+ 80 (* 20 (min 5 r-c)))))
                   (grain-gain (min 100 (+ 40 (* 15 (min 4 r-c)))))
                   (lore-gain  15))
@@ -1767,8 +1789,8 @@ Coin (+100..+180), Grain (+55..+100), and +15 Lore indemnity. Returns (values co
                 (record-chronicle camp :decree msg)
                 (values coin-gain msg))))
            (t
-            (values nil (format nil "~a refuses Reparations (Power ~d vs your ~d) — press the war first!"
-                                (house-name rh) r-pwr my-pwr)))))))))
+            (values nil (format nil "~a (~a) refuses Reparations (Power ~d vs your ~d)!"
+                                (house-name rh) (nth-value 1 (house-warlord-personality camp rh)) r-pwr my-pwr)))))))))
 
 (defun dispatch-spy-rumor (camp rival-id)
   "Spend 90 Coin to send your highest-Guile Spymaster to sow rumors in a RIVAL-ID commandery,
