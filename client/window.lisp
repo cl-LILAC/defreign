@@ -471,7 +471,10 @@
                  (ter (w:hex-terrain hx))
                  (own (w:hex-owner hx))
                  (col (cond
-                        ((eq ter :sea) (if (eq season :winter) #x587c86ff #x1b4750ff))
+                        ((eq ter :sea)
+                         (if (sc:hex-adjacent-terrain-p wm hq hr :land)
+                             (if (eq season :winter) #x7ca4aeff #x2e747eff)
+                             (if (eq season :winter) #x4e707cff #x133842ff)))
                         ((eq ter :river) (if (eq season :winter) #x98d0dcff #x388c84ff))
                         ((eq ter :mountain) (if (eq season :winter) #x9ea8acff #x6b706aff))
                         ((eql own pid) #x7a4236ff)
@@ -1004,7 +1007,8 @@
                (let* ((hx (w:hex-at pm hq hr)) (ter (w:hex-terrain hx))
                       (col (cond
                              ((eq (w:hex-deposit hx) :monolith) #x62e2c8ff)
-                             ((eq ter :sea) #x1b4750ff)
+                             ((eq ter :sea)
+                              (if (sc:hex-adjacent-terrain-p pm hq hr :land) #x2e747eff #x133842ff))
                              ((eq ter :river) #x388c84ff)
                              ((eq ter :mountain) #x7a807aff)
                              ((eq ter :forest) #x2e583eff)

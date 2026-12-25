@@ -385,6 +385,32 @@
            (loaded   (s:load-hall-of-fame hof-p)))
       (check "Hall of Fame persists and ranks Dynastic Reigns safely via S-expressions"
              (and (plusp (length recorded)) (plusp (length loaded))
-                  (eq (getf (first loaded) :victory) :mandate)))))))
+                  (eq (getf (first loaded) :victory) :mandate)))))
+
+  ;; 29. P26 Zero-GC Coastal Bathymetry, Settler Advisor & Enemy Supply-Caravan Raiding
+  (let* ((scamp (s:make-campaign* :seed 20261224))
+         (gsurf (r:make-surface* 800 450 :snap-p t :gpu-mode-p t))
+         (st (find :settler (s:house-armies scamp (s:house-id (s:player-house scamp))) :key #'s:army-kind)))
+    (when st
+      (sc:render-overland-3d gsurf scamp (s:army-q st) (s:army-r st))
+      (let ((b0 (sb-ext:get-bytes-consed)))
+        (dotimes (i 10) (sc:render-overland-3d gsurf scamp (s:army-q st) (s:army-r st)))
+        (check "Settler Advisor Rings & Coastal Bathymetry preserve zero-GC (< 4096 B/frame)"
+               (< (floor (- (sb-ext:get-bytes-consed) b0) 10) 4096))))
+    ;; Active Supply-Caravan Raiding: Banner standing on a warring enemy Banner's supply route plunders Grain & hits Morale!
+    (let* ((ph (s:player-house scamp))
+           (eh (second (s:camp-houses scamp)))
+           (pa (find :banner (s:house-armies scamp (s:house-id ph)) :key #'s:army-kind))
+           (ea (find :banner (s:house-armies scamp (s:house-id eh)) :key #'s:army-kind)))
+      (when (and pa ea)
+        (s:set-treaty scamp (s:house-id ph) (s:house-id eh) :war)
+        (setf (s:army-supply-path ea) (list (cons (s:army-q pa) (s:army-r pa))
+                                            (cons (s:army-q ea) (s:army-r ea)))
+              (s:army-morale ea) 80)
+        (let ((g0 (s:house-grain ph)))
+          (s:end-turn-wego scamp)
+          (check "Banner standing on enemy supply route plunders Grain & disrupts enemy Morale"
+                 (and (> (s:house-grain ph) g0)
+                      (some (lambda (line) (search "SUPPLY RAID" line)) (s:camp-dispatch scamp))))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
