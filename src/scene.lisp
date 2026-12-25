@@ -1037,16 +1037,23 @@
            (r:sprite surf *tex-mist* -204f0 -54f0 44f0 28f0 250 192 86 :mode :add :alpha 165)
            (r:sprite surf *tex-mist*  204f0 -54f0 44f0 28f0 250 192 86 :mode :add :alpha 165))
          ;; Left & Right Masts + Bamboo-Battened Square Sails + Fluttering Masthead Pennants!
-         (r:draw-box surf *tex-wood*  -165 -112 18 6 6 126 102 76 50)
-         (r:draw-box surf *tex-cloth* -165 -112 46 66 6 68 232 220 192)
-         (r:draw-box surf *tex-wood*  -165 -108 62 68 3 3 118 88 58)
-         (r:draw-box surf *tex-wood*  -165 -108 84 68 3 3 118 88 58)
-         (r:draw-box surf *tex-cloth* -146 -112 122 34 4 16 (first ac) (second ac) (third ac))
-         (r:draw-box surf *tex-wood*   165 -112 18 6 6 126 102 76 50)
-         (r:draw-box surf *tex-cloth*  165 -112 46 66 6 68 226 214 186)
-         (r:draw-box surf *tex-wood*   165 -108 62 68 3 3 114 84 56)
-         (r:draw-box surf *tex-wood*   165 -108 84 68 3 3 114 84 56)
-         (r:draw-box surf *tex-cloth*  146 -112 122 34 4 16 (first dc) (second dc) (third dc))))
+         (let ((pw (* 3.5f0 (sin (* anim-phase 6.5f0)))))
+           (r:draw-box surf *tex-wood*  -165 -112 18 6 6 126 102 76 50)
+           (r:draw-box surf *tex-cloth* -165 -112 46 66 6 68 232 220 192)
+           (r:draw-box surf *tex-wood*  -165 -108 62 68 3 3 118 88 58)
+           (r:draw-box surf *tex-wood*  -165 -108 84 68 3 3 118 88 58)
+           (r:draw-box surf *tex-cloth* -146 (+ -112f0 pw) 122 34 4 16 (first ac) (second ac) (third ac))
+           (r:draw-box surf *tex-wood*   165 -112 18 6 6 126 102 76 50)
+           (r:draw-box surf *tex-cloth*  165 -112 46 66 6 68 226 214 186)
+           (r:draw-box surf *tex-wood*   165 -108 62 68 3 3 114 84 56)
+           (r:draw-box surf *tex-wood*   165 -108 84 68 3 3 114 84 56)
+           (r:draw-box surf *tex-cloth*  146 (+ -112f0 (- pw)) 122 34 4 16 (first dc) (second dc) (third dc)))
+         ;; Animated gentle water foam ripples lapping alongside both war-junk hulls
+         (unless (eq season :winter)
+           (dotimes (ri 4)
+             (let ((ry (+ -110f0 (* 72f0 ri) (* 18f0 (sin (+ (* anim-phase 2.4f0) ri))))))
+               (r:sprite surf *tex-mist* -264f0 ry 6f0 32f0 210 236 232 :mode :mix :alpha 105)
+               (r:sprite surf *tex-mist*  264f0 ry 6f0 32f0 210 236 232 :mode :mix :alpha 105))))))
       (:ford
        (r:with-z-bias (surf 1400f0)
          (draw-tiled-quad surf *tex-grass* -480 -300 -64 300 0 4 6 gr gg gb :road-band t)
@@ -1063,7 +1070,14 @@
        (dolist (px '(-68 68))
          (dolist (py '(-58 58))
            (r:draw-box surf *tex-cloth* px py 28 8 8 24 186 62 46)
-           (r:sprite surf *tex-mist* (float px 1f0) (float py 1f0) 56f0 26f0 250 196 92 :mode :add :alpha 160)))
+           (r:sprite surf *tex-mist* (float px 1f0) (float py 1f0) 56f0
+                     (+ 25f0 (* 3f0 (sin (+ (* anim-phase 8f0) px)))) 250 196 92 :mode :add :alpha 160)))
+       ;; Animated celadon river current foam streaks drifting downstream under the bridge!
+       (unless (eq season :winter)
+         (dotimes (ci 4)
+           (let ((cy (- (mod (+ (* anim-phase 65f0) (* ci 140f0)) 520f0) 260f0))
+                 (cx (if (evenp ci) -22f0 22f0)))
+             (r:streak surf *tex-mist* cx cy -13f0 cx (+ cy 36f0) -13f0 6f0 2f0 198 234 228 :mode :mix :alpha 115))))
        ;; Watchtower gatehouse behind left flank
        (r:draw-box surf *tex-stone* -320 -130 0 44 120 56 184 176 156)
        (r:with-z-bias (surf -28f0)
@@ -1088,7 +1102,13 @@
            (r:sprite surf *tex-mist* 42f0 -58f0 124f0 36f0 250 176 74 :mode :add :alpha 185)
            (r:sprite surf *tex-mist* 42f0  58f0 124f0 36f0 250 176 74 :mode :add :alpha 185)))
        (if (> (b:battle-gate-hp bat) 0f0)
-           (r:draw-box surf *tex-wood* 42 0 0 28 84 62 118 82 52)
+           (progn
+             (r:draw-box surf *tex-wood* 42 0 0 28 84 62 118 82 52)
+             ;; Rising siege smoke wisps once citadel gate takes bombardment damage!
+             (when (< (b:battle-gate-hp bat) (* 0.85f0 (max 1f0 (b:battle-gate-max-hp bat))))
+               (let ((sm (mod (* anim-phase 1.4f0) 1f0)))
+                 (r:sprite surf *tex-mist* 28f0 -14f0 (+ 54f0 (* 36f0 sm)) 44f0 218 148 92 :mode :mix :alpha 145)
+                 (r:sprite surf *tex-mist* 32f0  16f0 (+ 62f0 (* 32f0 (mod (+ sm 0.5f0) 1f0))) 48f0 176 158 142 :mode :mix :alpha 125))))
            ;; Shattered charred timber & stone gatehouse rubble!
            (progn
              (r:with-z-bias (surf 200f0)
@@ -1102,19 +1122,20 @@
        (r:with-z-bias (surf 1400f0)
          (draw-tiled-quad surf *tex-grass* -480 -300 480 300 0 8 6 gr gg gb :road-band t))
        ;; Opposing Commander War-Camp Pavilions, Tall War-Standards, Signal Braziers & Flank Palisade Stakes!
-       (let ((ac (b:battle-att-color bat)) (dc (b:battle-def-color bat)))
-         ;; Attacker War-Camp Pavilion & Standard
+       (let ((ac (b:battle-att-color bat)) (dc (b:battle-def-color bat))
+             (fw (* 3.5f0 (sin (* anim-phase 6.5f0)))))
+         ;; Attacker War-Camp Pavilion & Fluttering Standard
          (r:draw-box  surf *tex-cloth* -245 -132 0 56 54 28 (first ac) (second ac) (third ac))
          (r:draw-cone surf *tex-cloth* -245 -132 28 46 28 228 216 188)
          (r:draw-box  surf *tex-wood*  -205 -126 0 4 4 74 118 88 58)
-         (r:draw-box  surf *tex-cloth* -190 -126 48 28 4 20 (first ac) (second ac) (third ac))
-         (r:sprite    surf *tex-mist*  -205f0 -106f0 26f0 30f0 250 184 78 :mode :add :alpha 165)
-         ;; Defender War-Camp Pavilion & Standard
+         (r:draw-box  surf *tex-cloth* -190 (+ -126f0 fw) 48 28 4 20 (first ac) (second ac) (third ac))
+         (r:sprite    surf *tex-mist*  -205f0 -106f0 26f0 (+ 28f0 (* 4f0 (abs (sin (* anim-phase 7f0))))) 250 184 78 :mode :add :alpha 165)
+         ;; Defender War-Camp Pavilion & Fluttering Standard
          (r:draw-box  surf *tex-cloth*  245 -132 0 56 54 28 (first dc) (second dc) (third dc))
          (r:draw-cone surf *tex-cloth*  245 -132 28 46 28 220 212 188)
          (r:draw-box  surf *tex-wood*   205 -126 0 4 4 74 118 88 58)
-         (r:draw-box  surf *tex-cloth*  190 -126 48 28 4 20 (first dc) (second dc) (third dc))
-         (r:sprite    surf *tex-mist*   205f0 -106f0 26f0 30f0 250 184 78 :mode :add :alpha 165)
+         (r:draw-box  surf *tex-cloth*  190 (+ -126f0 (- fw)) 48 28 4 20 (first dc) (second dc) (third dc))
+         (r:sprite    surf *tex-mist*   205f0 -106f0 26f0 (+ 28f0 (* 4f0 (abs (cos (* anim-phase 7f0))))) 250 184 78 :mode :add :alpha 165)
          ;; Flank Timber Chevaux-de-Frise Stakes & Ancient Boundary Cairns!
          (r:draw-box  surf *tex-wood*  -115  128 0 66 10 14 124 88 56)
          (r:draw-box  surf *tex-wood*   115  128 0 66 10 14 124 88 56)
