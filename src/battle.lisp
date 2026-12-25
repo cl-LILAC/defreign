@@ -11,7 +11,8 @@
    :battle :make-battle* :battle-seed :battle-arena :battle-season :battle-omen :battle-tick
    :battle-att-formation :battle-def-formation :battle-att-ritual :battle-def-ritual
    :battle-att-morale :battle-def-morale :battle-gate-hp :battle-gate-max-hp
-   :battle-att-ritual-fired :battle-def-ritual-fired :battle-squads :battle-projectiles
+   :battle-att-ritual-fired :battle-def-ritual-fired :battle-att-ritual-timer :battle-def-ritual-timer
+   :battle-squads :battle-projectiles
    :battle-att-gen-name :battle-def-gen-name :battle-att-val :battle-def-val
    :battle-duel-state :battle-duel-timer :battle-duel-winner :battle-duel-x :battle-duel-y
    :battle-duel-att-hp :battle-duel-def-hp :battle-breach-flash
