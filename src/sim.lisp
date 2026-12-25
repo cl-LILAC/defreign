@@ -38,7 +38,7 @@
    :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
    :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :toggle-army-forced-march :requisition-field-rations :banner-refit-count :refit-banner-arms :banner-pave-hex :set-active-research
-   :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :call-ally-to-war :integrate-vassal :demand-tribute :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
+   :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :call-ally-to-war :integrate-vassal :demand-tribute :negotiate-reparations-peace :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
    ;; WeGo Turn & Battle resolution
    :end-turn-wego :apply-battle-outcome :build-battle-report
    ;; Persistence
@@ -1685,6 +1685,44 @@
              (record-chronicle camp :war wmsg))
            :war)
           (t :refused))))))
+
+(defun negotiate-reparations-peace (camp rival-id)
+  "Force a Civ II / RotK War Reparations Peace Accord with a rival at :war when player holds
+military (>= 90% power) or territorial (>= cities) leverage. Signs :peace and extracts scaled
+Coin (+100..+180), Grain (+55..+100), and +15 Lore indemnity. Returns (values coin-gain msg)."
+  (let* ((ph (player-house camp)) (pid (and ph (house-id ph)))
+         (rh (find-house camp rival-id))
+         (tr (and ph rh (house-treaty-with camp pid rival-id))))
+    (cond
+      ((or (null ph) (null rh) (eql pid rival-id))
+       (values nil "Select a Rival House to negotiate War Reparations."))
+      ((not (eq tr :war))
+       (values nil (format nil "War Reparations requires active WAR with ~a." (house-name rh))))
+      (t
+       (let* ((r-c (count-house-cities camp rival-id))
+              (my-c (count-house-cities camp pid))
+              (my-pwr (house-military-power camp pid))
+              (r-pwr (house-military-power camp rival-id)))
+         (cond
+           ((zerop r-c)
+            (values nil (format nil "~a holds no commanderies to pay reparations." (house-name rh))))
+           ((or (>= my-pwr (floor (* r-pwr 9) 10)) (>= my-c r-c))
+            (let ((coin-gain  (min 180 (+ 80 (* 20 (min 5 r-c)))))
+                  (grain-gain (min 100 (+ 40 (* 15 (min 4 r-c)))))
+                  (lore-gain  15))
+              (set-treaty camp pid rival-id :peace)
+              (incf (house-coin ph) coin-gain)
+              (incf (house-grain ph) grain-gain)
+              (incf (house-lore ph) lore-gain)
+              (decf (house-coin rh) (min (house-coin rh) (floor coin-gain 2)))
+              (let ((msg (format nil "WAR REPARATIONS! ~a signed Peace & paid +~dC +~dG +~dL indemnity!"
+                                 (house-name rh) coin-gain grain-gain lore-gain)))
+                (push msg (camp-dispatch camp))
+                (record-chronicle camp :decree msg)
+                (values coin-gain msg))))
+           (t
+            (values nil (format nil "~a refuses Reparations (Power ~d vs your ~d) — press the war first!"
+                                (house-name rh) r-pwr my-pwr)))))))))
 
 (defun dispatch-spy-rumor (camp rival-id)
   "Spend 90 Coin to send your highest-Guile Spymaster to sow rumors in a RIVAL-ID commandery,

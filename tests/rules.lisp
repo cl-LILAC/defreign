@@ -1782,4 +1782,25 @@
                     (= (s:house-lore ph) (+ l0 26))
                     (= (s:house-stone ph) 145)))))))
 
+;; 135. P181 Diplomatic War Reparations Peace Accord
+(let* ((camp (s:make-campaign* :seed 18101))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (rh (find-if-not #'s:house-player-p (s:camp-houses camp)))
+       (rid (s:house-id rh)))
+  (s:found-city camp (s:army-id (find :settler (s:house-armies camp pid) :key #'s:army-kind)))
+  (setf (s:house-coin ph) 200 (s:house-grain ph) 150 (s:house-lore ph) 30 (s:house-coin rh) 200)
+  (let ((refuse-peace (s:negotiate-reparations-peace camp rid)))
+    (s:set-treaty camp pid rid :war :trigger-allies nil)
+    (multiple-value-bind (cgain msg) (s:negotiate-reparations-peace camp rid)
+      (check "Diplomatic War Reparations Peace signs :peace, extracts Coin/Grain/Lore indemnity & logs Chronicle"
+             (and (null refuse-peace)
+                  (integerp cgain) (>= cgain 100) (stringp msg)
+                  (eq (s:house-treaty-with camp pid rid) :peace)
+                  (= (s:house-coin ph) (+ 200 cgain))
+                  (> (s:house-grain ph) 150)
+                  (= (s:house-lore ph) 45)
+                  (< (s:house-coin rh) 200)
+                  (search "WAR REPARATIONS" (fourth (first (s:camp-chronicle camp)))))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

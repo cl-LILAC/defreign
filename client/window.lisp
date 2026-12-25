@@ -1631,7 +1631,7 @@
                          (put-serif c (+ cx-card 16) qy +ink+ ln :style :italic)
                          (incf qy 19))))
                    (brass-divider c (+ cx-card 14) (+ cy-card 278) (- cw-card 28))
-                   ;; 7 Clickable Diplomacy Action Buttons (P102 + P145 Spy + P161 Coalition & Integration!)
+                   ;; 8 Clickable Diplomacy Action Buttons (Symmetrical 4x2 Grid: Treaties, Coalition, Spy & Reparations!)
                    (flet ((dbtn (bx0 by0 bw0 lbl bg fg act)
                             (canvas-fill-rect c bx0 by0 bw0 26 bg)
                             (canvas-fill-rect c bx0 by0 bw0 1 +bronze-hi+)
@@ -1652,7 +1652,11 @@
                            (if (eq tr :vassal) +gold+ +jade+) :lt)
                      (dbtn (+ cx-card 14)  (+ cy-card 356) 150 "[X] War / Peace"  #x2c1614ee +bad+  :x)
                      (dbtn (+ cx-card 172) (+ cy-card 356) 150 "[A] Cycle Treaty" #x1c2220ee +ink+  :a)
-                     (dbtn (+ cx-card 14)  (+ cy-card 388) 308 "[T] Spy Rumor & Subvert (-90C)" #x261a2aee +gold+ :tax))))))))
+                     (dbtn (+ cx-card 14)  (+ cy-card 388) 150 "[T] Spy Subvert"  #x261a2aee +gold+ :tax)
+                     (dbtn (+ cx-card 172) (+ cy-card 388) 150
+                           (if (eq tr :war) "[P] Peace+Spoils" "[P] Reparations")
+                           (if (eq tr :war) #x2a2614ee #x181e1dee)
+                           (if (eq tr :war) +gold+ +muted+) :refit-arms))))))))
         (4 ;; COMMANDERY CITIES, 4 VICTORY PATHS & CONTINENTAL POWER RANKINGS CARD
          (let* ((all-c (max 1 (length (s:camp-cities camp))))
                 (my-c (length items))
@@ -3910,6 +3914,12 @@
               (multiple-value-bind (rk msg) (s:promote-officer camp (s:officer-id cur))
                 (au:play-sfx (if rk :seal :click))
                 (when rk (setf (bust-for v) nil))
+                (setf (status-line v) msg))))
+           (:refit-arms
+            (when (and (= tab 3) cur)
+              (multiple-value-bind (cgain msg) (s:negotiate-reparations-peace camp (s:house-id cur))
+                (au:play-sfx (if cgain :coin :click))
+                (when cgain (setf (dirty-3d v) t))
                 (setf (status-line v) msg))))
            (:tax
             (cond
