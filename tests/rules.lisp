@@ -776,8 +776,8 @@
             (let ((res (s:resolve-dilemma dcamp ch)))
               (unless (and (stringp res) (null (s:camp-dilemma dcamp)))
                 (setf all-ok nil)))))
-        (check "All 30 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
-               (and (= (length s::*court-dilemmas*) 34) all-ok)))
+        (check "All 36 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
+               (and (= (length s::*court-dilemmas*) 36) all-ok)))
 
       ;; 51. P60 Cartographic 48x32 Continent Scroll Map PPM Export
       (let* ((wcamp (s:make-campaign* :seed 20261224))
@@ -2734,5 +2734,34 @@
                           (= (s:city-prod-bank cap) (+ pb0 30))
                           (some (lambda (e) (search "IMPERIAL TAX JUBILEE!" (fourth e)))
                                 (s:camp-chronicle camp)))))))))))
+
+;; 169. P276 Allied Relief Grain Convoy & Imperial Harvest Jubilee Dilemmas (36 Total!)
+(let* ((camp (s:make-campaign* :seed 27601 :player-culture :river-bureaucrats))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (cdil (find :allied-grain-convoy s::*court-dilemmas* :key (lambda (x) (getf x :id))))
+       (jdil (find :imperial-harvest-jubilee s::*court-dilemmas* :key (lambda (x) (getf x :id)))))
+  (let* ((set (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+         (cap (s:found-city camp (s:army-id set)))
+         (ban (find :banner (s:house-armies camp pid) :key #'s:army-kind))
+         (top-s (car (sort (copy-list (s:house-officers camp pid)) #'> :key #'s:officer-stw))))
+    (setf (s:house-coin ph) 250 (s:house-grain ph) 100 (s:house-lore ph) 10
+          (s:army-supply ban) 0 (s:army-morale ban) 62)
+    (let ((s0 (s:officer-stw top-s)) (p0 (s:city-pop cap)) (pb0 (s:city-prod-bank cap)))
+      (setf (s:camp-dilemma camp) cdil)
+      (let ((m1 (s:resolve-dilemma camp :a)))
+        (setf (s:camp-dilemma camp) jdil)
+        (let ((m2 (s:resolve-dilemma camp :a)))
+          (check "Allied Grain Convoy (+110G/100% Sup/+12 Mor/+3 STW) & Harvest Jubilee (+1 Pop/+25P/+6 Loy/+35L) work cleanly"
+                 (and cdil jdil
+                      (search "RELIEF CONVOY ARRIVED" m1)
+                      (= (s:house-grain ph) 210)
+                      (= (s:army-supply ban) 100)
+                      (= (s:army-morale ban) 74)
+                      (= (s:officer-stw top-s) (min 99 (+ s0 3)))
+                      (search "HARVEST JUBILEE" m2)
+                      (= (s:city-pop cap) (1+ p0))
+                      (= (s:city-prod-bank cap) (+ pb0 25))
+                      (= (s:house-lore ph) 45))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
