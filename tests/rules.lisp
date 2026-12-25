@@ -358,6 +358,16 @@
   (let ((meta (s:inspect-save-file "build/test-save-v2.lisp")))
     (check "inspect-save-file safely parses Dynasty, Year, Season & Techs metadata"
            (and meta (stringp (getf meta :dynasty)) (integerp (getf meta :year))
-                (integerp (getf meta :techs)))))))
+                (integerp (getf meta :techs)))))
+
+  ;; 27. P22 Zero-GC Active 3D Overland Render Envelope
+  (let ((gsurf (r:make-surface* 800 450 :snap-p t :gpu-mode-p t)))
+    (sc:render-overland-3d gsurf camp 20 14 :cam-x 3800f0 :cam-y 2200f0 :orbit 0.55f0 :tilt 0.72f0 :zoom 1.0f0)
+    (let ((b0 (sb-ext:get-bytes-consed)))
+      (dotimes (i 10)
+        (sc:render-overland-3d gsurf camp 20 14 :cam-x 3800f0 :cam-y 2200f0 :orbit 0.55f0 :tilt 0.72f0 :zoom 1.0f0))
+      (let ((per-frame (floor (- (sb-ext:get-bytes-consed) b0) 10)))
+        (check "Active 3D Overland render stays near zero-GC (< 4096 B/frame)"
+               (< per-frame 4096)))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

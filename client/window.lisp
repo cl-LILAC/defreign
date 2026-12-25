@@ -1471,8 +1471,10 @@
                                                   (b:battle-att-name bat) (round (b:battle-att-morale bat))
                                                   (b:battle-def-name bat) (round (b:battle-def-morale bat))
                                                   (battle-speed v)))
-          (paint-bar c (+ x 24) (+ y 84) (floor (- w 80) 2) 10 (round (b:battle-att-morale bat)) +ok+)
-          (paint-bar c (+ x 44 (floor (- w 80) 2)) (+ y 84) (floor (- w 80) 2) 10 (round (b:battle-def-morale bat)) +rival+)
+          (let ((low-a (< (b:battle-att-morale bat) 35f0))
+                (low-d (< (b:battle-def-morale bat) 35f0)))
+            (paint-bar c (+ x 24) (+ y 84) (floor (- w 80) 2) 10 (round (b:battle-att-morale bat)) (if low-a +bad+ +ok+))
+            (paint-bar c (+ x 44 (floor (- w 80) 2)) (+ y 84) (floor (- w 80) 2) 10 (round (b:battle-def-morale bat)) (if low-d +gold+ +rival+)))
           ;; 1v1 Officer Duel Spotlight Banner!
           (when (eq (b:battle-duel-state bat) :active)
             (let* ((dw (min 640 (- w 48))) (dx (+ x (floor (- w dw) 2))) (dy (+ y 112)))

@@ -373,12 +373,10 @@
                    (nr (+ hr (cdr dxy)))
                    (nhx (and (w:in-bounds-p wm nq nr) (w:hex-at wm nq nr))))
               (unless (and nhx (eql (w:hex-owner nhx) own))
-                (let* ((ej (mod (1+ ei) 6))
-                       (a0 (* (/ pi 180.0) (- (* 60 ei) 30)))
-                       (a1 (* (/ pi 180.0) (- (* 60 ej) 30))))
+                (let ((ej (if (= ei 5) 0 (1+ ei))))
                   (r:draw-line-3d surf *tex-cloth*
-                                  (+ wx (* rad (float (cos a0) 1f0))) (+ wy (* rad (float (sin a0) 1f0))) rz
-                                  (+ wx (* rad (float (cos a1) 1f0))) (+ wy (* rad (float (sin a1) 1f0))) rz
+                                  (+ wx (* rad (aref r:*hex-cos* ei))) (+ wy (* rad (aref r:*hex-sin* ei))) rz
+                                  (+ wx (* rad (aref r:*hex-cos* ej))) (+ wy (* rad (aref r:*hex-sin* ej))) rz
                                   10f0 br bg bb))))))))))
 
 (defun draw-omen-sky-3d (surf cx cy orbit zoom omen anim-phase)
@@ -585,12 +583,10 @@
                         (r:with-z-bias (surf 38f0)
                           (let ((rad (* +hex-rad+ 0.88f0)) (rz (+ z1 4f0)))
                             (dotimes (ei 6)
-                              (let* ((ej (mod (1+ ei) 6))
-                                     (a0 (* (/ pi 180.0) (- (* 60 ei) 30)))
-                                     (a1 (* (/ pi 180.0) (- (* 60 ej) 30))))
+                              (let ((ej (if (= ei 5) 0 (1+ ei))))
                                 (r:draw-line-3d surf *tex-cloth*
-                                                (+ wx (* rad (float (cos a0) 1f0))) (+ wy (* rad (float (sin a0) 1f0))) rz
-                                                (+ wx (* rad (float (cos a1) 1f0))) (+ wy (* rad (float (sin a1) 1f0))) rz
+                                                (+ wx (* rad (aref r:*hex-cos* ei))) (+ wy (* rad (aref r:*hex-sin* ei))) rz
+                                                (+ wx (* rad (aref r:*hex-cos* ej))) (+ wy (* rad (aref r:*hex-sin* ej))) rz
                                                 7f0 94 228 176))))))
 
                       ;; Crisp golden magnetic reticle ring around focused hex
@@ -598,12 +594,10 @@
                         (r:with-z-bias (surf 35f0)
                           (let ((rad (* +hex-rad+ 0.94f0)) (rz (+ z1 5f0)))
                             (dotimes (ei 6)
-                              (let* ((ej (mod (1+ ei) 6))
-                                     (a0 (* (/ pi 180.0) (- (* 60 ei) 30)))
-                                     (a1 (* (/ pi 180.0) (- (* 60 ej) 30))))
+                              (let ((ej (if (= ei 5) 0 (1+ ei))))
                                 (r:draw-line-3d surf *tex-cloth*
-                                                (+ wx (* rad (float (cos a0) 1f0))) (+ wy (* rad (float (sin a0) 1f0))) rz
-                                                (+ wx (* rad (float (cos a1) 1f0))) (+ wy (* rad (float (sin a1) 1f0))) rz
+                                                (+ wx (* rad (aref r:*hex-cos* ei))) (+ wy (* rad (aref r:*hex-sin* ei))) rz
+                                                (+ wx (* rad (aref r:*hex-cos* ej))) (+ wy (* rad (aref r:*hex-sin* ej))) rz
                                                 9f0 246 208 98)))))))))))
 
             ;; Walled Cities
@@ -720,10 +714,14 @@
              (cy (if duel-p (b:battle-duel-y bat) (* 0.35f0 (/ fy (float (max 1 cnt) 1f0)))))
              (ang (+ (float cam-orbit 1f0) (* (if duel-p 0.14f0 0.045f0) (sin (* anim-phase 0.55f0)))))
              (rad (* (if duel-p 350f0 535f0) (float cam-zoom 1f0)))
-             (ex (+ cx (* rad (sin ang))))
+             ;; Subtle PS2 impact camera shake on Siege Gate Breach or 1v1 Duel blade clash!
+             (shake (cond ((plusp (b:battle-breach-flash bat)) (* 11f0 (sin (* anim-phase 52f0))))
+                          ((and duel-p (> (abs (sin (* anim-phase 14f0))) 0.90f0)) (* 5f0 (cos (* anim-phase 48f0))))
+                          (t 0f0)))
+             (ex (+ cx (* rad (sin ang)) shake))
              (ey (+ cy (* rad (cos ang))))
-             (ez (* (if duel-p 220f0 345f0) (float cam-zoom 1f0))))
-        (r:look-at surf ex ey ez cx cy (+ base-z (if duel-p 28f0 24f0)) :width (if duel-p 0.96f0 1.12f0))))
+             (ez (+ (* (if duel-p 220f0 345f0) (float cam-zoom 1f0)) (* 0.5f0 shake))))
+        (r:look-at surf ex ey ez (+ cx (* 0.4f0 shake)) cy (+ base-z (if duel-p 28f0 24f0)) :width (if duel-p 0.96f0 1.12f0))))
     (multiple-value-bind (gr gg gb)
         (ecase season
           (:spring (values 144 160 108))

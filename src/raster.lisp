@@ -14,6 +14,7 @@
    :clear-surface :look-at :set-fog :project :pack-15bit
    :texture :make-texture :texture-id
    :with-corners :corner :polygon :sprite :streak
+   :*hex-cos* :*hex-sin*
    :draw-quad :draw-box :draw-hex-column :draw-cone :draw-line-3d))
 (in-package :defreign.raster)
 
@@ -74,8 +75,12 @@
     (%make-texture :id id :data v)))
 
 (defun set-fog (s r g b start depth)
-  (loop for val in (list r g b start depth) for i from 0
-        do (setf (aref (surface-fog s) i) (float val 1f0))))
+  (let ((f (surface-fog s)))
+    (setf (aref f 0) (float r 1f0)
+          (aref f 1) (float g 1f0)
+          (aref f 2) (float b 1f0)
+          (aref f 3) (float start 1f0)
+          (aref f 4) (float depth 1f0))))
 
 (declaim (type (simple-array fixnum (16)) *bayer*) (inline pack-15bit))
 (defparameter *bayer*
@@ -117,16 +122,18 @@
 
 (defun look-at (s ex ey ez tx ty tz &key (width 1.15f0))
   (let* ((v (surface-view s))
-         (dx (- tx ex)) (dy (- ty ey)) (dz (- tz ez))
+         (fex (float ex 1f0)) (fey (float ey 1f0)) (fez (float ez 1f0))
+         (dx (- (float tx 1f0) fex)) (dy (- (float ty 1f0) fey)) (dz (- (float tz 1f0) fez))
          (flat (max 1f0 (sqrt (+ (* dx dx) (* dy dy)))))
          (d (max 1f0 (sqrt (+ (* flat flat) (* dz dz)))))
          (fx (/ dx d)) (fy (/ dy d)) (fz (/ dz d))
          (rx (- (/ dy flat))) (ry (/ dx flat)))
-    (loop for val in (list ex ey ez fx fy fz rx ry 0f0) for i from 0
-          do (setf (aref v i) (float val 1f0)))
-    (setf (aref v 9) (float (- (* fz (/ dx flat))) 1f0)
-          (aref v 10) (float (- (* fz (/ dy flat))) 1f0)
-          (aref v 11) (float (/ flat d) 1f0)
+    (setf (aref v 0) fex (aref v 1) fey (aref v 2) fez
+          (aref v 3) fx  (aref v 4) fy  (aref v 5) fz
+          (aref v 6) rx  (aref v 7) ry  (aref v 8) 0f0
+          (aref v 9) (- (* fz (/ dx flat)))
+          (aref v 10) (- (* fz (/ dy flat)))
+          (aref v 11) (/ flat d)
           (surface-focal s) (/ (float (surface-w s) 1f0) (float width 1f0))
           (surface-centre s) (/ (float (surface-h s) 1f0) 2f0))
     s))
@@ -456,24 +463,35 @@
       (draw-quad s tex x0 y0 z0 x0 y1 z0 x0 y1 z1 x0 y0 z1 (max 0 (- r 16)) (max 0 (- g 16)) (max 0 (- b 14))))))
 
 (defun draw-cone (s tex cx cy z0 rad h r g b)
+  (declare (type surface s) (type fixnum r g b))
   (let* ((cx (float cx 1f0)) (cy (float cy 1f0)) (z0 (float z0 1f0))
          (rad (float rad 1f0)) (zt (+ z0 (float h 1f0)))
-         (pts (vector (cons (+ cx rad) cy) (cons cx (+ cy rad)) (cons (- cx rad) cy) (cons cx (- cy rad))))
-         (shades #(18 -8 -30 -12)))
-    (dotimes (i 4)
-      (let* ((p0 (aref pts i)) (p1 (aref pts (mod (1+ i) 4)))
-             (sh (aref shades i))
-             (rr (float (max 0 (min 255 (+ r sh))) 1f0))
-             (gg (float (max 0 (min 255 (+ g sh))) 1f0))
-             (bb (float (max 0 (min 255 (+ b sh))) 1f0)))
-        (with-corners (s)
-          (corner s (car p0) (cdr p0) z0 0f0 63.9f0 rr gg bb)
-          (corner s (car p1) (cdr p1) z0 63.9f0 63.9f0 rr gg bb)
-          (corner s cx cy zt 32f0 0f0 (min 255f0 (+ rr 22f0)) (min 255f0 (+ gg 20f0)) (min 255f0 (+ bb 16f0))))
-        (polygon s tex :mode :solid)))))
+         (px0 (+ cx rad)) (py0 cy)
+         (px1 cx)         (py1 (+ cy rad))
+         (px2 (- cx rad)) (py2 cy)
+         (px3 cx)         (py3 (- cy rad)))
+    (flet ((face (ax ay bx by sh)
+             (let ((rr (float (max 0 (min 255 (+ r sh))) 1f0))
+                   (gg (float (max 0 (min 255 (+ g sh))) 1f0))
+                   (bb (float (max 0 (min 255 (+ b sh))) 1f0)))
+               (with-corners (s)
+                 (corner s ax ay z0 0f0 63.9f0 rr gg bb)
+                 (corner s bx by z0 63.9f0 63.9f0 rr gg bb)
+                 (corner s cx cy zt 32f0 0f0 (min 255f0 (+ rr 22f0)) (min 255f0 (+ gg 20f0)) (min 255f0 (+ bb 16f0))))
+               (polygon s tex :mode :solid))))
+      (declare (inline face))
+      (face px0 py0 px1 py1 18)
+      (face px1 py1 px2 py2 -8)
+      (face px2 py2 px3 py3 -30)
+      (face px3 py3 px0 py0 -12))))
 
-(defparameter *hex-cos* (coerce (loop for i below 6 collect (float (cos (* (/ pi 180.0) (- (* 60 i) 30))) 1f0)) 'vector))
-(defparameter *hex-sin* (coerce (loop for i below 6 collect (float (sin (* (/ pi 180.0) (- (* 60 i) 30))) 1f0)) 'vector))
+(declaim (type (simple-array single-float (6)) *hex-cos* *hex-sin*))
+(defparameter *hex-cos*
+  (make-array 6 :element-type 'single-float
+              :initial-contents (loop for i below 6 collect (float (cos (* (/ pi 180.0) (- (* 60 i) 30))) 1f0))))
+(defparameter *hex-sin*
+  (make-array 6 :element-type 'single-float
+              :initial-contents (loop for i below 6 collect (float (sin (* (/ pi 180.0) (- (* 60 i) 30))) 1f0))))
 
 (defun draw-hex-column (s top-tex side-tex cx cy z0 z1 rad r g b &key (side-r 52) (side-g 60) (side-b 56))
   (let ((cx (float cx 1f0)) (cy (float cy 1f0)) (rad (float rad 1f0))
