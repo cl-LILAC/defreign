@@ -764,6 +764,20 @@
                           (> g-jade g-clear)
                           (>= (s:officer-loyalty off) 72)
                           cap)))))))
+
+      ;; 50. P59 All 10 Imperial Court Dilemmas Resolve Cleanly (:A & :B) Into Chronicle
+      (let* ((dcamp (s:make-campaign* :seed 20261224))
+             (ph (s:player-house dcamp))
+             (all-ok t))
+        (setf (s:house-coin ph) 2000)
+        (dolist (dil s::*court-dilemmas*)
+          (dolist (ch '(:a :b))
+            (setf (s:camp-dilemma dcamp) dil)
+            (let ((res (s:resolve-dilemma dcamp ch)))
+              (unless (and (stringp res) (null (s:camp-dilemma dcamp)))
+                (setf all-ok nil)))))
+        (check "All 10 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
+               (and (= (length s::*court-dilemmas*) 10) all-ok)))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
