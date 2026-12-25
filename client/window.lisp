@@ -119,6 +119,7 @@
    (modal-rects      :initform nil :accessor modal-rects)
    (footer-rects     :initform nil :accessor footer-rects)
    (drawer-toggle-rect :initform nil :accessor drawer-toggle-rect)
+   (tax-toggle-rect    :initform nil :accessor tax-toggle-rect)
    (focus-city-p :initform nil :accessor focus-city-p)
    (dirty-3d    :initform t :accessor dirty-3d)
    (last-render-ms :initform 0.0f0 :accessor last-render-ms))
@@ -371,6 +372,7 @@
                     (t nil)))
          (row (+ y 12)))
     (lacquer-box c x y w h)
+    (setf (tax-toggle-rect v) nil)
     (if both-p
         (let* ((tw (floor (- w 28) 2))
                (bx (+ x 14))
@@ -464,6 +466,23 @@
          (when gperk
            (put c (+ x 14) row +jade+ (format nil "Gov Perks: ~a" gperk))
            (incf row 20)))
+       ;; Interactive Per-City Governor Tribute Stance pill (clickable or [T] hotkey!)
+       (when (eql (s:city-house-id ct) (s:house-id (s:player-house camp)))
+         (let* ((tr (s:city-tax-rate ct))
+                (tbg (case tr (:heavy #x331d19ff) (:light #x172b24ff) (t #x1c2222ff)))
+                (tfg (case tr (:heavy +bad+) (:light +ok+) (t +gold+)))
+                (tlbl (case tr
+                        (:heavy "[T] Tribute: Heavy (+7C -2Loy)")
+                        (:light "[T] Tribute: Light (+4G +2Loy)")
+                        (t      "[T] Tribute: Standard (Cycle)"))))
+           (canvas-fill-rect c (+ x 14) row (- w 28) 24 tbg)
+           (canvas-fill-rect c (+ x 14) row (- w 28) 1 +border+)
+           (canvas-fill-rect c (+ x 14) (+ row 23) (- w 28) 1 +border+)
+           (canvas-fill-rect c (+ x 14) row 1 24 +border+)
+           (canvas-fill-rect c (+ x w -15) row 1 24 +border+)
+           (put c (+ x 20) (+ row 4) tfg tlbl)
+           (setf (tax-toggle-rect v) (list (+ x 14) row (+ x w -14) (+ row 24) (s:city-id ct)))
+           (incf row 28)))
        (put c (+ x 14) row +muted+ "City & Commandery Queue:") (incf row 20)
        (if (s:city-queue ct)
            (dolist (qi (subseq (s:city-queue ct) 0 (min 3 (length (s:city-queue ct)))))
@@ -3319,6 +3338,20 @@
                     (if (focus-city-p v)
                         (format nil "Focused Walled City: ~a · [L] City Wheel · [F] Switch to Banner" (s:city-name ct))
                         (format nil "Focused Garrisoned Banner: ~a · [L] Army Wheel · [F] Switch to City" (s:army-name a)))))))
+         (:tax
+          (let ((ct (s:city-at camp (cur-q v) (cur-r v)))
+                (pid (s:house-id (s:player-house camp))))
+            (when (and ct (eql (s:city-house-id ct) pid))
+              (let ((nr (s:cycle-city-tax-rate camp (s:city-id ct))))
+                (au:play-sfx :coin)
+                (setf (status-line v)
+                      (format nil "~a Tribute set to ~a (~a)."
+                              (s:city-name ct)
+                              (string-capitalize (symbol-name nr))
+                              (case nr
+                                (:heavy "+7 Coin/T, -2 Gov Loyalty/T")
+                                (:light "+4 Grain/T, -2 Coin/T, +2 Gov Loyalty/T")
+                                (t "balanced standard yields"))))))))
          (:a
           (let ((a (s:army-at camp (cur-q v) (cur-r v))))
             (cond
@@ -3351,6 +3384,7 @@
       (110 :new-game)
       (103 :gov)
       (102 :toggle-focus)
+      (116 :tax)
       (109 :mute) (118 :snap) (#xffc2 :save) (#xffc3 :save-menu) (#xffc6 :load)
       (48 :jump-0) (49 :jump-1) (50 :jump-2) (51 :jump-3) (52 :jump-4) (53 :jump-5) (54 :jump-6))))
 
@@ -3449,6 +3483,13 @@
          (au:play-sfx :click)
          (ui-invalidate v)
          t))
+      ;; Left click on City Drawer [T] Tribute Stance Pill!
+      ((and (eql state 1) (member button '(272 1)) (eq (view-mode v) :overland)
+            (tax-toggle-rect v)
+            (let ((r (tax-toggle-rect v)))
+              (and (<= (first r) sx (third r)) (<= (second r) sy (fourth r)))))
+       (handle-action v :tax)
+       t)
       ;; Left click on top-right Resource Bar opens Empire Victory & Standing Ledger!
       ((and (eql state 1) (member button '(272 1)) (eq (view-mode v) :overland)
             (<= (+ (vp-x v) (floor (vp-w v) 2)) sx (+ (vp-x v) (vp-w v) -8))
