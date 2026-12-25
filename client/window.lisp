@@ -64,6 +64,7 @@
    (replay-ticks :initform 0 :accessor replay-ticks)
    (chronicle-filter :initform 0 :accessor chronicle-filter) ; 0=All 1=Wars/Duels 2=Cities/Wonders 3=Decrees/Archives
    (canon-lane-filter :initform 0 :accessor canon-lane-filter) ; 0=All 1=Martial 2=Civic 3=Statecraft 4=Omen
+   (help-page   :initform 0 :accessor help-page)
    (inspect-idx :initform 0 :accessor inspect-idx)
    (queue-idx   :initform 0 :accessor queue-idx)
    (active-clash :initform nil :accessor active-clash)
@@ -924,12 +925,18 @@
          ;; Live 3D Sculpted Rival Warlord Bust & Cultural Dossier Card!
          (let ((sel-h (and (plusp cnt) (nth sel items))))
            (when sel-h
-             (let* ((cw-card 322) (ch-card 314)
+             (let* ((cw-card 330) (ch-card 352)
                     (cx-card (+ bx bw (- cw-card) -18))
                     (cy-card (+ by 76))
                     (cdef (d:find-culture (s:house-culture-id sel-h)))
                     (tr (s:house-treaty-with camp pid (s:house-id sel-h)))
                     (r-off (first (s:house-officers camp (s:house-id sel-h))))
+                    (rpwr (s:house-military-power camp (s:house-id sel-h)))
+                    (mpwr (s:house-military-power camp pid))
+                    (tlist (and r-off (s:officer-traits r-off)))
+                    (trait-str (if tlist
+                                   (format nil "~{~a~^, ~}" (mapcar (lambda (tk) (string-capitalize (substitute #\Space #\- (symbol-name tk)))) tlist))
+                                   "None"))
                     (quote-txt
                       (cond
                         ((eq tr :vassal) "\"We kneel beneath your Imperial Seal.\"")
@@ -952,23 +959,31 @@
                    (upload-surface (surf-bust v) (stage-bust-foe v)))
                  (canvas-fill-rect c (+ cx-card 14) (+ cy-card 16) 98 108 #x0a0f0eff)
                  (blit-nearest c (stage-bust-foe v) (surf-bust v) (+ cx-card 16) (+ cy-card 18) 94 104))
-               (put c (+ cx-card 120) (+ cy-card 20) +gold+ (s:house-name sel-h))
-               (put c (+ cx-card 120) (+ cy-card 42) +jade+ (d:culture-name cdef))
-               (put c (+ cx-card 120) (+ cy-card 64) +ink+
+               (put c (+ cx-card 120) (+ cy-card 18) +gold+ (s:house-name sel-h))
+               (put c (+ cx-card 120) (+ cy-card 38) +jade+ (d:culture-name cdef))
+               (put c (+ cx-card 120) (+ cy-card 58) +ink+
                     (format nil "Form: ~a" (d:formation-name (d:find-formation (d:culture-formation cdef)))))
-               (put c (+ cx-card 120) (+ cy-card 86) (ecase tr (:war +bad+) (:alliance +ok+) (:trade +gold+) (:vassal +jade+) (:peace +muted+))
+               (put c (+ cx-card 120) (+ cy-card 78) (ecase tr (:war +bad+) (:alliance +ok+) (:trade +gold+) (:vassal +jade+) (:peace +muted+))
                     (format nil "Treaty: ~a" (string-upcase (symbol-name tr))))
-               (put c (+ cx-card 120) (+ cy-card 108) +muted+
+               (put c (+ cx-card 120) (+ cy-card 98) (cond ((> mpwr (* 1.25 rpwr)) +ok+) ((> rpwr (* 1.25 mpwr)) +bad+) (t +gold+))
+                    (format nil "Power: ~d (You ~d)" rpwr mpwr))
+               (put c (+ cx-card 120) (+ cy-card 116) +muted+
                     (format nil "Techs: ~d · Score ~d" (length (s:house-techs sel-h)) (s:house-score camp sel-h)))
-               (let ((qy (+ cy-card 138)))
-                 (dolist (ln (wrap-text quote-txt 34))
+               (when r-off
+                 (put c (+ cx-card 16) (+ cy-card 136) +gold+
+                      (format nil "Warlord: ~a (V~d G~d)" (s:officer-name r-off) (s:officer-val r-off) (s:officer-gui r-off)))
+                 (put c (+ cx-card 16) (+ cy-card 155) +jade+
+                      (format nil "Traits: ~a" (if (> (length trait-str) 28) (subseq trait-str 0 28) trait-str))))
+               (let ((qy (+ cy-card 178)))
+                 (dolist (ln (wrap-text quote-txt 35))
                    (put c (+ cx-card 16) qy +ink+ ln)
-                   (incf qy 20)))
-               (put c (+ cx-card 16) (+ cy-card 208) +jade+ "[G] Silk Gift (-80C -> Upgrade)")
-               (put c (+ cx-card 16) (+ cy-card 228) +ok+   "[C] Propose Alliance (-120C)")
-               (put c (+ cx-card 16) (+ cy-card 248) +gold+ "[R] Demand Tribute (+100C)")
-               (put c (+ cx-card 16) (+ cy-card 268) +gold+ "[L] Demand Vassal (if <=1 City)")
-               (put c (+ cx-card 16) (+ cy-card 288) +muted+ "[A] Cycle · [X] Toggle War/Peace")))))
+                   (incf qy 19)))
+               (canvas-fill-rect c (+ cx-card 16) (+ cy-card 232) (- cw-card 32) 1 +inner+)
+               (put c (+ cx-card 16) (+ cy-card 242) +jade+ "[G] Silk Gift (-80C -> Upgrade)")
+               (put c (+ cx-card 16) (+ cy-card 262) +ok+   "[C] Propose Alliance (-120C)")
+               (put c (+ cx-card 16) (+ cy-card 282) +gold+ "[R] Demand Tribute (+100C)")
+               (put c (+ cx-card 16) (+ cy-card 302) +gold+ "[L] Demand Vassal (if <=1 City)")
+               (put c (+ cx-card 16) (+ cy-card 322) +muted+ "[A] Cycle · [X] Toggle War/Peace")))))
         (4 ;; COMMANDERY CITIES, 4 VICTORY PATHS & CONTINENTAL POWER RANKINGS CARD
          (let* ((all-c (max 1 (length (s:camp-cities camp))))
                 (my-c (length items))
@@ -1505,31 +1520,55 @@
                (incf ry 20))))
          (put c (+ bx 20) (+ by bh -30) +gold+ "[A / Space / Enter] Continue Campaign")))
       (:help
-       (let* ((bw (min (- w 52) 820)) (bh (min (- h 108) 440))
+       (let* ((bw (min (- w 52) 840)) (bh (min (- h 108) 454))
               (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2)))
-              (ry (+ by 48)))
+              (pg (mod (help-page v) 2))
+              (ry (+ by 50)))
          (lacquer-box c bx by bw bh #x0e1413f6)
          (canvas-fill-rect c (+ bx 4) (+ by 4) (- bw 8) 3 +gold+)
-         (put c (+ bx 18) (+ by 14) +gold+ "DEFREIGN FIELD MANUAL · CONTROLS & STRATEGY")
-         (put c (+ bx 20) ry +jade+ "GAMEPAD (Zero-C evdev)               KEYBOARD & HYBRID MOUSE") (incf ry 24)
-         (dolist (row '("Left Stick   Glide 3D Camera         WASD / Arrows  Glide 3D Camera · 1-4 Jump City · 0 Capital"
-                        "Right Stick  Orbit / Tilt Camera     [ / ] Orbit · - / = Tilt · Z/C or Wheel Zoom"
-                        "LB / RB      Cycle Action Queue      Q / E          Cycle Action Queue"
-                        "LT           Circular Command Wheel  L              Circular Command Wheel"
-                        "RT           Cycle 6 Tactical Lenses R              Cycle Lenses / Rush-Buy in City Queue"
-                        "A / B        Confirm / Cancel        Space / Esc    Confirm / Battle Freeze-Frame Pause · Mouse Click"
-                        "X            Inspect Lisp S-Expr     X              Inspect & Hot-Reload Lisp Doctrines"
-                        "Y            6-Tab Empire Ledger     Y / Tab        Canon, Archives, Court [G/L], Diplomacy, Replay"
-                        "Start        End WeGo Season         Enter          End WeGo · N New Campaign · M Mute · V Snap"
-                        "Select       PS1 Vertex Snap         F5 / F6 / F9   Quick-Save · 5-Slot Save Archive · Quick-Load"))
-           (put c (+ bx 20) ry +ink+ row)
-           (incf ry 22))
-         (incf ry 10)
-         (put c (+ bx 20) ry +gold+ "STRATEGIC PILLARS:") (incf ry 22)
-         (put c (+ bx 20) ry +muted+ "- Cut enemy Grain Supply Tethers to starve Banner Morale; Winter freezes rivers crossable!") (incf ry 20)
-         (put c (+ bx 20) ry +muted+ "- Match Formations in War Council (+18% counter) & watch Valor-driven 1v1 Officer Duels!") (incf ry 20)
-         (put c (+ bx 20) ry +muted+ "- Win via Hegemony (65%), Mandate Wonder (12 seasons), Lost Archive Ascendancy, or Year 40 Score.")
-         (put c (+ bx 18) (+ by bh -28) +gold+ "[H / ? / B / Esc] Return to 3D Campaign")))
+         (put c (+ bx 18) (+ by 14) +gold+
+              (if (zerop pg)
+                  "DEFREIGN FIELD MANUAL (1/2) · CONTROLS & HOTKEYS"
+                  "DEFREIGN FIELD MANUAL (2/2) · WARFARE, RITUALS & STATECRAFT"))
+         (if (zerop pg)
+             (progn
+               (put c (+ bx 20) ry +jade+ "GAMEPAD (Zero-C evdev)               KEYBOARD & HYBRID MOUSE") (incf ry 24)
+               (dolist (row '("Left Stick   Glide 3D Camera         WASD / Arrows  Glide 3D Camera · 1-4 Jump City · 0 Capital"
+                              "Right Stick  Orbit / Tilt Camera     [ / ] Orbit · - / = Tilt · Z/C or Wheel Zoom"
+                              "LB / RB      Cycle Action Queue      Q / E          Cycle Action Queue (Besieged & Cut First)"
+                              "LT           Circular Command Wheel  L              Circular Command Wheel / Lt / Demand Vassal"
+                              "RT           Cycle 6 Tactical Lenses R              Lenses / Rush-Buy / Demand Tribute"
+                              "A / B        Confirm / Cancel        Space / Esc    Confirm / Battle Freeze-Pause · Mouse Click"
+                              "X            Inspect Lisp S-Expr     X              Inspect & Hot-Reload Lisp · Lane/Chronicle Filter"
+                              "Y            6-Tab Empire Ledger     Y / Tab        Canon, Archives [G Radar], Court [G/C/L], Diplomacy"
+                              "Start        End WeGo Season         Enter          End WeGo · N New Campaign · M Mute · V Snap"
+                              "Select       PS1 Vertex Snap         F5 / F6 / F9   Quick-Save · 5-Slot Archive · Quick-Load"))
+                 (put c (+ bx 20) ry +ink+ row)
+                 (incf ry 22))
+               (incf ry 10)
+               (put c (+ bx 20) ry +gold+ "QUICK TIPS:") (incf ry 22)
+               (put c (+ bx 20) ry +muted+ "- On Archives tab press [G] for Monolith Radar; on Court tab press [G] on Captives to Interrogate!") (incf ry 20)
+               (put c (+ bx 20) ry +muted+ "- On Diplomacy tab press [G] Silk Gift (-80C), [C] Alliance (-120C), [R] Tribute (+100C), [L] Vassal."))
+             (progn
+               (put c (+ bx 20) ry +gold+ "FORMATION COUNTER-TRIANGLE (+18% Attack & Morale Advantage in War Council):") (incf ry 24)
+               (put c (+ bx 24) ry +jade+ "MAIN LINE:   Crane Wing  >  Iron Wedge  >  Tortoise Wall  >  Crane Wing") (incf ry 22)
+               (put c (+ bx 24) ry +jade+ "MANEUVER:    Crescent    >  Fish Scale  >  River Ambush   >  Crescent") (incf ry 28)
+               (put c (+ bx 20) ry +gold+ "4 PREPARED BATTLE RITUALS (Channeled by Astrologer / Arch-Diviner Lieutenants):") (incf ry 24)
+               (dolist (rl '("- Wind-Fire:   Crimson gale scorches enemy frontline & amplifies ranged volleys."
+                             "- Freeze-Ford: Glacial frost shards chill attackers & slow cavalry charges."
+                             "- Soothe-Panic: Golden-jade rally pillars restore allied Banner Morale mid-clash."
+                             "- Battle-Fog:  Celadon ink-wash mist shields squads from enemy archers & bombards."))
+                 (put c (+ bx 24) ry +ink+ rl)
+                 (incf ry 20))
+               (incf ry 10)
+               (put c (+ bx 20) ry +gold+ "LOGISTICS, OMENS & 4 VICTORY PATHS:") (incf ry 22)
+               (dolist (sl '("- Supply Raiding: Stand a Banner on an orange enemy tether (:supply lens) for +35 Grain & -10 Morale!"
+                             "- Bronze Astrolabe: Forecasts next season's Celestial Omen 1 turn early in HUD & Dispatch."
+                             "- Allied Relief: Sworn Allies & Vassals share scouting vision and march to relieve your besieged cities."
+                             "- Victory: Hegemony (65% Cities) · Mandate Wonder (12 Seasons) · Lost Archive Ascendancy · Year 40 Score."))
+                 (put c (+ bx 24) ry +muted+ sl)
+                 (incf ry 20))))
+         (put c (+ bx 18) (+ by bh -28) +gold+ "[Left/Right or A/D] Switch Page  ·  [H / ? / B / Esc] Return to 3D Campaign")))
       (:victory
        (let* ((ph (s:player-house camp))
               (hof (or (hof-entries v)
@@ -1988,8 +2027,12 @@
                          (view-mode v) :battle-result
                          (dirty-3d v) t)))))))
       (:help
-       (when (member act '(:b :help :a))
-         (setf (view-mode v) :overland)))
+       (cond
+         ((member act '(:left :right :lb :rb))
+          (setf (help-page v) (mod (1+ (help-page v)) 2))
+          (au:play-sfx :scroll))
+         ((member act '(:b :help :a))
+          (setf (view-mode v) :overland))))
       (:victory
        (case act
          ((:a :b) (setf (view-mode v) :overland (dirty-3d v) t))

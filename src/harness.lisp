@@ -197,10 +197,28 @@
         (when (and omen-next (not (eq (s:house-active-tech ph) :crown-of-silent-star)))
           (s:set-active-research camp pid (d:tech-id omen-next)))))
 
-    ;; 3. Handle Captives
-    (dolist (cap-off (s:house-captives camp pid))
-      (s:resolve-captive camp (s:officer-id cap-off)
-                         (if (> (s:officer-cmd cap-off) 72) :recruit :ransom)))
+    ;; 3. Handle Captives (Interrogate for Lost Archives when Scholar/Tech ready, else Recruit/Ransom!)
+    (let ((can-int (or (s:house-has-tech-p ph :scholar-interrogation)
+                       (some (lambda (o) (and (null (s:officer-captive-by o)) (>= (s:officer-gui o) 75)))
+                             (s:house-officers camp pid)))))
+      (dolist (cap-off (s:house-captives camp pid))
+        (cond
+          ((and can-int (< (length (s:house-discovered-archives ph)) 9))
+           (s:resolve-captive camp (s:officer-id cap-off) :interrogate))
+          ((> (s:officer-cmd cap-off) 72)
+           (s:resolve-captive camp (s:officer-id cap-off) :recruit))
+          (t
+           (s:resolve-captive camp (s:officer-id cap-off) :ransom)))))
+
+    ;; 3b. Active Diplomacy: Demand Tribute from Vassals & Forge Alliance with rich Trade partners!
+    (when (zerop (mod (s:camp-turn camp) 6))
+      (dolist (rh (s:camp-houses camp))
+        (unless (s:house-player-p rh)
+          (let ((tr (s:house-treaty-with camp pid (s:house-id rh))))
+            (cond
+              ((eq tr :vassal) (s:demand-tribute camp (s:house-id rh)))
+              ((and (eq tr :trade) (>= (s:house-coin ph) 240))
+               (s:propose-alliance camp (s:house-id rh))))))))
 
     ;; 4. Direct Banner Armies: intercept threats near player cities first, then Monoliths or rival cities
     (let* ((threat-city

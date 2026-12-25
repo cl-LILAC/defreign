@@ -685,6 +685,17 @@
             (check "Bronze Astrolabe forecasts next Celestial Omen accurately & persists in v2 save"
                    (and can-p
                         (eq (s:camp-omen rc) pred)
-                        (some (lambda (ln) (search "ASTROLABE FORECAST" ln)) (s:camp-dispatch rc))))))))))))))
+                        (some (lambda (ln) (search "ASTROLABE FORECAST" ln)) (s:camp-dispatch rc)))))))
+
+      ;; 45. P52 House Military Power Scaling for Diplomacy Dossier
+      (let* ((pcamp (s:make-campaign* :seed 20261224))
+             (pid (s:house-id (s:player-house pcamp)))
+             (p0 (s:house-military-power pcamp pid))
+             (ban (find :banner (s:house-armies pcamp pid) :key #'s:army-kind)))
+        (setf (s:army-squads ban) '(:bastion-pike :bombard :fire-lancer :dragoon :arch-diviner))
+        (let ((p1 (s:house-military-power pcamp pid)))
+          (check "house-military-power sums Banner combat power & scales cleanly with Era 4 squads"
+                 (and (plusp p0) (> p1 (* p0 2)))))))
+      ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
