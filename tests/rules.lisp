@@ -1221,6 +1221,13 @@
                         (>= (- (s:house-coin ph) coin-pre) 155)
                         (member rid (s:house-relics ph))
                         (some (lambda (e) (search "DYNASTY FALLEN!" (fourth e))) (s:camp-chronicle pcamp)))))))
+
+      ;; 70. P117 Full-Spectrum 3D Visual & Zero-GC Regression Gate (4 Seasons x 6 Lenses + 4 Arenas + 4 Cultural Busts)
+      (let ((vg (defreign.harness:run-visual-regression-gate)))
+        (check "Full-spectrum 3D gate passes at 0 B/frame across all 4 seasons, 6 lenses, 4 arenas & 4 distinct cultural busts"
+               (and (getf vg :ok)
+                    (zerop (getf vg :max-bytes))
+                    (= (getf vg :distinct-busts) 4))))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
