@@ -1256,7 +1256,7 @@
                  (lbtn (+ cx-card 168) (+ cy-card 354) 148 26 "[X] Court Relics" #x1b2624ee +jade+ :x)
                  (lbtn (+ cx-card 14)  (+ cy-card 386) 302 26 "[G] Locate Nearest Ancient Monolith" #x2d2416ee +gold+ :gov))))))
         (2 ;; MORTAL COURT & CAPTIVES
-         (put c (+ bx 18) ry +jade+ "Court · [A] Stipend · [C] Command Gen · [G] Gov · [L] Lt · [X] Relic/Ransom · [R] Execute")
+         (put c (+ bx 18) ry +jade+ "Court · [A] Stipend · [C] Gen · [G] Gov · [L] Lt · [T] Oath Banquet (-60C) · [X] Relic/Ransom")
          (incf ry 28)
          (if (null items)
              (put c (+ bx 22) ry +muted+ "No officers in court.")
@@ -1336,15 +1336,15 @@
                (put c (+ cx-card 16) (+ cy-card 224) (if oath-names +gold+ +muted+)
                     (if oath-names
                         (format nil "Sworn Oath: ~{~a~^, ~}" oath-names)
-                        "Sworn Oath: None (Win paired)"))
-               (canvas-fill-rect c (+ cx-card 14) (+ cy-card 248) (- cw-card 28) 1 +inner+)
-               ;; Clickable Court Officer / Captive Action Buttons (P101)
+                        "Sworn Oath: None ([T] Banquet -60C)"))
+               (brass-divider c (+ cx-card 14) (+ cy-card 246) (- cw-card 28))
+               ;; Clickable Court Officer / Captive Action Buttons (P101 + P152 Peach-Garden Oath!)
                (flet ((cbtn (bx0 by0 bw0 lbl bg fg act)
                         (canvas-fill-rect c bx0 by0 bw0 24 bg)
-                        (canvas-fill-rect c bx0 by0 bw0 1 +inner+)
-                        (canvas-fill-rect c bx0 (+ by0 23) bw0 1 +inner+)
-                        (canvas-fill-rect c bx0 by0 1 24 +inner+)
-                        (canvas-fill-rect c (+ bx0 bw0 -1) by0 1 24 +inner+)
+                        (canvas-fill-rect c bx0 by0 bw0 1 +bronze-hi+)
+                        (canvas-fill-rect c bx0 (+ by0 23) bw0 1 +bronze-lo+)
+                        (canvas-fill-rect c bx0 by0 1 24 +bronze-hi+)
+                        (canvas-fill-rect c (+ bx0 bw0 -1) by0 1 24 +bronze-lo+)
                         (put c (+ bx0 8) (+ by0 4) fg lbl)
                         (push (list bx0 by0 (+ bx0 bw0) (+ by0 24) act) rrects)))
                  (if (s:officer-captive-by sel-o)
@@ -1358,7 +1358,8 @@
                        (cbtn (+ cx-card 152) (+ cy-card 258) 132 "[X] Equip Relic" #x1b2624ee +jade+ :x)
                        (cbtn (+ cx-card 14)  (+ cy-card 290) 130 "[C] Banner Gen"  #x1a2d28ee +gold+ :zoom-out)
                        (cbtn (+ cx-card 152) (+ cy-card 290) 132 "[G] Appoint Gov" #x1a2d28ee +jade+ :gov)
-                       (cbtn (+ cx-card 14)  (+ cy-card 322) 270 "[L] Assign Banner Lieutenant" #x1a2624ee +ink+ :lt))))))))
+                       (cbtn (+ cx-card 14)  (+ cy-card 322) 130 "[L] Banner Lt"   #x1a2624ee +ink+  :lt)
+                       (cbtn (+ cx-card 152) (+ cy-card 322) 132 "[T] Oath (-60C)" #x331c18ee +gold+ :tax))))))))
         (3 ;; DIPLOMACY (CIV II TREATIES + LIVE 3D RIVAL WARLORD BUST DOSSIER!)
          (put c (+ bx 18) ry +jade+ "Rival Houses · [A] Cycle Treaty · [G] Silk Gift (-80C) · [X] War/Peace · [L] Demand Vassal")
          (incf ry 30)
@@ -3554,13 +3555,23 @@
                           (setf (status-line v) (format nil "Forged Imperial Alliance with ~a (-120C)!" (s:house-name cur))))
                    (setf (status-line v) "Alliance requires 120 Coin + Trade Pact (or Bamboo-Slip Envoys tech).")))))
            (:tax
-            (when (and (= tab 3) cur)
-              (multiple-value-bind (st msg) (s:dispatch-spy-rumor camp (s:house-id cur))
-                (if st
-                    (progn
-                      (au:play-sfx (case st (:defected :oath) (:subverted :scroll) (t :click)))
-                      (setf (dirty-3d v) t (bust-foe-for v) nil (status-line v) msg))
-                    (setf (status-line v) "Spy Intrigue requires 90 Coin and a Rival House with cities.")))))
+            (cond
+              ((and (= tab 2) cur)
+               (multiple-value-bind (partner msg) (s:host-oath-banquet camp (s:officer-id cur))
+                 (if partner
+                     (progn
+                       (au:play-sfx :oath)
+                       (setf (bust-for v) nil (status-line v) msg))
+                     (progn
+                       (au:play-sfx :click)
+                       (setf (status-line v) msg)))))
+              ((and (= tab 3) cur)
+               (multiple-value-bind (st msg) (s:dispatch-spy-rumor camp (s:house-id cur))
+                 (if st
+                     (progn
+                       (au:play-sfx (case st (:defected :oath) (:subverted :scroll) (t :click)))
+                       (setf (dirty-3d v) t (bust-foe-for v) nil (status-line v) msg))
+                     (setf (status-line v) "Spy Intrigue requires 90 Coin and a Rival House with cities."))))))
            (:gov
             (cond
               ((= tab 1)

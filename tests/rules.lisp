@@ -1523,4 +1523,25 @@
                         (= (s:house-lore ph) (+ l0 15))
                         (= (s:officer-wins gen) (1+ w0))))))))))
 
+(let* ((camp (s:make-campaign* :seed 15201))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph)))
+  (s:found-city camp (s:army-id (find :settler (s:house-armies camp pid) :key #'s:army-kind)))
+  (let* ((offs (s:house-officers camp pid))
+         (o1 (first offs))
+         (o2 (second offs)))
+    (setf (s:house-coin ph) 200
+          (s:officer-loyalty o1) 82
+          (s:officer-loyalty o2) 84)
+    (let ((c0 (s:house-coin ph))
+          (l1 (s:officer-loyalty o1)))
+      (multiple-value-bind (partner msg) (s:host-oath-banquet camp (s:officer-id o1))
+        (check "Peach-Garden Sworn Oath Banquet spends 60C, links Oath Brothers, boosts Loyalty & logs Chronicle"
+               (and partner (stringp msg)
+                    (= (s:house-coin ph) (- c0 60))
+                    (member (s:officer-id partner) (s:officer-oath-ids o1))
+                    (member (s:officer-id o1) (s:officer-oath-ids partner))
+                    (= (s:officer-loyalty o1) (min 100 (+ l1 6)))
+                    (some (lambda (e) (search "SWORN OATH!" (fourth e))) (s:camp-chronicle camp))))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
