@@ -1166,17 +1166,48 @@
                                        (max my (- (+ my (* cr pxh)) pxh))
                                        (* 3 pxw) (* 3 pxh) (if mine #x9a3a2eff #x3a5b8cff))
                      (canvas-fill-rect c (+ mx (* cq pxw)) (+ my (* cr pxh)) pxw pxh (if mine +gold+ +ink+))))
-                 (put c rx (+ my (* mh pxh) 14) +gold+
-                      (format nil "SNAPSHOT ~d / ~d  ·  Year ~d ~a"
-                              (1+ ridx) nsnaps (first snap) (d:season-label (second snap))))
-                 (put c rx (+ my (* mh pxh) 38) +jade+
-                      (format nil "Empire Cities: ~d / ~d Total across Continent" my-cnt tot-cnt))
-                 (paint-bar c rx (+ my (* mh pxh) 62) (- map-col-w 12) 12
-                            (if (> nsnaps 1) (floor (* 100 ridx) (1- nsnaps)) 100) +gold+)
-                 (put c rx (+ my (* mh pxh) 84) (if (replay-playing-p v) +ok+ +muted+)
+                 (put c rx (+ my (* mh pxh) 10) +gold+
+                      (format nil "SNAPSHOT ~d/~d · Year ~d ~a (~d/~d Cities)"
+                              (1+ ridx) nsnaps (first snap) (d:season-label (second snap)) my-cnt tot-cnt))
+                 ;; Civ II-Style Empire Expansion Sparkline Chart (Player Gold vs Leading Rival Azure!)
+                 (let* ((gx rx) (gy (+ my (* mh pxh) 30)) (gw (- map-col-w 12)) (gh 52)
+                        (max-c (max 4 (loop for sn in snaps
+                                            maximize (let ((mc 0) (rc-tab nil))
+                                                       (dolist (cs (third sn))
+                                                         (let ((hid (third cs)))
+                                                           (if (eql hid pid)
+                                                               (incf mc)
+                                                               (let ((cell (assoc hid rc-tab)))
+                                                                 (if cell (incf (cdr cell)) (push (cons hid 1) rc-tab))))))
+                                                       (max mc (loop for p in rc-tab maximize (cdr p))))))))
+                   (canvas-fill-rect c gx gy gw gh #x0a100fff)
+                   (canvas-fill-rect c gx gy gw 1 +border+)
+                   (canvas-fill-rect c gx (+ gy gh -1) gw 1 +border+)
+                   (canvas-fill-rect c gx gy 1 gh +border+)
+                   (canvas-fill-rect c (+ gx gw -1) gy 1 gh +border+)
+                   (when (> nsnaps 0)
+                     (let ((bar-w (max 2 (floor (- gw 8) (max 1 nsnaps)))))
+                       (loop for sn in snaps for si from 0 do
+                         (let ((mc 0) (rc-tab nil))
+                           (dolist (cs (third sn))
+                             (let ((hid (third cs)))
+                               (if (eql hid pid)
+                                   (incf mc)
+                                   (let ((cell (assoc hid rc-tab)))
+                                     (if cell (incf (cdr cell)) (push (cons hid 1) rc-tab))))))
+                           (let* ((rmax (loop for p in rc-tab maximize (cdr p)))
+                                  (bx-i (+ gx 4 (if (> nsnaps 1) (floor (* si (- gw 14)) (1- nsnaps)) 0)))
+                                  (tw (max 2 (min 5 (floor bar-w 2))))
+                                  (mh-i (max 2 (floor (* mc (- gh 8)) max-c)))
+                                  (rh-i (max 2 (floor (* rmax (- gh 8)) max-c))))
+                             (canvas-fill-rect c bx-i (+ gy gh -4 (- mh-i)) tw mh-i +gold+)
+                             (canvas-fill-rect c (+ bx-i tw 1) (+ gy gh -4 (- rh-i)) tw rh-i #x5a8cc4ff)
+                             (when (= si ridx)
+                               (canvas-fill-rect c (- bx-i 1) (+ gy 2) 1 (- gh 4) +ink+))))))))
+                 (put c rx (+ my (* mh pxh) 88) (if (replay-playing-p v) +ok+ +muted+)
                       (if (replay-playing-p v)
-                          "[PLAYING] Space/A to Pause · Left/Right Step"
-                          "[PAUSED]  Space/A to Auto-Play Timeline"))))))))
+                          "[PLAY] Space:Pause · Left/Right · [R] Export"
+                          "[PAUSE] Space:Play · Left/Right · [R] Export"))))))))
       (setf (ledger-row-rects v) rrects))
     (put c (+ bx 18) (+ by bh -26) +muted+ "[Q/E or LB/RB] Switch Tab · [W/S] Move · [A/D] Scrub/Confirm · [X] Alt · [B/Esc] Close")))
 
@@ -2414,7 +2445,12 @@
                            (setf (status-line v) (format nil "DEFIANCE! ~a declared WAR in answer to your tribute demand!" (s:house-name cur))))
                  (:refused (au:play-sfx :click)
                            (setf (status-line v) (format nil "~a scornfully refused your tribute demand (outnumber their cities first)." (s:house-name cur))))
-                 (t        (setf (status-line v) "Cannot demand tribute from warring foes or sworn Allies."))))))
+                 (t        (setf (status-line v) "Cannot demand tribute from warring foes or sworn Allies."))))
+              ((= tab 5)
+               (let ((p (merge-pathnames (format nil "annals-Y~d.txt" (s:camp-year camp)) (data-dir))))
+                 (s:export-dynasty-annals camp p)
+                 (au:play-sfx :scroll)
+                 (setf (status-line v) (format nil "Exported Imperial Annals Scroll -> ~a" (namestring p)))))))
            (:lt
             (cond
               ((and (= tab 2) cur (null (s:officer-captive-by cur)))

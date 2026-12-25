@@ -960,6 +960,18 @@
                     (string= (s:officer-epithet o-gov)   "Grand Chancellor")
                     (string= (s:officer-epithet o-ast)   "Imperial Star-Seer")
                     (string= (s:officer-epithet o-cap)   "Prisoner of War"))))
+
+      ;; 61. P81 Imperial Annals Scroll Plain-Text Export
+      (let* ((acamp (s:make-campaign* :seed 20261224))
+             (apath "build/test-annals.txt"))
+        (s:found-city acamp (s:army-id (find :settler (s:house-armies acamp (s:house-id (s:player-house acamp))) :key #'s:army-kind)))
+        (dotimes (i 6) (s:end-turn-wego acamp))
+        (s:export-dynasty-annals acamp apath)
+        (let ((txt (with-open-file (in apath) (let ((s (make-string (file-length in)))) (read-sequence s in) s))))
+          (check "export-dynasty-annals writes formatted Power Rankings, Officers & Chronicle Scroll"
+                 (and (search "IMPERIAL ANNALS OF" txt)
+                      (search "CONTINENTAL POWER RANKINGS:" txt)
+                      (search "DYNASTY CHRONICLE" txt)))))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
