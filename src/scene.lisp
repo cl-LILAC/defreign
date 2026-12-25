@@ -54,6 +54,7 @@
 ;;; ==================== HEX WORLD GEOMETRY ====================
 (defconstant +hex-rad+ 110f0)
 
+(declaim (inline hex-world-xy hex-top-z))
 (defun hex-world-xy (q r)
   (declare (optimize (speed 3) (safety 1)) (type fixnum q r))
   (let* ((dx (* +hex-rad+ 1.73205f0))
@@ -972,19 +973,35 @@
                    (type single-float rad rz old-zb)
                    (type fixnum fown))
           (setf (r:surface-z-bias surf) (- old-zb 40f0))
-          (dotimes (ei 6)
-            (let* ((dxy (aref dirs ei))
-                   (nq (+ hq (the (integer -2 2) (car dxy))))
-                   (nr (+ hr (the (integer -2 2) (cdr dxy))))
-                   (nhx (and (>= nq 0) (< nq w) (>= nr 0) (< nr h)
-                             (aref hexes (+ nq (the fixnum (* nr w)))))))
-              (unless (and nhx (let ((nho (w:hex-owner nhx))) (and nho (= (the fixnum nho) fown))))
-                (let ((ej (if (= ei 5) 0 (1+ ei))))
-                  (declare (type (integer 0 5) ej))
-                  (r:draw-line-3d surf *tex-cloth*
-                                  (+ wx (* rad (aref hcos ei))) (+ wy (* rad (aref hsin ei))) rz
-                                  (+ wx (* rad (aref hcos ej))) (+ wy (* rad (aref hsin ej))) rz
-                                  10f0 br bg bb)))))
+          (let ((ocodes (w:wmap-owner-codes wm)))
+            (declare (type (or null (simple-array (unsigned-byte 8) (*))) ocodes))
+            (if ocodes
+                (dotimes (ei 6)
+                  (let* ((dxy (aref dirs ei))
+                         (nq (+ hq (the (integer -2 2) (car dxy))))
+                         (nr (+ hr (the (integer -2 2) (cdr dxy)))))
+                    (declare (type fixnum nq nr))
+                    (unless (and (>= nq 0) (< nq w) (>= nr 0) (< nr h)
+                                 (= (aref ocodes (+ nq (the fixnum (* nr w)))) fown))
+                      (let ((ej (if (= ei 5) 0 (1+ ei))))
+                        (declare (type (integer 0 5) ej))
+                        (r:draw-line-3d surf *tex-cloth*
+                                        (+ wx (* rad (aref hcos ei))) (+ wy (* rad (aref hsin ei))) rz
+                                        (+ wx (* rad (aref hcos ej))) (+ wy (* rad (aref hsin ej))) rz
+                                        10f0 br bg bb)))))
+                (dotimes (ei 6)
+                  (let* ((dxy (aref dirs ei))
+                         (nq (+ hq (the (integer -2 2) (car dxy))))
+                         (nr (+ hr (the (integer -2 2) (cdr dxy))))
+                         (nhx (and (>= nq 0) (< nq w) (>= nr 0) (< nr h)
+                                   (aref hexes (+ nq (the fixnum (* nr w)))))))
+                    (unless (and nhx (let ((nho (w:hex-owner nhx))) (and nho (= (the fixnum nho) fown))))
+                      (let ((ej (if (= ei 5) 0 (1+ ei))))
+                        (declare (type (integer 0 5) ej))
+                        (r:draw-line-3d surf *tex-cloth*
+                                        (+ wx (* rad (aref hcos ei))) (+ wy (* rad (aref hsin ei))) rz
+                                        (+ wx (* rad (aref hcos ej))) (+ wy (* rad (aref hsin ej))) rz
+                                        10f0 br bg bb)))))))
           (setf (r:surface-z-bias surf) old-zb))))))
 
 (defun draw-omen-sky-3d (surf cx cy orbit zoom omen anim-phase)
@@ -1128,20 +1145,39 @@
                  (cur-a (or (and march-from-id (s:find-army camp march-from-id))
                             (s:army-at camp cur-q cur-r)))
                  (settler-hint-p (and cur-a (eq (s:army-kind cur-a) :settler)
-                                      (eql (s:army-house-id cur-a) (s:house-id ph)))))
+                                      (eql (s:army-house-id cur-a) (s:house-id ph))))
+                 ;; View-space conservative bounding-sphere frustum pre-cull for off-screen hexes (100% exact!)
+                 (sv (r:surface-view surf))
+                 (vex (aref sv 0)) (vey (aref sv 1)) (vez (aref sv 2))
+                 (vv3 (aref sv 3)) (vv4 (aref sv 4)) (vv5 (aref sv 5))
+                 (vv6 (aref sv 6)) (vv7 (aref sv 7))
+                 (vv9 (aref sv 9)) (vv10 (aref sv 10)) (vv11 (aref sv 11))
+                 (vkx (/ (+ (r:surface-half-w surf) 2f0) (r:surface-focal surf)))
+                 (vky (/ (+ (r:surface-centre surf) 2f0) (r:surface-focal surf))))
+            (declare (type (simple-array single-float (*)) sv)
+                     (type single-float vex vey vez vv3 vv4 vv5 vv6 vv7 vv9 vv10 vv11 vkx vky))
             (loop for hr of-type (integer 0 255) from r0 to r1 do
               (loop for hq of-type (integer 0 255) from q0 to q1 do
-                (let* ((hidx (+ hq (the (integer 0 65535) (* hr wm-w))))
-                       (has-city-p (and (< hidx 1536) (= (aref cgen-arr hidx) occ-gen)))
-                       (has-army-p (and (< hidx 1536) (= (aref agen-arr hidx) occ-gen)))
-                       (hx (w:hex-at wm hq hr))
-                       (ter (w:hex-terrain hx))
-                       (explored (logtest pbit (the fixnum (w:hex-explored hx))))
-                       (z1 (hex-top-z hx)))
-                  (declare (type (integer 0 65535) hidx) (type single-float z1))
-                  (multiple-value-bind (wx wy) (hex-world-xy hq hr)
-                    (declare (type single-float wx wy))
-                    (multiple-value-bind (tr tg tb) (terrain-rgb ter season)
+                (multiple-value-bind (wx wy) (hex-world-xy hq hr)
+                  (declare (type single-float wx wy))
+                  (let* ((hx (w:hex-at wm hq hr))
+                         (z1 (hex-top-z hx))
+                         (ddx (- wx vex)) (ddy (- wy vey)) (ddz (- z1 vez))
+                         (hd (+ (* ddx vv3) (* ddy vv4) (* ddz vv5)))
+                         (hd-max (+ hd 280f0))
+                         (hvx (+ (* ddx vv6) (* ddy vv7)))
+                         (hvy (+ (* ddx vv9) (* ddy vv10) (* ddz vv11))))
+                    (declare (type single-float z1 ddx ddy ddz hd hd-max hvx hvy))
+                    (when (and (> hd-max 18f0)
+                               (<= (- (abs hvx) 280f0) (* hd-max vkx))
+                               (<= (- (abs hvy) 280f0) (* hd-max vky)))
+                      (let* ((hidx (+ hq (the (integer 0 65535) (* hr wm-w))))
+                             (has-city-p (and (< hidx 1536) (= (aref cgen-arr hidx) occ-gen)))
+                             (has-army-p (and (< hidx 1536) (= (aref agen-arr hidx) occ-gen)))
+                             (ter (w:hex-terrain hx))
+                             (explored (logtest pbit (the fixnum (w:hex-explored hx)))))
+                        (declare (type (integer 0 65535) hidx))
+                        (multiple-value-bind (tr tg tb) (terrain-rgb ter season)
                       (declare (type fixnum tr tg tb))
                       ;; Coastal Shallows vs Deep Open Sea Bathymetry + Early Frost Frozen Autumn Rivers!
                       (when (and (eq ter :river) rivers-frz)
@@ -1906,7 +1942,7 @@
                                 (r:draw-line-3d surf *tex-cloth*
                                                 (+ wx (* rad (aref r:*hex-cos* ei))) (+ wy (* rad (aref r:*hex-sin* ei))) rz
                                                 (+ wx (* rad (aref r:*hex-cos* ej))) (+ wy (* rad (aref r:*hex-sin* ej))) rz
-                                                9f0 246 208 98)))))))))))
+                                                9f0 246 208 98)))))))))))))
 
             ;; Walled Cities
             (dolist (c (s:camp-cities camp))
