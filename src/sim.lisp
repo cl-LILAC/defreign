@@ -35,7 +35,7 @@
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :choose-tactical-formation
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
-   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :imperial-census-edict :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
+   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :imperial-census-edict :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
    :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :toggle-army-forced-march :requisition-field-rations :banner-refit-count :refit-banner-arms :banner-pave-hex :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :call-ally-to-war :integrate-vassal :demand-tribute :negotiate-reparations-peace :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
@@ -1739,6 +1739,47 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
            (push msg (camp-dispatch camp)))
          (record-chronicle camp :decree msg)
          (values t msg))))))
+
+(defun imperial-market-rates (camp &optional house-id)
+  "Return (values buy-coin-cost buy-grain-gain sell-grain-cost sell-coin-gain) for the RotK X seasonal Rice Exchange:
+   Autumn harvest yields cheap Grain (+105G/-60C); Winter frost yields premium Coin (+80C/-90G)."
+  (let* ((season (camp-season camp))
+         (h (if house-id (find-house camp house-id) (player-house camp)))
+         (hid (and h (house-id h)))
+         (silk-bonus (if (and h (or (house-has-tech-p h :salt-monopoly)
+                                    (and hid (house-has-deposit-p camp hid :salt-silk))))
+                         10 0))
+         (buy-g (case season (:autumn 105) (:winter 75) (t 90)))
+         (sell-c (+ (case season (:winter 80) (:autumn 55) (t 65)) silk-bonus)))
+    (values 60 buy-g 90 sell-c)))
+
+(defun trade-imperial-market (camp mode &optional house-id)
+  "Execute a RotK X Imperial Rice & Coin Broker exchange (:buy-grain or :sell-grain)."
+  (let* ((h (if house-id (find-house camp house-id) (player-house camp)))
+         (hid (and h (house-id h))))
+    (cond
+      ((or (null h) (not (house-has-cities-p camp hid)))
+       (values nil "Imperial Rice Exchange requires at least one founded Commandery City."))
+      (t
+       (multiple-value-bind (buy-c buy-g sell-g sell-c) (imperial-market-rates camp hid)
+         (case mode
+           (:buy-grain
+            (if (< (house-coin h) buy-c)
+                (values nil (format nil "Need ~d Coin to purchase ~d Grain from Imperial Rice Brokers." buy-c buy-g))
+                (progn
+                  (decf (house-coin h) buy-c)
+                  (incf (house-grain h) buy-g)
+                  (values t (format nil "RICE BROKER: Purchased +~d Grain for -~d Coin (~a rate)!"
+                                    buy-g buy-c (d:season-label (camp-season camp)))))))
+           (:sell-grain
+            (if (< (house-grain h) sell-g)
+                (values nil (format nil "Need ~d Grain to sell to Imperial Rice Brokers for +~d Coin." sell-g sell-c))
+                (progn
+                  (decf (house-grain h) sell-g)
+                  (incf (house-coin h) sell-c)
+                  (values t (format nil "RICE BROKER: Sold -~d Grain for +~d Coin (~a rate)!"
+                                    sell-g sell-c (d:season-label (camp-season camp)))))))
+           (t (values nil "Unknown Imperial Market order."))))))))
 
 (defun demand-vassalage (camp rival-id)
   "Demand Vassalage submission from a weakened Rival (<= 1 city when player holds >= 3 cities)."

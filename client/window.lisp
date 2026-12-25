@@ -1743,7 +1743,7 @@
                (loop for ct in items for i from 0
                      for is-sel = (= i sel)
                      for gov = (and (s:city-governor-id ct) (s:find-officer camp (s:city-governor-id ct)))
-                     while (< ry (+ by bh -40)) do
+                     while (< ry (+ by bh -118)) do
                  (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 3) (- bw 374) 22 #x243430ff))
                  (push (list (+ bx 14) (- ry 3) (+ bx bw -360) (+ ry 19) i) rrects)
                  (put c (+ bx 20) ry (if is-sel +gold+ +ink+)
@@ -1752,6 +1752,26 @@
                               (if gov (s:officer-name gov) "None")
                               (d:mandate-name (d:find-mandate (s:city-mandate ct)))))
                  (incf ry 23)))
+           ;; Bottom-left RotK X Seasonal Imperial Rice & Coin Exchange Ribbon!
+           (multiple-value-bind (buy-c buy-g sell-g sell-c) (s:imperial-market-rates camp pid)
+             (let* ((mx (+ bx 16)) (my (+ by bh -110))
+                    (mw (- bw 374)) (mh 62)
+                    (bw0 (floor (- mw 30) 2))
+                    (can-buy  (and (plusp my-c) (>= (s:house-coin ph) buy-c)))
+                    (can-sell (and (plusp my-c) (>= (s:house-grain ph) sell-g)))
+                    (s-note (case (s:camp-season camp)
+                              (:autumn "AUTUMN BUMPER: Cheap Grain!")
+                              (:winter "WINTER FROST: Peak Coin!")
+                              (t "Seasonal Broker Rates"))))
+               (lacquer-box c mx my mw mh #x131b19ff)
+               (put-serif c (+ mx 12) (+ my 6) +gold+ "IMPERIAL RICE & COIN EXCHANGE" :style :seal)
+               (put c (+ mx 254) (+ my 8) (if (member (s:camp-season camp) '(:autumn :winter)) +jade+ +muted+) s-note)
+               (lbtn (+ mx 10) (+ my 28) bw0 26
+                     (format nil "[B] Buy Grain (-~dC -> +~dG)" buy-c buy-g)
+                     (if can-buy #x1a2d28ee #x181c1bee) (if can-buy +ok+ +muted+) :field-rations)
+               (lbtn (+ mx 20 bw0) (+ my 28) bw0 26
+                     (format nil "[R] Sell Grain (-~dG -> +~dC)" sell-g sell-c)
+                     (if can-sell #x2d2416ee #x181c1bee) (if can-sell +gold+ +muted+) :rt)))
            ;; Right-side Gilded Continental Power Rankings & Dynastic Score Breakdown Card!
            (let* ((cw-card 330) (ch-card 406)
                   (cx-card (+ bx bw (- cw-card) -18))
@@ -4150,11 +4170,20 @@
                  (:refused (au:play-sfx :click)
                            (setf (status-line v) (format nil "~a scornfully refused your tribute demand (outnumber their cities first)." (s:house-name cur))))
                  (t        (setf (status-line v) "Cannot demand tribute from warring foes or sworn Allies."))))
+              ((= tab 4)
+               (multiple-value-bind (ok msg) (s:trade-imperial-market camp :sell-grain pid)
+                 (au:play-sfx (if ok :coin :click))
+                 (setf (status-line v) msg)))
               ((= tab 5)
                (let ((p (merge-pathnames (format nil "annals-Y~d.txt" (s:camp-year camp)) (data-dir))))
                  (s:export-dynasty-annals camp p)
                  (au:play-sfx :scroll)
                  (setf (status-line v) (format nil "Exported Imperial Annals Scroll -> ~a" (namestring p)))))))
+           (:field-rations
+            (when (= tab 4)
+              (multiple-value-bind (ok msg) (s:trade-imperial-market camp :buy-grain pid)
+                (au:play-sfx (if ok :granary :click))
+                (setf (status-line v) msg))))
            (:lt
             (cond
               ((and (= tab 2) cur (null (s:officer-captive-by cur)))
