@@ -1061,7 +1061,14 @@
         (cond
           (besieged-home
            (setf (army-target-q a) (city-q besieged-home) (army-target-r a) (city-r besieged-home)))
-          ((and target-ec (>= (length (army-squads a)) 3) (>= (army-morale a) 62) (>= (army-supply a) 50))
+          ((and target-ec
+                (>= (army-morale a) (if (>= (city-wall-level target-ec) 2) 68 62))
+                (>= (army-supply a) 50)
+                (if (>= (city-wall-level target-ec) 2)
+                    (or (>= (length (army-squads a)) 4)
+                        (some (lambda (uid) (let ((u (d:find-unit uid))) (and u (eq (d:unit-arm u) :siege))))
+                              (army-squads a)))
+                    (>= (length (army-squads a)) 3)))
            (setf (army-target-q a) (city-q target-ec) (army-target-r a) (city-r target-ec)))
           ((and cities (< (army-morale a) 62))
            ;; Rally shaken banner back to nearest friendly city to recover morale & supply!
@@ -1397,6 +1404,10 @@
       ((house-has-tech-p ph :crown-of-silent-star)
        (setf (camp-victory camp) :ascendancy
              (camp-victory-reason camp) "Lost Archive Ascendancy: You united the Imperial Canon and the Crown of the Silent Star!"))
+      ((and (> (camp-turn camp) 1) (= p-cities 0)
+            (not (some (lambda (a) (eq (army-kind a) :settler)) (house-armies camp (house-id ph)))))
+       (setf (camp-victory camp) :defeat
+             (camp-victory-reason camp) "Dynastic Fall: Every Commandery seat of your house has fallen — study the Annals & Era Replay to forge a new Dynasty!"))
       ((>= (camp-turn camp) 160)
        (setf (camp-victory camp) :score
              (camp-victory-reason camp) (format nil "Era Cap (Year 40): Dynastic Reign concluded with Score ~d (~d Cities, ~d Techs)."

@@ -1289,10 +1289,13 @@
               (bw (min (- w 52) 780)) (bh (min (- h 108) 406))
               (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2))))
          (lacquer-box c bx by bw bh #x181310f6)
-         (canvas-fill-rect c (+ bx 6) (+ by 6) (- bw 12) 3 +gold+)
-         (put c (+ bx 22) (+ by 20) +gold+
-              (format nil "IMPERIAL MANDATE ACHIEVED · ~a VICTORY!"
-                      (string-upcase (symbol-name (or (s:camp-victory camp) :score)))))
+         (let ((defeat-p (eq (s:camp-victory camp) :defeat)))
+           (canvas-fill-rect c (+ bx 6) (+ by 6) (- bw 12) 3 (if defeat-p +lacquer+ +gold+))
+           (put c (+ bx 22) (+ by 20) (if defeat-p +lacquer+ +gold+)
+                (if defeat-p
+                    "DYNASTIC FALL · YOUR IMPERIAL SEAT HAS FALLEN"
+                    (format nil "IMPERIAL MANDATE ACHIEVED · ~a VICTORY!"
+                            (string-upcase (symbol-name (or (s:camp-victory camp) :score)))))))
          (let ((ry (+ by 54)))
            (dolist (ln (wrap-text (or (s:camp-victory-reason camp) "Your dynasty endures across the continent.") 72))
              (put c (+ bx 22) ry +ink+ ln)
