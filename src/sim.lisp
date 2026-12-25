@@ -729,6 +729,12 @@
      :seed (d:next-u32 (camp-rng camp))
      :arena arena :season (camp-season camp)
      :att-name (army-name att-a) :def-name (if def-a (army-name def-a) (city-name def-c))
+     :att-gen-name (if ag (officer-name ag) (army-name att-a))
+     :def-gen-name (cond (dg (officer-name dg))
+                         ((and def-c (city-governor-id def-c))
+                          (let ((g (find-officer camp (city-governor-id def-c))))
+                            (if g (officer-name g) (format nil "~a Captain" (city-name def-c)))))
+                         (t "Garrison Captain"))
      :att-color (d:culture-color (d:find-culture (house-culture-id ah)))
      :def-color (d:culture-color (d:find-culture (house-culture-id dh)))
      :att-formation (army-formation att-a) :def-formation (if def-a (army-formation def-a) :tortoise-shell)
@@ -752,6 +758,17 @@
          (def (and (clash-def-army-id clash) (find-army camp (clash-def-army-id clash))))
          (dc  (and (clash-city-id clash) (find-city camp (clash-city-id clash)))))
     (unless (b:battle-done-p bat) (b:resolve-battle-instant bat))
+    ;; Record memorable 1v1 Officer Duels into Court Dispatch & Dynasty History!
+    (when (eq (b:battle-duel-state bat) :done)
+      (let ((msg (format nil "OFFICER DUEL: ~a ~a ~a at (~d,~d)!"
+                         (b:battle-att-gen-name bat)
+                         (if (eq (b:battle-duel-winner bat) :attacker) "bested" "fell to")
+                         (b:battle-def-gen-name bat) (clash-q clash) (clash-r clash))))
+        (push (list :duel (camp-turn camp) msg (clash-q clash) (clash-r clash)) (camp-history camp))
+        (when (or (and att (house-player-p (find-house camp (army-house-id att))))
+                  (and def (house-player-p (find-house camp (army-house-id def))))
+                  (and dc  (house-player-p (find-house camp (city-house-id dc)))))
+          (push msg (camp-dispatch camp)))))
     (if (eq (b:battle-winner bat) :attacker)
         (progn
           (when att
