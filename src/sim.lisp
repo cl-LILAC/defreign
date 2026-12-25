@@ -3685,6 +3685,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                          (when (and win-p (= att-srv (max 1 att-all))) :flawless-line)
                          (when (and win-p (eq ctr :win)) :tactical-master)
                          (when (and win-p (b:battle-ambush-p bat)) :ambush-strike)
+                         (when (if win-p (b:battle-att-rally-fired bat) (b:battle-def-rally-fired bat)) :heroic-rally)
                          (when cap-o :captive-seized)
                          (when loot-rid :relic-trophy)
                          (when (not win-p) :iron-defense)))))

@@ -12,6 +12,7 @@
    :battle-att-formation :battle-def-formation :battle-att-ritual :battle-def-ritual
    :battle-att-morale :battle-def-morale :battle-gate-hp :battle-gate-max-hp :battle-ambush-p
    :battle-att-ritual-fired :battle-def-ritual-fired :battle-att-ritual-timer :battle-def-ritual-timer
+   :battle-att-rally-fired :battle-def-rally-fired :battle-att-rally-timer :battle-def-rally-timer
    :battle-squads :battle-projectiles
    :battle-att-gen-name :battle-def-gen-name :battle-att-val :battle-def-val
    :battle-duel-state :battle-duel-timer :battle-duel-winner :battle-duel-x :battle-duel-y
@@ -87,6 +88,11 @@
   (def-ritual-timer 0 :type fixnum)
   (att-ritual-shock 0f0 :type single-float)
   (def-ritual-shock 0f0 :type single-float)
+  ;; RotK X Heroic Last-Stand Rally (VAL >= 86 triggers once below 42% morale!)
+  (att-rally-fired nil :type boolean)
+  (def-rally-fired nil :type boolean)
+  (att-rally-timer 0 :type fixnum)
+  (def-rally-timer 0 :type fixnum)
   ;; Mid-Battle 1v1 Officer Duel & Siege Gate Breach FX
   (duel-state nil)                   ; nil, :active, or :done
   (duel-timer 0 :type fixnum)
@@ -287,6 +293,8 @@ projectile structs are skipped with 100% bit-identical RNG/HP/morale/outcome."
     (declare (type fixnum tick))
     (when (plusp (battle-att-ritual-timer b)) (decf (battle-att-ritual-timer b)))
     (when (plusp (battle-def-ritual-timer b)) (decf (battle-def-ritual-timer b)))
+    (when (plusp (battle-att-rally-timer b))  (decf (battle-att-rally-timer b)))
+    (when (plusp (battle-def-rally-timer b))  (decf (battle-def-rally-timer b)))
     (when (plusp (battle-breach-flash b)) (decf (battle-breach-flash b)))
 
     ;; Mid-Battle 1v1 Officer Duel Trigger & Resolution (100% Deterministic for Watch == Skip!)
@@ -510,6 +518,53 @@ projectile structs are skipped with 100% bit-identical RNG/HP/morale/outcome."
               (when (> uhp 0f0) (incf d-cur uhp))))
           (setf (battle-att-morale b) (min (battle-att-morale b) (max 0f0 (* 100f0 (/ a-cur (battle-att-init-hp b)))))
                 (battle-def-morale b) (min (battle-def-morale b) (max 0f0 (* 100f0 (/ d-cur (battle-def-init-hp b))))))
+          ;; RotK X Heroic Last-Stand Rally (deterministic, Watch==Skip exact: VAL >= 86 rallies once below 42% Morale!)
+          (when (and (not (battle-att-rally-fired b))
+                     (>= (battle-att-val b) 86)
+                     (> a-cur 0f0)
+                     (< (battle-att-morale b) 42f0)
+                     (> (battle-att-morale b) 12f0))
+            (setf (battle-att-rally-fired b) t
+                  (battle-att-rally-timer b) 28)
+            (let ((new-a 0f0))
+              (declare (type single-float new-a))
+              (dotimes (i na)
+                (let* ((u (the bsquad (svref att-sq i)))
+                       (uhp (bsquad-hp u)))
+                  (declare (type single-float uhp))
+                  (when (> uhp 0f0)
+                    (let ((healed (min (bsquad-max-hp u) (+ uhp (* 0.12f0 (bsquad-max-hp u))))))
+                      (declare (type single-float healed))
+                      (setf (bsquad-hp u) healed)
+                      (incf new-a healed)))))
+              (setf a-cur new-a
+                    (battle-att-morale b) (min 100f0 (+ (battle-att-morale b) 12f0)))
+              (push (format nil "HEROIC RALLY! ~a raises the war-standard (+12% Morale & Second Wind)!"
+                            (battle-att-gen-name b))
+                    (battle-log b))))
+          (when (and (not (battle-def-rally-fired b))
+                     (>= (battle-def-val b) 86)
+                     (> d-cur 0f0)
+                     (< (battle-def-morale b) 42f0)
+                     (> (battle-def-morale b) 12f0))
+            (setf (battle-def-rally-fired b) t
+                  (battle-def-rally-timer b) 28)
+            (let ((new-d 0f0))
+              (declare (type single-float new-d))
+              (dotimes (i nd)
+                (let* ((u (the bsquad (svref def-sq i)))
+                       (uhp (bsquad-hp u)))
+                  (declare (type single-float uhp))
+                  (when (> uhp 0f0)
+                    (let ((healed (min (bsquad-max-hp u) (+ uhp (* 0.12f0 (bsquad-max-hp u))))))
+                      (declare (type single-float healed))
+                      (setf (bsquad-hp u) healed)
+                      (incf new-d healed)))))
+              (setf d-cur new-d
+                    (battle-def-morale b) (min 100f0 (+ (battle-def-morale b) 12f0)))
+              (push (format nil "HEROIC RALLY! ~a inspires the defenders (+12% Morale & Second Wind)!"
+                            (battle-def-gen-name b))
+                    (battle-log b))))
           ;; Check victory/rout
           (when (or (<= a-cur 0f0) (<= d-cur 0f0)
                     (<= (battle-att-morale b) 12f0) (<= (battle-def-morale b) 12f0)

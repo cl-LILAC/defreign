@@ -2513,4 +2513,24 @@
                   (eq (s:house-treaty-with camp pid (s:city-house-id rc)) :war)
                   (some (lambda (e) (search "SIEGE SAP!" (fourth e))) (s:camp-chronicle camp)))))))
 
+;; 162. P253 RotK X Battlefield Heroic Last-Stand Rally (VAL >= 86 triggers <42% Morale, Watch==Skip exact)
+(let* ((b-watch (b:make-battle* :seed 25301 :arena :field :season :autumn
+                                :att-val 88 :def-val 65
+                                :att-squads '(:bronze-spear :composite-bow)
+                                :def-squads '(:iron-halberd :heavy-lancer :repeating-crossbow)))
+       (b-skip  (b:make-battle* :seed 25301 :arena :field :season :autumn
+                                :att-val 88 :def-val 65
+                                :att-squads '(:bronze-spear :composite-bow)
+                                :def-squads '(:iron-halberd :heavy-lancer :repeating-crossbow))))
+  (loop until (b:battle-done-p b-watch) do (b:step-battle b-watch :spawn-vfx-p t))
+  (b:resolve-battle-instant b-skip)
+  (check "Heroic Last-Stand Rally triggers for VAL>=86 below 42% Morale, logs battle-log & Watch==Skip exact"
+         (and (b:battle-att-rally-fired b-watch)
+              (not (b:battle-def-rally-fired b-watch))
+              (eq (b:battle-att-rally-fired b-watch) (b:battle-att-rally-fired b-skip))
+              (eq (b:battle-winner b-watch) (b:battle-winner b-skip))
+              (= (b:battle-tick b-watch) (b:battle-tick b-skip))
+              (= (b:battle-att-morale b-watch) (b:battle-att-morale b-skip))
+              (some (lambda (m) (search "HEROIC RALLY!" m)) (b:battle-log b-watch)))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

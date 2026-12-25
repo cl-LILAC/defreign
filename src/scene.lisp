@@ -2563,6 +2563,26 @@
                     (r:sprite surf *tex-mist* mx my (+ base-z 36f0 (* 7f0 k)) 104f0 162 234 218 :mode :mix :alpha 170)))))))
       (when (b:battle-att-ritual-fired bat) (draw-ritual-fx (b:battle-att-ritual bat)  1f0))
       (when (b:battle-def-ritual-fired bat) (draw-ritual-fx (b:battle-def-ritual bat) -1f0)))
+    ;; RotK X Heroic Last-Stand Rally Golden Shockwave Ring & Rising Banner Pillars (0 B/frame!)
+    (flet ((draw-rally-fx (side-sign timer)
+             (let* ((prog (max 0f0 (min 1f0 (/ (float (- 28 timer) 1f0) 28f0))))
+                    (rad (+ 32f0 (* 92f0 prog)))
+                    (rx (* side-sign -96f0))
+                    (rz (+ base-z 6f0)))
+               (r:with-z-bias (surf 240f0)
+                 (dotimes (si 8)
+                   (let* ((a0 (+ (* anim-phase 1.4f0) (* (float si 1f0) 0.7853982f0)))
+                          (a1 (+ a0 0.7853982f0)))
+                     (r:draw-line-3d surf *tex-cloth*
+                                     (+ rx (* rad (cos a0))) (* rad (sin a0)) rz
+                                     (+ rx (* rad (cos a1))) (* rad (sin a1)) rz
+                                     6.5f0 255 214 92))))
+               (r:streak surf *tex-mist* rx 0f0 (+ base-z 10f0) rx 0f0 (+ base-z 135f0)
+                         24f0 6f0 255 212 96 :mode :add :alpha 155)
+               (r:sprite surf *tex-mist* rx 0f0 (+ base-z 68f0) (+ 66f0 (* 28f0 prog))
+                         255 224 114 :mode :add :alpha 165))))
+      (when (plusp (b:battle-att-rally-timer bat)) (draw-rally-fx  1f0 (b:battle-att-rally-timer bat)))
+      (when (plusp (b:battle-def-rally-timer bat)) (draw-rally-fx -1f0 (b:battle-def-rally-timer bat))))
 
     ;; True Parabolic Flaming Arrow, Siege & Era 4 Black-Powder Bombard Volley Arcs!
     (dolist (p (b:battle-projectiles bat))
