@@ -211,19 +211,32 @@
   (dolist (u *unit-defs* nil)
     (when (eq (unit-id u) id) (return u))))
 
+(defparameter *units-infantry-desc*
+  (sort (remove-if-not (lambda (u) (eq (unit-arm u) :infantry)) *unit-defs*) #'> :key #'unit-era))
+(defparameter *units-cavalry-desc*
+  (sort (remove-if-not (lambda (u) (eq (unit-arm u) :cavalry)) *unit-defs*) #'> :key #'unit-era))
+(defparameter *units-ranged-desc*
+  (sort (remove-if-not (lambda (u) (eq (unit-arm u) :ranged)) *unit-defs*) #'> :key #'unit-era))
+(defparameter *units-siege-desc*
+  (sort (remove-if-not (lambda (u) (eq (unit-arm u) :siege)) *unit-defs*) #'> :key #'unit-era))
+(defparameter *units-ritualist-desc*
+  (sort (remove-if-not (lambda (u) (eq (unit-arm u) :ritualist)) *unit-defs*) #'> :key #'unit-era))
+
 (defun best-unit-for-arm (arm known-techs)
   (declare (optimize (speed 3) (safety 1)))
-  (let ((best nil)
-        (best-era -1))
-    (declare (type fixnum best-era))
-    (dolist (u *unit-defs* best)
-      (when (and (eq (unit-arm u) arm)
-                 (> (unit-era u) best-era))
-        (let ((ut (unit-tech u)))
-          (when (or (null ut)
-                    (dolist (kt known-techs nil)
-                      (when (eq kt ut) (return t))))
-            (setf best u best-era (unit-era u))))))))
+  (let ((bucket (case arm
+                  (:infantry  *units-infantry-desc*)
+                  (:cavalry   *units-cavalry-desc*)
+                  (:ranged    *units-ranged-desc*)
+                  (:siege     *units-siege-desc*)
+                  (:ritualist *units-ritualist-desc*)
+                  (t nil))))
+    (dolist (u bucket nil)
+      (let ((ut (unit-tech u)))
+        (when (or (null ut)
+                  (dolist (kt known-techs nil)
+                    (when (eq kt ut) (return t))))
+          (return u))))))
 
 ;;; ==================== 6 ICONIC FORMATIONS ====================
 (defstruct (formation-def (:conc-name formation-))

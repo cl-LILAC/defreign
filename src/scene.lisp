@@ -55,27 +55,33 @@
 (defconstant +hex-rad+ 110f0)
 
 (defun hex-world-xy (q r)
+  (declare (optimize (speed 3) (safety 1)) (type fixnum q r))
   (let* ((dx (* +hex-rad+ 1.73205f0))
          (dy (* +hex-rad+ 1.50f0))
-         (wx (+ (* (float q 1f0) dx) (if (oddp r) (* 0.5f0 dx) 0f0)))
+         (wx (+ (* (float q 1f0) dx) (if (logbitp 0 r) (* 0.5f0 dx) 0f0)))
          (wy (* (float r 1f0) dy)))
+    (declare (type single-float dx dy wx wy))
     (values wx wy)))
 
 (defun world-xy-to-hex (wm wx wy)
-  (let* ((dx (* +hex-rad+ 1.73205f0))
+  (let* ((fwx (float wx 1f0))
+         (fwy (float wy 1f0))
+         (dx (* +hex-rad+ 1.73205f0))
          (dy (* +hex-rad+ 1.50f0))
-         (r0 (max 0 (min (1- (w:wmap-h wm)) (round wy dy))))
-         (q0 (max 0 (min (1- (w:wmap-w wm)) (round (- wx (if (oddp r0) (* 0.5f0 dx) 0f0)) dx))))
+         (r0 (max 0 (min (1- (w:wmap-h wm)) (round fwy dy))))
+         (q0 (max 0 (min (1- (w:wmap-w wm)) (round (- fwx (if (oddp r0) (* 0.5f0 dx) 0f0)) dx))))
          (best-q q0) (best-r r0) (best-d 1f18))
     (loop for rr from (max 0 (- r0 1)) to (min (1- (w:wmap-h wm)) (+ r0 1)) do
       (loop for qq from (max 0 (- q0 1)) to (min (1- (w:wmap-w wm)) (+ q0 1)) do
         (multiple-value-bind (hx hy) (hex-world-xy qq rr)
-          (let ((d (+ (expt (- wx hx) 2) (expt (- wy hy) 2))))
+          (let* ((ddx (- fwx hx)) (ddy (- fwy hy))
+                 (d (+ (* ddx ddx) (* ddy ddy))))
             (when (< d best-d) (setf best-d d best-q qq best-r rr))))))
     (values best-q best-r)))
 
 (defun hex-top-z (hx)
-  (* (float (w:hex-elev hx) 1f0) 46f0))
+  (declare (optimize (speed 3) (safety 1)))
+  (* (float (the fixnum (w:hex-elev hx)) 1f0) 46f0))
 
 (defun terrain-rgb (terrain season)
   (case terrain
@@ -95,25 +101,34 @@
 
 ;;; ==================== EARLY-PS2 SCULPTED PROPS ====================
 (defun draw-tree-3d (surf x y z0 scale season)
+  (declare (optimize (speed 3) (safety 1))
+           (type single-float x y z0 scale))
   (let* ((sr (case season (:autumn 174) (:winter 74) (t 56)))
          (sg (case season (:autumn 102) (:winter 112) (t 108)))
-         (sb (case season (:autumn 48)  (:winter 102) (t 74))))
+         (sb (case season (:autumn 48)  (:winter 102) (t 74)))
+         (win-p (eq season :winter)))
+    (declare (type fixnum sr sg sb))
     ;; Cedar trunk
     (r:draw-box surf *tex-wood* x y z0 (* 6f0 scale) (* 6f0 scale) (* 18f0 scale) 96 72 52)
     ;; Two stacked 4-sided pine canopy tiers
     (r:draw-cone surf *tex-foliage* x y (+ z0 (* 14f0 scale)) (* 22f0 scale) (* 34f0 scale) sr sg sb)
     (r:draw-cone surf *tex-foliage* x y (+ z0 (* 34f0 scale)) (* 16f0 scale) (* 30f0 scale)
-                 (min 255 (+ sr (if (eq season :winter) 72 16)))
-                 (min 255 (+ sg (if (eq season :winter) 66 16)))
-                 (min 255 (+ sb (if (eq season :winter) 66 10))))))
+                 (+ sr (if win-p 72 16))
+                 (+ sg (if win-p 66 16))
+                 (+ sb (if win-p 66 10)))))
 
 (defun draw-mountain-3d (surf wx wy z0 season hq hr)
   "Craggy ink-wash faceted mountain peak + shoulder ridges, alpine snow crests & foot pines (0 B/frame)."
-  (let* ((mr (if (eq season :winter) 168 118))
-         (mg (if (eq season :winter) 178 122))
-         (mb (if (eq season :winter) 184 114))
-         (deep-snow-p (member season '(:winter :autumn)))
-         (ox (if (evenp (+ hq hr)) 22f0 -22f0)))
+  (declare (optimize (speed 3) (safety 1))
+           (type single-float wx wy z0)
+           (type fixnum hq hr))
+  (let* ((win-p (eq season :winter))
+         (mr (if win-p 168 118))
+         (mg (if win-p 178 122))
+         (mb (if win-p 184 114))
+         (deep-snow-p (or win-p (eq season :autumn)))
+         (ox (if (zerop (logand (+ hq hr) 1)) 22f0 -22f0)))
+    (declare (type fixnum mr mg mb) (type single-float ox))
     ;; Main central peak
     (r:draw-cone surf *tex-rock* wx wy z0 86f0 132f0 mr mg mb)
     ;; Porcelain snow-crest summit (deeper in Autumn/Winter, crisp alpine cap in Spring/Summer!)
@@ -122,11 +137,11 @@
         (r:draw-cone surf *tex-ice* wx wy (+ z0 98f0) 24f0 36f0 226 234 232))
     ;; Flanking jagged shoulder crags (with winter snow dusting on shoulder in Winter!)
     (r:draw-cone surf *tex-rock* (+ wx ox) (+ wy 24f0) z0 52f0 84f0 (- mr 14) (- mg 12) (- mb 10))
-    (when (eq season :winter)
+    (when win-p
       (r:draw-cone surf *tex-ice* (+ wx ox) (+ wy 24f0) (+ z0 54f0) 21f0 31f0 226 234 236))
     (r:draw-cone surf *tex-rock* (- wx (* 0.8f0 ox)) (- wy 26f0) z0 46f0 70f0 (- mr 20) (- mg 18) (- mb 14))
     ;; Classic shan-shui miniature crag-foot pine clinging to mountain base
-    (when (zerop (mod (+ (* hq 5) (* hr 3)) 2))
+    (when (zerop (logand (+ (* hq 5) (* hr 3)) 1))
       (draw-tree-3d surf (- wx (* 1.35f0 ox)) (+ wy 32f0) z0 0.68f0 season))))
 
 (defun draw-city-3d (surf wx wy z0 c camp anim-phase)
@@ -1728,9 +1743,9 @@
             (r:sprite surf *tex-mist* mx -284f0 mz 155f0
                       (if (eq season :autumn) 236 226) (if (eq season :autumn) 220 234) (if (eq season :autumn) 198 228)
                       :mode :mix :alpha 122))))
-      (draw-tree-3d surf -350 -205 0 1.2f0 season)
-      (draw-tree-3d surf -295 -225 0 1.0f0 season)
-      (draw-tree-3d surf  325 -210 0 1.15f0 season))
+      (draw-tree-3d surf -350f0 -205f0 0f0 1.2f0 season)
+      (draw-tree-3d surf -295f0 -225f0 0f0 1.0f0 season)
+      (draw-tree-3d surf  325f0 -210f0 0f0 1.15f0 season))
     ;; Celestial Omen Sky Phenomenon framed cleanly in the mountain valley horizon below the Battle HUD!
     (let ((omen (b:battle-omen bat)))
       (when (member omen '(:blood-eclipse :amber-comet :pale-aurora))
@@ -1963,14 +1978,14 @@
            (case terr
              (:forest
               ;; Shaded Woodland Ambush Arena: Flanking 3D Pine Groves along North & South Perimeter!
-              (draw-tree-3d surf -220 -195 0 1.25f0 season)
-              (draw-tree-3d surf -115 -185 0 1.15f0 season)
-              (draw-tree-3d surf   85 -190 0 1.20f0 season)
-              (draw-tree-3d surf  210 -195 0 1.25f0 season)
-              (draw-tree-3d surf -240  175 0 1.15f0 season)
-              (draw-tree-3d surf  -75  182 0 1.05f0 season)
-              (draw-tree-3d surf  155  178 0 1.20f0 season)
-              (draw-tree-3d surf  265  165 0 1.10f0 season))
+              (draw-tree-3d surf -220f0 -195f0 0f0 1.25f0 season)
+              (draw-tree-3d surf -115f0 -185f0 0f0 1.15f0 season)
+              (draw-tree-3d surf   85f0 -190f0 0f0 1.20f0 season)
+              (draw-tree-3d surf  210f0 -195f0 0f0 1.25f0 season)
+              (draw-tree-3d surf -240f0  175f0 0f0 1.15f0 season)
+              (draw-tree-3d surf  -75f0  182f0 0f0 1.05f0 season)
+              (draw-tree-3d surf  155f0  178f0 0f0 1.20f0 season)
+              (draw-tree-3d surf  265f0  165f0 0f0 1.10f0 season))
              (:hill
               ;; High-Ground Hilltop Arena: Craggy Basalt Outcrops & Terraced Stone Escarpment!
               (r:draw-cone surf *tex-rock* -165 -185 0 58 54 128 130 122)
