@@ -342,19 +342,39 @@
                for sx = (+ wx (car off)) for sy = (+ wy (cdr off)) do
            (case (d:unit-arm ud)
              (:cavalry
+              ;; Armored warhorse torso + raised neck/head + rider + tall cavalry lance & pennant!
               (r:draw-box surf *tex-wood*  sx sy z0 24f0 10f0 14f0
                           (if (>= era 2) 144 132) (if (>= era 2) 148 98) (if (>= era 2) 156 68))
+              (r:draw-box surf *tex-wood*  (+ sx 11f0) sy (+ z0 10f0) 8f0 7f0 11f0
+                          (if (>= era 2) 136 122) (if (>= era 2) 140 90) (if (>= era 2) 148 62))
+              (when (>= era 3)
+                (r:draw-box surf *tex-rock* sx sy (+ z0 6f0) 25f0 11f0 5f0 226 188 92))
               (r:draw-box surf *tex-cloth* sx sy (+ z0 14f0) 10f0 10f0 16f0 cr cg cb)
-              (r:draw-box surf *tex-skin*  sx sy (+ z0 30f0) 7f0 7f0 7f0 218 188 154))
+              (r:draw-box surf *tex-skin*  sx sy (+ z0 30f0) 7f0 7f0 7f0 218 188 154)
+              (r:draw-box surf *tex-wood*  (+ sx 5f0) (+ sy 5f0) (+ z0 14f0) 2f0 2f0 36f0 148 120 82)
+              (r:draw-box surf *tex-cloth* (+ sx 10f0) (+ sy 5f0) (+ z0 40f0) 9f0 2f0 7f0 cr cg cb))
              (:siege
-              (if (eq uid :bombard)
-                  (progn
-                    (r:draw-box surf *tex-wood* sx sy z0 24f0 14f0 9f0 118 84 52)
-                    (r:draw-box surf *tex-rock* (+ sx 4f0) sy (+ z0 9f0) 26f0 9f0 9f0 198 158 76)
-                    (r:sprite surf *tex-mist* (+ sx 18f0) sy (+ z0 14f0) 16f0 255 178 68 :mode :add :alpha 175))
-                  (progn
-                    (r:draw-box surf *tex-wood* sx sy z0 26f0 16f0 20f0 130 96 64)
-                    (r:draw-cone surf *tex-roof* sx sy (+ z0 20f0) 16f0 10f0 84 68 52))))
+              (cond
+                ((eq uid :bombard)
+                 ;; Era 4 Cast-Bronze Bombard on heavy oak carriage + glowing matchlock fuse!
+                 (r:draw-box surf *tex-wood* sx sy z0 26f0 14f0 9f0 118 84 52)
+                 (r:draw-box surf *tex-rock* (+ sx 5f0) sy (+ z0 9f0) 28f0 9f0 9f0 206 164 78)
+                 (r:draw-box surf *tex-rock* (+ sx 16f0) sy (+ z0 8f0) 4f0 11f0 11f0 236 196 96)
+                 (r:sprite surf *tex-mist* (+ sx 20f0) sy (+ z0 14f0) 18f0 255 178 68 :mode :add :alpha 185))
+                ((eq uid :trebuchet)
+                 ;; Era 3 Counterweight Trebuchet: A-frame timber trestle, angled throwing arm & counterweight box!
+                 (r:draw-box surf *tex-wood* sx sy z0 28f0 16f0 7f0 124 90 58)
+                 (r:draw-box surf *tex-wood* sx (- sy 6f0) (+ z0 7f0) 5f0 4f0 28f0 132 98 64)
+                 (r:draw-box surf *tex-wood* sx (+ sy 6f0) (+ z0 7f0) 5f0 4f0 28f0 132 98 64)
+                 (r:draw-line-3d surf *tex-wood* (- sx 14f0) sy (+ z0 42f0) (+ sx 12f0) sy (+ z0 18f0) 4f0 146 112 72)
+                 (r:draw-box surf *tex-rock* (+ sx 10f0) sy (+ z0 10f0) 10f0 10f0 10f0 118 122 128)
+                 (r:sprite surf *tex-mist* (- sx 14f0) sy (+ z0 44f0) 15f0 255 162 62 :mode :add :alpha 165))
+                (t
+                 ;; Era 1-2 Timber Battering Ram: wheeled canopy roof + bronze-capped swinging ram beam!
+                 (r:draw-box surf *tex-wood* sx sy z0 26f0 16f0 18f0 130 96 64)
+                 (r:draw-cone surf *tex-roof* sx sy (+ z0 18f0) 18f0 10f0 84 68 52)
+                 (r:draw-box surf *tex-wood* (+ sx 6f0) sy (+ z0 6f0) 26f0 6f0 6f0 112 78 48)
+                 (r:draw-box surf *tex-rock* (+ sx 19f0) sy (+ z0 5f0) 6f0 8f0 8f0 222 184 92))))
              (:ritualist
               (r:draw-box surf *tex-cloth* sx sy z0 12f0 12f0 26f0 72 136 122)
               (r:draw-cone surf *tex-cloth* sx sy (+ z0 26f0) 9f0 12f0 46 54 56)
@@ -370,11 +390,17 @@
                           (if (>= era 3) 212 176) (if (>= era 3) 184 154) (if (>= era 3) 104 112))
               (r:draw-box surf *tex-wood*  (- sx 7f0) sy (+ z0 4f0) 2f0 2f0 42f0 146 120 84)))))
        ;; Tall command standard + gilded bronze finial + gold trim stripe + warm flickering torch sprite
-       (r:draw-box surf *tex-wood* wx wy z0 5f0 5f0 82f0 118 92 66)
-       (r:draw-cone surf *tex-rock* wx wy (+ z0 82f0) 7f0 10f0 238 198 94)
-       (r:draw-box surf *tex-cloth* (+ wx 18f0) wy (+ z0 52f0 bob) 32f0 5f0 24f0 cr cg cb)
-       (r:draw-box surf *tex-cloth* (+ wx 18f0) wy (+ z0 52f0 bob) 32f0 6f0 5f0 238 198 94)
-       (r:sprite surf *tex-mist* (- wx 16f0) (+ wy 22f0) (+ z0 24f0) 26f0 248 182 78 :mode :add :alpha 180)))))
+       (let ((oath-p (s:army-oath-bonus-p camp a)))
+         (r:draw-box surf *tex-wood* wx wy z0 5f0 5f0 82f0 118 92 66)
+         (r:draw-cone surf *tex-rock* wx wy (+ z0 82f0) 7f0 10f0 238 198 94)
+         (r:draw-box surf *tex-cloth* (+ wx 18f0) wy (+ z0 52f0 bob) 32f0 5f0 24f0 cr cg cb)
+         (r:draw-box surf *tex-cloth* (+ wx 18f0) wy (+ z0 52f0 bob) 32f0 6f0 5f0 238 198 94)
+         ;; Sworn Brotherhood Banners carry Twin Golden Oath Streamers & warm ceremonial aura!
+         (when oath-p
+           (r:draw-box surf *tex-cloth* (- wx 12f0) wy (+ z0 66f0 (* -0.8f0 bob)) 20f0 4f0 6f0 248 214 104)
+           (r:draw-box surf *tex-ice*   (- wx 10f0) wy (+ z0 58f0 (* -0.6f0 bob)) 16f0 4f0 5f0 114 236 210)
+           (r:sprite surf *tex-mist* wx wy (+ z0 84f0) 34f0 252 216 104 :mode :add :alpha 165))
+         (r:sprite surf *tex-mist* (- wx 16f0) (+ wy 22f0) (+ z0 24f0) 26f0 248 182 78 :mode :add :alpha 180))))))
 
 (defun draw-supply-caravan-3d (surf camp a anim-phase q0 q1 r0 r1)
   "Bold Emergent Addition #2: visible miniature 3D Grain Supply Caravans (ox-carts on roads,
