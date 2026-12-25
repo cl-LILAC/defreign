@@ -50,6 +50,7 @@
    (radial-idx  :initform 0 :accessor radial-idx)
    (ledger-tab  :initform 0 :accessor ledger-tab)
    (ledger-idx  :initform 0 :accessor ledger-idx)
+   (replay-idx  :initform 0 :accessor replay-idx)
    (queue-idx   :initform 0 :accessor queue-idx)
    (active-clash :initform nil :accessor active-clash)
    (battle-speed :initform 1 :accessor battle-speed)
@@ -461,7 +462,7 @@
         (put c (+ px 15) (+ py 10) (if active +ink+ +muted+) txt)))))
 
 (defun ledger-entries (camp tab)
-  "Return the interactive list of entries for Ledger TAB (0..4)."
+  "Return the interactive list of entries for Ledger TAB (0..5)."
   (let* ((ph (s:player-house camp)) (pid (s:house-id ph)))
     (case tab
       (0 d:*canon-techs*)
@@ -469,17 +470,18 @@
       (2 (append (s:house-officers camp pid) (s:house-captives camp pid)))
       (3 (remove-if (lambda (h) (eql (s:house-id h) pid)) (s:camp-houses camp)))
       (4 (s:house-cities camp pid))
+      (5 (s:camp-chronicle camp))
       (t nil))))
 
 (defun paint-ledger (v c x y w h)
-  "Render the interactive 5-tab Y Empire Ledger (Canon, Archives, Court/Captives, Diplomacy, Cities/Victory)."
+  "Render the interactive 6-tab Y Empire Ledger (Canon, Archives, Court, Diplomacy, Victory, Chronicle & Replay)."
   (let* ((camp (camp v)) (ph (s:player-house camp)) (pid (s:house-id ph))
          (bw (- w 44)) (bh (- h 108)) (bx (+ x 22)) (by (+ y 54))
          (tab (ledger-tab v))
          (items (ledger-entries camp tab))
          (cnt (length items))
          (sel (if (plusp cnt) (max 0 (min (1- cnt) (ledger-idx v))) 0))
-         (tabs '("CANON (56)" "ARCHIVES" "COURT & CAPTIVES" "DIPLOMACY" "CITIES & VICTORY")))
+         (tabs '("CANON (56)" "ARCHIVES" "COURT" "DIPLOMACY" "VICTORY" "CHRONICLE & REPLAY")))
     (lacquer-box c bx by bw bh #x0e1413f6)
     ;; Tab Bar
     (let ((tx (+ bx 16)))
@@ -604,8 +606,69 @@
                               (if is-sel "> " "  ") (s:city-name ct) (s:city-pop ct) (s:city-wall-level ct)
                               (if gov (s:officer-name gov) "None") (if gov (s:officer-loyalty gov) 0)
                               (d:mandate-name (d:find-mandate (s:city-mandate ct)))))
-                 (incf ry 23)))))))
-    (put c (+ bx 18) (+ by bh -26) +muted+ "[Q/E or LB/RB] Switch Tab · [W/S] Move · [A] Confirm · [X] Alt Action · [B/Esc] Close")))
+                 (incf ry 23)))))
+        (5 ;; BOLD EMERGENT ADDITION #3: DYNASTY CHRONICLE & ERA MAP REPLAY SCRUBBER!
+         (let* ((snaps (s:camp-snapshots camp))
+                (nsnaps (length snaps))
+                (ridx (if (plusp nsnaps) (max 0 (min (1- nsnaps) (replay-idx v))) 0))
+                (snap (and (plusp nsnaps) (nth ridx snaps)))
+                (map-col-w 360)
+                (annal-w (- bw map-col-w 44))
+                (cw (max 8 (measure-text "M" :font :mono)))
+                (max-ch (max 32 (floor annal-w cw))))
+           ;; Left Column: Scrollable Dynasty Chronicle Annals
+           (put c (+ bx 18) ry +gold+ (format nil "DYNASTY CHRONICLE (~d Annals) · [W/S] Scroll" cnt))
+           (incf ry 26)
+           (let* ((vis 14)
+                  (start (max 0 (min (max 0 (- cnt vis)) (- sel (floor vis 2))))))
+             (loop for i from start below (min cnt (+ start vis))
+                   for ent = (nth i items)
+                   for ey = (first ent) for es = (second ent) for ek = (third ent) for et = (fourth ent)
+                   for col = (case ek ((:duel :revolt :battle) +bad+) ((:city :wonder :archive) +gold+) (t +jade+))
+                   for txt = (format nil "Y~d ~a: ~a" ey (d:season-label es) et)
+                   for fit = (if (> (length txt) max-ch) (format nil "~a..." (subseq txt 0 (max 4 (- max-ch 3)))) txt)
+                   while (< ry (+ by bh -40)) do
+               (when (= i sel) (canvas-fill-rect c (+ bx 14) (- ry 3) annal-w 22 #x243430ff))
+               (put c (+ bx 20) ry (if (= i sel) +ink+ col) fit)
+               (incf ry 23)))
+           ;; Right Column: Interactive 48x32 Era Map History Replay Scrubber!
+           (let* ((rx (+ bx bw (- map-col-w) -14))
+                  (ry0 (+ by 48))
+                  (wm (s:camp-map camp))
+                  (mw (w:wmap-w wm)) (mh (w:wmap-h wm))
+                  (pxw 6) (pxh 6)
+                  (mx (+ rx (floor (- map-col-w (* mw pxw)) 2)))
+                  (my (+ ry0 36)))
+             (put c rx ry0 +gold+ "ERA MAP REPLAY  [A/D or Left/Right]")
+             (canvas-fill-rect c (- mx 2) (- my 2) (+ (* mw pxw) 4) (+ (* mh pxh) 4) +border+)
+             ;; Draw terrain backdrop
+             (dotimes (hr mh)
+               (dotimes (hq mw)
+                 (let* ((hx (w:hex-at wm hq hr)) (ter (w:hex-terrain hx))
+                        (col (case ter (:sea #x1b4750ff) (:river #x388c84ff) (:mountain #x6b706aff)
+                                   (:forest #x2e563eff) (:hill #x6d6a4cff) (t #x586848ff))))
+                   (canvas-fill-rect c (+ mx (* hq pxw)) (+ my (* hr pxh)) pxw pxh col))))
+             ;; Draw historical city borders & capitals for the selected year snapshot!
+             (when snap
+               (let ((cities-snap (third snap)) (my-cnt 0) (tot-cnt 0))
+                 (dolist (cs cities-snap)
+                   (incf tot-cnt)
+                   (let* ((cq (first cs)) (cr (second cs)) (chid (third cs))
+                          (mine (eql chid pid)))
+                     (when mine (incf my-cnt))
+                     ;; 3x3 territory aura + bright city square
+                     (canvas-fill-rect c (max mx (- (+ mx (* cq pxw)) pxw))
+                                       (max my (- (+ my (* cr pxh)) pxh))
+                                       (* 3 pxw) (* 3 pxh) (if mine #x9a3a2eff #x3a5b8cff))
+                     (canvas-fill-rect c (+ mx (* cq pxw)) (+ my (* cr pxh)) pxw pxh (if mine +gold+ +ink+))))
+                 (put c rx (+ my (* mh pxh) 14) +gold+
+                      (format nil "SNAPSHOT ~d / ~d  ·  Year ~d ~a"
+                              (1+ ridx) nsnaps (first snap) (d:season-label (second snap))))
+                 (put c rx (+ my (* mh pxh) 38) +jade+
+                      (format nil "Empire Cities: ~d / ~d Total across Continent" my-cnt tot-cnt))
+                 (paint-bar c rx (+ my (* mh pxh) 62) (- map-col-w 12) 12
+                            (if (> nsnaps 1) (floor (* 100 ridx) (1- nsnaps)) 100) +gold+))))))))
+    (put c (+ bx 18) (+ by bh -26) +muted+ "[Q/E or LB/RB] Switch Tab · [W/S] Move · [A/D] Scrub/Confirm · [X] Alt · [B/Esc] Close")))
 
 (defun paint-overlays (v c x y w h)
   (let ((camp (camp v)))
@@ -867,13 +930,24 @@
               (cur (and (plusp cnt) (nth sel items))))
          (case act
            ((:b :y) (setf (view-mode v) :overland))
-           (:lb (setf (ledger-tab v) (mod (+ tab 4) 5) (ledger-idx v) 0))
-           (:rb (setf (ledger-tab v) (mod (1+ tab) 5) (ledger-idx v) 0))
+           (:lb (setf (ledger-tab v) (mod (+ tab 5) 6) (ledger-idx v) 0
+                      (replay-idx v) (max 0 (1- (length (s:camp-snapshots camp))))))
+           (:rb (setf (ledger-tab v) (mod (1+ tab) 6) (ledger-idx v) 0
+                      (replay-idx v) (max 0 (1- (length (s:camp-snapshots camp))))))
            (:up (when (plusp cnt) (setf (ledger-idx v) (mod (+ sel (1- cnt)) cnt))))
            (:down (when (plusp cnt) (setf (ledger-idx v) (mod (1+ sel) cnt))))
+           (:left (when (= tab 5)
+                    (let ((n (length (s:camp-snapshots camp))))
+                      (when (plusp n) (setf (replay-idx v) (max 0 (1- (replay-idx v))))))))
+           (:right (when (= tab 5)
+                     (let ((n (length (s:camp-snapshots camp))))
+                       (when (plusp n) (setf (replay-idx v) (min (1- n) (1+ (replay-idx v))))))))
            (:a
-            (when cur
-              (case tab
+            (if (= tab 5)
+                (let ((n (length (s:camp-snapshots camp))))
+                  (when (plusp n) (setf (replay-idx v) (mod (1+ (replay-idx v)) n))))
+                (when cur
+                  (case tab
                 ((0 1)
                  (if (s:set-active-research camp pid (d:tech-id cur))
                      (setf (status-line v) (format nil "Active Research switched to ~a!" (d:tech-name cur)))
@@ -893,7 +967,7 @@
                 (4
                  (glide-to-hex v (s:city-q cur) (s:city-r cur))
                  (setf (view-mode v) :overland
-                       (status-line v) (format nil "Gliding camera to ~a." (s:city-name cur)))))))
+                       (status-line v) (format nil "Gliding camera to ~a." (s:city-name cur))))))))
            (:x
             (when cur
               (case tab

@@ -167,6 +167,13 @@
                       (eq (b:battle-winner bw) (b:battle-winner bs))
                       (= (b:battle-att-morale bw) (b:battle-att-morale bs))))
           (return))))
-    (check "Mid-battle 1v1 Officer Duel triggers organically across clashes" duel-seen)))
+    (check "Mid-battle 1v1 Officer Duel triggers organically across clashes" duel-seen))
+
+  ;; 14. M6 Dynasty Chronicle & Era Map History Replay Snapshots
+  (check "Dynasty Chronicle records city founding and campaign history"
+         (and (>= (length (s:camp-chronicle camp)) 2)
+              (some (lambda (e) (eq (third e) :city)) (s:camp-chronicle camp))))
+  (check "Era Map Replay records yearly continent snapshots"
+         (>= (length (s:camp-snapshots camp)) 2)))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
