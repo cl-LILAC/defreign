@@ -1452,6 +1452,25 @@
                      (setf (army-target-q a) nil (army-target-r a) nil)
                      (return))))))))))
 
+    ;; 2b. Active Enemy Supply-Caravan Raiding: Banner standing on a warring foe's Grain Tether plunders +35 Grain!
+    (dolist (a (camp-armies camp))
+      (when (eq (army-kind a) :banner)
+        (let ((h (find-house camp (army-house-id a)))
+              (aq (army-q a)) (ar (army-r a)))
+          (when h
+            (dolist (ea (camp-armies camp))
+              (when (and (not (eql (army-house-id ea) (house-id h)))
+                         (eq (army-kind ea) :banner)
+                         (eq (house-treaty-with camp (house-id h) (army-house-id ea)) :war)
+                         (find-if (lambda (p) (and (= (car p) aq) (= (cdr p) ar))) (army-supply-path ea)))
+                (incf (house-grain h) 35)
+                (setf (army-morale ea) (max 20 (- (army-morale ea) 10)))
+                (when (or (house-player-p h) (house-player-p (find-house camp (army-house-id ea))))
+                  (push (format nil "SUPPLY RAID! ~a intercepted ~a's grain wagons (+35 Grain, -10 Morale)!"
+                                (army-name a) (army-name ea))
+                        (camp-dispatch camp)))
+                (return)))))))
+
     ;; 3. Multi-Turn Siege Starvation + Live Grain Supply Tethers & Winter Attrition
     (dolist (c (camp-cities camp))
       (let ((besieger (find-if (lambda (a)

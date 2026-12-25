@@ -9,7 +9,7 @@
   (:local-nicknames (:d :defreign.data) (:w :defreign.world) (:b :defreign.battle)
                     (:s :defreign.sim) (:r :defreign.raster))
   (:export
-   :hex-world-xy :world-xy-to-hex :hex-top-z
+   :hex-world-xy :world-xy-to-hex :hex-top-z :hex-adjacent-terrain-p
    :render-overland-3d
    :render-battle-3d
    :render-officer-bust-3d))
@@ -210,6 +210,16 @@
     (when (s:city-wonder-p c)
       (r:with-z-bias (surf -32f0)
         (r:draw-cone surf *tex-cloth* wx (- wy 6f0) (+ z0 94f0) 22f0 52f0 236 192 92)))
+    ;; Coastal / River Port Harbor Pier, Moored Cargo Skiff & Tall Waterfront Lighthouse Beacon!
+    (when (s:city-port-p c)
+      (r:draw-box surf *tex-wood* (- wx 56f0) (+ wy 32f0) (+ z0 2f0) 26f0 46f0 8f0 132 98 66)
+      ;; Moored merchant barge skiff with cream sail beside pier
+      (r:draw-box surf *tex-wood* (- wx 34f0) (+ wy 56f0) (+ z0 2f0) 24f0 10f0 8f0 116 82 52)
+      (r:draw-box surf *tex-cloth* (- wx 34f0) (+ wy 56f0) (+ z0 10f0) 4f0 12f0 22f0 232 222 194)
+      ;; Tall whitewashed stone lighthouse tower + lacquer cap + warm beacon glow
+      (r:draw-box surf *tex-stone* (- wx 66f0) (+ wy 42f0) (+ z0 8f0) 14f0 14f0 50f0 214 206 186)
+      (r:draw-cone surf *tex-roof* (- wx 66f0) (+ wy 42f0) (+ z0 58f0) 13f0 14f0 168 62 48)
+      (r:sprite surf *tex-mist* (- wx 66f0) (+ wy 42f0) (+ z0 70f0) 38f0 255 206 96 :mode :add :alpha 215))
     ;; Besieged City: rising dark-amber siege smoke plumes & outer timber stakes!
     (when (plusp (s:city-besieged-turns c))
       (r:draw-box surf *tex-wood* (- wx 60f0) (+ wy 28f0) (+ z0 2f0) 10f0 32f0 14f0 112 78 48)
@@ -354,6 +364,29 @@
 (defparameter *edge-even-dirs* #((1 . 0) (0 . 1) (-1 . 1) (-1 . 0) (-1 . -1) (0 . -1)))
 (defparameter *edge-odd-dirs*  #((1 . 0) (1 . 1) (0 . 1)  (-1 . 0) (0 . -1)  (1 . -1)))
 
+(defun hex-adjacent-terrain-p (wm hq hr pred-kind)
+  "Zero-alloc check whether any neighbor of (HQ,HR) matches PRED-KIND (:land or :water)."
+  (let ((dirs (if (oddp hr) *edge-odd-dirs* *edge-even-dirs*)))
+    (dotimes (i 6 nil)
+      (let* ((d (aref dirs i))
+             (nq (+ hq (car d))) (nr (+ hr (cdr d))))
+        (when (w:in-bounds-p wm nq nr)
+          (let ((ter (w:hex-terrain (w:hex-at wm nq nr))))
+            (when (if (eq pred-kind :land)
+                      (not (eq ter :sea))
+                      (member ter '(:river :sea)))
+              (return t))))))))
+
+(defun settler-advisor-site-p (camp wm hq hr)
+  "Zero-alloc check for prime Settler City-Site Advisor hex (fertile plain/hill, >=5 from cities, near water/deposit)."
+  (let ((hx (w:hex-at wm hq hr)))
+    (when (and (member (w:hex-terrain hx) '(:plain :hill))
+               (null (w:hex-owner hx))
+               (or (w:hex-deposit hx) (hex-adjacent-terrain-p wm hq hr :water)))
+      (dolist (ct (s:camp-cities camp) t)
+        (when (< (w:hex-distance hq hr (s:city-q ct) (s:city-r ct)) 5)
+          (return nil))))))
+
 (defun draw-territory-borders (surf wm camp hx hq hr wx wy z1)
   "Draw crisp Civ-style 3D Faction Territory Border Ribbons along outer Commandery boundaries."
   (let ((own (w:hex-owner hx)))
@@ -443,7 +476,11 @@
           (let* ((rq (if gpu-p (min 12 (round (* 9.5f0 zoom))) 6))
                  (rr (if gpu-p (min 10 (round (* 8.0f0 zoom))) 5))
                  (q0 (max 0 (- cq rq))) (q1 (min (1- (w:wmap-w wm)) (+ cq rq)))
-                 (r0 (max 0 (- cr rr))) (r1 (min (1- (w:wmap-h wm)) (+ cr rr))))
+                 (r0 (max 0 (- cr rr))) (r1 (min (1- (w:wmap-h wm)) (+ cr rr)))
+                 (cur-a (or (and march-from-id (s:find-army camp march-from-id))
+                            (s:army-at camp cur-q cur-r)))
+                 (settler-hint-p (and cur-a (eq (s:army-kind cur-a) :settler)
+                                      (eql (s:army-house-id cur-a) (s:house-id ph)))))
             (loop for hr from r0 to r1 do
               (loop for hq from q0 to q1 do
                 (let* ((hx (w:hex-at wm hq hr))
@@ -451,6 +488,15 @@
                        (z1 (hex-top-z hx)))
                   (multiple-value-bind (wx wy) (hex-world-xy hq hr)
                     (multiple-value-bind (tr tg tb) (terrain-rgb (w:hex-terrain hx) season)
+                      ;; Coastal Shallows vs Deep Open Sea Bathymetry (zero-alloc!)
+                      (when (eq (w:hex-terrain hx) :sea)
+                        (if (hex-adjacent-terrain-p wm hq hr :land)
+                            (if (eq season :winter)
+                                (setf tr 148 tg 196 tb 208)
+                                (setf tr 74  tg 158 tb 154))
+                            (if (eq season :winter)
+                                (setf tr 108 tg 152 tb 172)
+                                (setf tr 40  tg 104 tb 116))))
                       (when (and (eq lens :fog) (not explored))
                         (setf tr (ash tr -1) tg (ash tg -1) tb (ash tb -1)))
                       (when (and (eq lens :loyalty) (w:hex-owner hx))
@@ -588,6 +634,20 @@
                                                 (+ wx (* rad (aref r:*hex-cos* ei))) (+ wy (* rad (aref r:*hex-sin* ei))) rz
                                                 (+ wx (* rad (aref r:*hex-cos* ej))) (+ wy (* rad (aref r:*hex-sin* ej))) rz
                                                 7f0 94 228 176))))))
+
+                      ;; 3D Settler City-Site Advisor Rings when selecting a Settler Expedition!
+                      (when (and settler-hint-p (null place-city-id)
+                                 (not (and (= hq cur-q) (= hr cur-r)))
+                                 (<= (w:hex-distance hq hr (s:army-q cur-a) (s:army-r cur-a)) 5)
+                                 (settler-advisor-site-p camp wm hq hr))
+                        (r:with-z-bias (surf 39f0)
+                          (let ((rad (* +hex-rad+ 0.78f0)) (rz (+ z1 4f0)))
+                            (dotimes (ei 6)
+                              (let ((ej (if (= ei 5) 0 (1+ ei))))
+                                (r:draw-line-3d surf *tex-cloth*
+                                                (+ wx (* rad (aref r:*hex-cos* ei))) (+ wy (* rad (aref r:*hex-sin* ei))) rz
+                                                (+ wx (* rad (aref r:*hex-cos* ej))) (+ wy (* rad (aref r:*hex-sin* ej))) rz
+                                                6f0 112 224 176))))))
 
                       ;; Crisp golden magnetic reticle ring around focused hex
                       (when (and (= hq cur-q) (= hr cur-r))
