@@ -25,7 +25,7 @@
    :player-can-forecast-omen-p :rivers-frozen-p
    :camp-map :camp-houses :camp-cities :camp-armies :camp-officers
    :camp-pending-clashes :camp-dispatch :camp-victory :camp-victory-reason :camp-history
-   :camp-chronicle :camp-snapshots :camp-dilemma :camp-census-cd :camp-banquet-cd :camp-jubilee-cd :camp-exam-cd :camp-foundry-cd :camp-remount-cd :camp-conclave-cd :record-chronicle :record-map-snapshot
+   :camp-chronicle :camp-snapshots :camp-dilemma :camp-census-cd :camp-banquet-cd :camp-jubilee-cd :camp-exam-cd :camp-foundry-cd :camp-remount-cd :camp-conclave-cd :camp-canal-cd :camp-canal-turns :record-chronicle :record-map-snapshot
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
@@ -35,7 +35,7 @@
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :rival-mandate-threat :choose-tactical-formation
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
-   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :launch-fire-ships :imperial-census-edict :host-imperial-banquet :declare-tax-holiday :hold-imperial-exam :mobilize-imperial-foundry :remount-muster-cost :muster-imperial-remounts :imperial-conclave-cost :convene-imperial-conclave :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
+   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :launch-fire-ships :imperial-census-edict :host-imperial-banquet :declare-tax-holiday :hold-imperial-exam :mobilize-imperial-foundry :remount-muster-cost :muster-imperial-remounts :imperial-conclave-cost :convene-imperial-conclave :grand-canal-cost :proclaim-grand-canal-corvee :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
    :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :toggle-army-forced-march :requisition-field-rations :banner-refit-count :refit-banner-arms :banner-pave-hex :adjacent-hostile-walled-city :dig-siege-sap :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :royal-marriage-pact :call-ally-to-war :integrate-vassal :demand-tribute :negotiate-reparations-peace :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
@@ -175,6 +175,8 @@
   (foundry-cd 0 :type fixnum)       ; Imperial Arsenal & Foundry Mobilization cooldown (12 seasons)
   (remount-cd 0 :type fixnum)       ; Imperial War-Horse Remount & Cavalry Muster cooldown (10 seasons)
   (conclave-cd 0 :type fixnum)      ; Imperial Library Scholar Conclave cooldown (8 seasons)
+  (canal-cd 0 :type fixnum)         ; Imperial Grand Canal & River Dike Corvee cooldown (12 seasons)
+  (canal-turns 0 :type fixnum)      ; Active Grand Canal Grain Bounty & +1 Supply Tether duration (4 seasons)
   (next-id 1 :type fixnum))
 
 (defun record-chronicle (camp kind text)
@@ -344,7 +346,9 @@
 (defun house-supply-range (camp h)
   (declare (optimize (speed 3) (safety 1)))
   (let ((hid (house-id h))
-        (rng (+ 6 (if (eq (house-culture-id h) :river-bureaucrats) 1 0))))
+        (rng (+ 6
+                (if (eq (house-culture-id h) :river-bureaucrats) 1 0)
+                (if (and (house-player-p h) (plusp (camp-canal-turns camp))) 1 0))))
     (declare (type fixnum hid rng))
     (dolist (c (camp-cities camp))
       (when (and (= (city-house-id c) hid) (city-granary-p c))
@@ -1292,6 +1296,7 @@ Signal/Mirror Optics tech (+10), and Court Academy censors (+8)."
             (:vassal   (incf co 14) (incf g 12))))
         (when (and (eq season :autumn) (house-has-tech-p h :crop-rotation)) (setf g (floor (* g 125) 100)))
         (when (eq (camp-omen camp) :jade-rain) (setf g (floor (* g 115) 100)))
+        (when (and (house-player-p h) (plusp (camp-canal-turns camp))) (setf g (floor (* g 115) 100)))
         ;; Cultural Heritage Economic Passives
         (case (house-culture-id h)
           (:river-bureaucrats (setf g  (floor (* g  110) 100)))
@@ -3198,6 +3203,72 @@ with :siege-breaker or Counterweight Siege, +6 Morale, and logs SIEGE SAP! Retur
              (record-chronicle camp :tech msg)
              (values pgain msg completed-name))))))))
 
+(defun grand-canal-cost (camp &optional house-id)
+  "Return (values coin-cost stone-cost discounted-p) for RotK X Imperial Grand Canal & River Dike Corvee."
+  (let* ((h (if house-id (find-house camp house-id) (player-house camp)))
+         (hid (and h (house-id h)))
+         (has-port (and hid (some #'city-port-p (house-cities camp hid))))
+         (disc-p (and h (or (eq (house-culture-id h) :river-bureaucrats)
+                            (house-has-tech-p h :grand-canals)
+                            (house-has-tech-p h :terraced-granaries)
+                            has-port))))
+    (if disc-p (values 60 28 t) (values 80 40 nil))))
+
+(defun proclaim-grand-canal-corvee (camp &optional house-id)
+  "RotK X Imperial Grand Canal & River Dike Corvee Edict (-80C/-40S, or -60C/-28S for River Bureaucrats,
+   Port holders, or Grand Canals/Terraced Granaries; 12-season CD persisted in v2 saves):
+   permanently bridges up to 2 unbridged Commandery River hexes into Arched Moon Bridges, boosts unbesieged
+   Port/River cities (or Capital) +18 Prod Bank, and activates 4 seasons of Grand Canal Grain Bounty
+   (+15% Empire Grain harvest & +1 Supply Tether range across all Banners)."
+  (let* ((h (if house-id (find-house camp house-id) (player-house camp)))
+         (hid (and h (house-id h)))
+         (cities (and h (house-cities camp hid)))
+         (wm (camp-map camp)))
+    (multiple-value-bind (ccost scost) (grand-canal-cost camp hid)
+      (cond
+        ((or (null h) (null cities))
+         (values nil "Imperial Grand Canal Corvee requires at least one founded Commandery City."))
+        ((and (house-player-p h) (plusp (camp-canal-cd camp)))
+         (values nil (format nil "Imperial Grand Canal Corvee recovers in ~d season~:p." (camp-canal-cd camp))))
+        ((or (< (house-coin h) ccost) (< (house-stone h) scost))
+         (values nil (format nil "Imperial Grand Canal Corvee requires ~d Coin & ~d Stone." ccost scost)))
+        (t
+         (decf (house-coin h) ccost)
+         (decf (house-stone h) scost)
+         (let ((bridged 0)
+               (boosted 0))
+           ;; Permanently construct up to 2 Arched Moon Bridges on unbridged Commandery river hexes!
+           (dolist (c cities)
+             (when (< bridged 2)
+               (w:do-hex-ring-within (hx wm (city-q c) (city-r c) 2)
+                 (when (and (< bridged 2)
+                            (eq (w:hex-terrain hx) :river)
+                            (not (w:hex-bridge-p hx)))
+                   (setf (w:hex-bridge-p hx) t)
+                   (incf bridged)))))
+           ;; Boost unbesieged Port/River cities (+18 Prod Bank; or Capital if inland)
+           (dolist (c cities)
+             (when (and (zerop (city-besieged-turns c)) (city-port-p c))
+               (incf (city-prod-bank c) 18)
+               (incf boosted)))
+           (when (zerop boosted)
+             (let ((cap (first cities)))
+               (when (and cap (zerop (city-besieged-turns cap)))
+                 (incf (city-prod-bank cap) 18)
+                 (incf boosted))))
+           (when (house-player-p h)
+             (setf (camp-canal-cd camp) 12
+                   (camp-canal-turns camp) 4))
+           (when (or (plusp bridged) (house-player-p h))
+             (refresh-supply-tethers camp :preserve-supply-p t))
+           (let ((msg (format nil "GRAND CANAL CORVEE! ~a+4T +15% Grain/+1 Sup & +18P (~d Cit~:@p) (-~dC/-~dS)!"
+                              (if (plusp bridged) (format nil "~d Moon Bridge~:p built, " bridged) "")
+                              boosted ccost scost)))
+             (when (house-player-p h)
+               (push msg (camp-dispatch camp)))
+             (record-chronicle camp :decree msg)
+             (values (max 1 bridged) msg bridged))))))))
+
 (defun imperial-market-rates (camp &optional house-id)
   "Return (values buy-coin-cost buy-grain-gain sell-grain-cost sell-coin-gain) for the RotK X seasonal Rice Exchange:
    Autumn harvest yields cheap Grain (+105G/-60C); Winter frost yields premium Coin (+80C/-90G)."
@@ -5098,6 +5169,10 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
     (decf (camp-remount-cd camp)))
   (when (plusp (camp-conclave-cd camp))
     (decf (camp-conclave-cd camp)))
+  (when (plusp (camp-canal-cd camp))
+    (decf (camp-canal-cd camp)))
+  (when (plusp (camp-canal-turns camp))
+    (decf (camp-canal-turns camp)))
   (dolist (c (camp-cities camp))
     (when (plusp (city-fire-ship-cd c))
       (decf (city-fire-ship-cd c))))
@@ -5420,6 +5495,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
         ;; Seasonal & Tech Economy Multipliers + Cultural Heritage Passives + Standing Banner Upkeep
         (when (and (eq season :autumn) (house-has-tech-p h :crop-rotation)) (setf g (floor (* g 125) 100)))
         (when (eq (camp-omen camp) :jade-rain) (setf g (floor (* g 115) 100)))
+        (when (and (house-player-p h) (plusp (camp-canal-turns camp))) (setf g (floor (* g 115) 100)))
         (when (plusp tw-ports)
           (incf co (the fixnum (* tw-ports (if (or has-wj has-salt-silk) 6 4))))
           (incf lo (the fixnum (* tw-ports 2))))
@@ -5730,6 +5806,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                  :foundry-cd (camp-foundry-cd camp)
                  :remount-cd (camp-remount-cd camp)
                  :conclave-cd (camp-conclave-cd camp)
+                 :canal-cd (camp-canal-cd camp)
+                 :canal-turns (camp-canal-turns camp)
                  :victory (camp-victory camp) :victory-reason (camp-victory-reason camp)
                  :hex-deltas hex-deltas
                  :houses (mapcar (lambda (h)
@@ -5815,6 +5893,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                  :foundry-cd (or (getf pl :foundry-cd) 0)
                  :remount-cd (or (getf pl :remount-cd) 0)
                  :conclave-cd (or (getf pl :conclave-cd) 0)
+                 :canal-cd (or (getf pl :canal-cd) 0)
+                 :canal-turns (or (getf pl :canal-turns) 0)
                  :victory (getf pl :victory) :victory-reason (getf pl :victory-reason)
                  :houses (mapcar (lambda (h)
                                    (make-house :id (getf h :id) :name (getf h :name) :culture-id (getf h :culture)
