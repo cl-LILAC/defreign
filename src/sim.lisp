@@ -1666,7 +1666,17 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
      :title "Imperial Arsenal & Foundry Charter"
      :body "Master iron-founders offer to erect state blast furnaces to forge cast-bronze barrels, halberds and ashlar masonry."
      :opt-a "Expand Blast Furnaces (-55C · +85 Stone, +25 Cap Prod & +10 Banner Mor)"
-     :opt-b "Tax Private Ironmongers (+85 Coin & +20 Lore)")))
+     :opt-b "Tax Private Ironmongers (+85 Coin & +20 Lore)")
+    (:id :steppe-remount-corral
+     :title "Steppe Imperial Remount Corral"
+     :body "Frontier horse-breeders bring swift Ferghana war-chargers to the palace gates, offering fresh cavalry remounts for the Banners."
+     :opt-a "Purchase Ferghana Chargers (-50C · All Banners 3T Remounts, +12 Mor, +25L)"
+     :opt-b "Levy Pasture Tolls (+80 Coin & +40 Grain)")
+    (:id :imperial-library-scrolls
+     :title "Imperial Bamboo-Slip Vault"
+     :body "Archivists unearth sealed lacquer chests of pre-dynastic treatises on hydraulics, metallurgy and celestial cartography."
+     :opt-a "Commission Grand Transcription (-50C · +48 Tech Prog, +25L, Top +3 GUI)"
+     :opt-b "Sell Duplicate Classics (+75 Coin & +18 Lore)")))
 
 (defun roll-court-dilemma (camp)
   (let ((d (d:rng-pick (camp-rng camp) *court-dilemmas*)))
@@ -2338,6 +2348,61 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
                  (incf (house-coin ph) 85)
                  (incf (house-lore ph) 20)
                  (setf msg "Taxed private ironmonger guilds (+85 Coin & +20 Lore).")))))
+        (:steppe-remount-corral
+         (let* ((offs (house-officers camp pid))
+                (top (car (sort (copy-list offs) #'> :key #'officer-val))))
+           (if (and (eq choice :a) (>= (house-coin ph) 50))
+               (progn
+                 (decf (house-coin ph) 50)
+                 (incf (house-lore ph) 25)
+                 (dolist (a (house-armies camp pid))
+                   (when (eq (army-kind a) :banner)
+                     (setf (army-remount-turns a) (max 3 (army-remount-turns a))
+                           (army-morale a) (min 100 (+ (army-morale a) 12)))))
+                 (when top (setf (officer-cmd top) (min 99 (+ (officer-cmd top) 3))))
+                 (setf msg (format nil "FERGHANA REMOUNTS! (-50C -> All Banners 3T Remounts, +12 Mor, +25L & ~a +3 CMD)!"
+                                   (if top (officer-name top) "Marshal"))))
+               (progn
+                 (incf (house-coin ph) 80)
+                 (incf (house-grain ph) 40)
+                 (setf msg "Levied frontier pasture tolls (+80 Coin & +40 Grain).")))))
+        (:imperial-library-scrolls
+         (let* ((offs (house-officers camp pid))
+                (top (car (sort (copy-list offs) #'> :key #'officer-gui))))
+           (if (and (eq choice :a) (>= (house-coin ph) 50))
+               (progn
+                 (decf (house-coin ph) 50)
+                 (incf (house-lore ph) 25)
+                 (when top (setf (officer-gui top) (min 99 (+ (officer-gui top) 3))))
+                 (unless (house-active-tech ph)
+                   (let ((nxt (find-if (lambda (nt)
+                                         (and (not (house-has-tech-p ph (d:tech-id nt)))
+                                              (every (lambda (pr) (house-has-tech-p ph pr)) (d:tech-prereqs nt))))
+                                       d:*canon-techs*)))
+                     (when nxt (setf (house-active-tech ph) (d:tech-id nxt)))))
+                 (let* ((tid (house-active-tech ph))
+                        (td (and tid (d:find-tech tid)))
+                        (done-name nil))
+                   (when td
+                     (incf (house-tech-progress ph) 48)
+                     (when (>= (house-tech-progress ph) (d:tech-cost td))
+                       (decf (house-tech-progress ph) (d:tech-cost td))
+                       (setf done-name (d:tech-name td))
+                       (pushnew tid (house-techs ph))
+                       (let ((nxt (find-if (lambda (nt)
+                                             (and (not (house-has-tech-p ph (d:tech-id nt)))
+                                                  (every (lambda (pr) (house-has-tech-p ph pr)) (d:tech-prereqs nt))))
+                                           d:*canon-techs*)))
+                         (setf (house-active-tech ph) (and nxt (d:tech-id nxt))))))
+                   (setf msg (if done-name
+                                 (format nil "BAMBOO-SLIP BREAKTHROUGH! Completed ~a (+25L & ~a +3 GUI) (-50C)!"
+                                         done-name (if top (officer-name top) "Scholar"))
+                                 (format nil "GRAND TRANSCRIPTION! +48 Tech Prog, +25L & ~a +3 GUI (-50C)!"
+                                         (if top (officer-name top) "Scholar"))))))
+               (progn
+                 (incf (house-coin ph) 75)
+                 (incf (house-lore ph) 18)
+                 (setf msg "Sold duplicate archival classics to noble houses (+75 Coin & +18 Lore).")))))
         (:rival-ransom-offer
          (let* ((rid (getf dil :rival-id))
                 (rh (and rid (find-house camp rid)))
