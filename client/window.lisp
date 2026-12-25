@@ -3046,7 +3046,9 @@
                                            (w:hex-ring-within (s:camp-map camp) (s:clash-q cl) (s:clash-r cl) 1))))))
                     (mod-parts
                       (remove nil
-                              (list (when (b:battle-ambush-p bat) "Ambush Strike (+10% ATK/-12% Mor)")
+                              (list (when (b:battle-nemesis-p bat) "Nemesis Feud (+8% ATK/+8 VAL)")
+                                    (when (b:battle-att-guard-p bat) "Imperial Guard (+6% ATK/HP)")
+                                    (when (b:battle-ambush-p bat) "Ambush Strike (+10% ATK/-12% Mor)")
                                     (when (and att-o (>= (s:officer-rank att-o) 2)) "Seal II (+6% ATK/HP)")
                                     (when (eq (b:battle-arena bat) :siege)
                                       (format nil "Citadel Gate ~d HP" (round (b:battle-gate-max-hp bat))))
@@ -3086,8 +3088,10 @@
                (canvas-fill-rect c (+ bx 30) (+ by 191) att-bw 8 (ecase adv (:win +ok+) (:lose +lacquer+) (:even +gold+)))
                (canvas-fill-rect c (+ bx 30 att-bw) (+ by 191) (- bar-w att-bw) 8 +rival+)
                (canvas-fill-rect c (+ bx 30 att-bw -1) (+ by 190) 2 10 +ink+)
-               (put c (+ bx 22) (+ by 254) +gold+ (format nil "YOUR SQUADS (~d · Pwr ~d):" (length asq) apwr))
-               (put c (+ bx bw -252) (+ by 254) +rival+ (format nil "ENEMY SQUADS (~d · Pwr ~d):" (length dsq) dpwr))
+               (put-serif c (+ bx 22) (+ by 252) +gold+ (format nil "YOUR SQUADS (~d · Pwr ~d)" (length asq) apwr) :style :seal)
+               (put-serif c (+ bx bw -252) (+ by 252) +rival+ (format nil "ENEMY SQUADS (~d · Pwr ~d)" (length dsq) dpwr) :style :seal)
+               (canvas-fill-rect c (+ bx 22) (+ by 269) 224 1 +bronze-lo+)
+               (canvas-fill-rect c (+ bx bw -252) (+ by 269) 228 1 +bronze-lo+)
                (loop for u in (subseq asq 0 (min 5 (length asq))) for ry from (+ by 274) by 19 do
                  (put c (+ bx 26) ry +ink+ (format nil "- ~a" (d:unit-name (d:find-unit (b:bsquad-unit-id u))))))
                (loop for u in (subseq dsq 0 (min 5 (length dsq))) for ry from (+ by 274) by 19 do
@@ -3237,32 +3241,41 @@
              (paint-bar c (+ mid 14) (+ by 128) (- (+ bx bw -130) (+ mid 14)) 7 (getf rep :def-morale) +bad+)
              ;; Matchup & Spoils Trophy Strip!
              (canvas-fill-rect c (+ bx 18) ry (- bw 36) 28 #x15201eff)
-             (canvas-fill-rect c (+ bx 18) ry (- bw 36) 1 +border+)
-             (canvas-fill-rect c (+ bx 18) (+ ry 27) (- bw 36) 1 +border+)
-             (put c (+ bx 28) (+ ry 6)
+             (canvas-fill-rect c (+ bx 18) ry (- bw 36) 1 +bronze-hi+)
+             (canvas-fill-rect c (+ bx 18) (+ ry 27) (- bw 36) 1 +bronze-lo+)
+             (put-seal c (+ bx 26) (+ ry 6)
+                       (ecase (getf rep :counter) (:win "ADV") (:lose "CTR") (:even "EVEN"))
+                       :fill (ecase (getf rep :counter) (:win #x1f5c44ff) (:lose #x7e221eff) (:even #x2b3634ff))
+                       :fg +gold+ :w 46 :h 16)
+             (put c (+ bx 80) (+ ry 6)
                   (ecase (getf rep :counter) (:win +ok+) (:lose +bad+) (:even +jade+))
-                  (format nil "COUNTER: ~a vs ~a (~a)"
+                  (format nil "~a vs ~a (~a)"
                           (getf rep :att-formation) (getf rep :def-formation)
-                          (ecase (getf rep :counter) (:win "+18% Advantage") (:lose "-18% Countered") (:even "Even"))))
-             (incf ry 36)
+                          (ecase (getf rep :counter) (:win "+18% Advantage") (:lose "-18% Countered") (:even "Even Match"))))
+             (incf ry 35)
              (when (getf rep :duel-done-p)
-               (put c (+ bx 22) ry +gold+
-                    (format nil "1v1 OFFICER DUEL: ~a triumphed in single combat!"
+               (put-seal c (+ bx 22) ry "DUEL" :fill +lacquer+ :fg +gold+ :w 54 :h 16)
+               (put c (+ bx 84) (+ ry 1) +gold+
+                    (format nil "~a triumphed in 1v1 single combat!"
                             (if (eq (getf rep :duel-winner) :attacker) (getf rep :att-gen) (getf rep :def-gen))))
                (incf ry 22))
              (when (getf rep :gate-breached-p)
-               (put c (+ bx 22) ry +jade+ "SIEGE BREACH: Citadel gatehouse shattered under assault!")
+               (put-seal c (+ bx 22) ry "BREACH" :fill #x7a4b18ff :fg +gold+ :w 54 :h 16)
+               (put c (+ bx 84) (+ ry 1) +jade+ "Citadel gatehouse shattered under assault!")
                (incf ry 22))
              (when (getf rep :captured-city)
-               (put c (+ bx 22) ry +ok+ (format nil "CONQUEST: Walled Commandery City of ~a captured!" (getf rep :captured-city)))
+               (put-seal c (+ bx 22) ry "CITY" :fill #x1f5c44ff :fg +gold+ :w 54 :h 16)
+               (put c (+ bx 84) (+ ry 1) +ok+ (format nil "Walled Commandery City of ~a captured!" (getf rep :captured-city)))
                (incf ry 22))
              (when (getf rep :captured-officer)
-               (put c (+ bx 22) ry +gold+ (format nil "PRISONER OF WAR: Captured ~a — judge in Court Ledger!" (getf rep :captured-officer)))
+               (put-seal c (+ bx 22) ry "POW" :fill #x5e2c52ff :fg +gold+ :w 54 :h 16)
+               (put c (+ bx 84) (+ ry 1) +gold+ (format nil "Captured ~a — judge in Mortal Court Ledger!" (getf rep :captured-officer)))
                (incf ry 22))
              (when (getf rep :looted-relic)
-               (put c (+ bx 22) ry +gold+ (format nil "RELIC SEIZED: ~a — equip on Mortal Court tab!" (getf rep :looted-relic)))
+               (put-seal c (+ bx 22) ry "RELIC" :fill #x8b621cff :fg +gold+ :w 54 :h 16)
+               (put c (+ bx 84) (+ ry 1) +gold+ (format nil "Seized ~a — equip on Mortal Court tab!" (getf rep :looted-relic)))
                (incf ry 22))
-             (incf ry 6)
+             (incf ry 4)
              (brass-divider c (+ bx 18) (- ry 2) (- bw 36))
              (incf ry 6)
              (put-serif c (+ bx 22) ry +gold+ "BATTLE CHRONICLE BEATS" :style :seal) (incf ry 20)
@@ -3273,6 +3286,7 @@
          (let* ((has-court-spoils (and rep (or (getf rep :captured-officer) (getf rep :looted-relic))))
                 (btn-y (+ by bh -38))
                 (rects nil))
+           (brass-divider c (+ bx 18) (- btn-y 9) (- bw 36))
            (if has-court-spoils
                (let ((w1 320) (w2 236) (x1 (+ bx 24)) (x2 (+ bx bw -260)))
                  (lacquer-box c x1 btn-y w1 28 +lacquer+)
@@ -3331,7 +3345,7 @@
             (put-serif c (+ bx 20) ry +gold+ "Battle Geography, Armory Refit, Sworn Oaths & MVP Honor Medals" :style :head) (incf ry 23)
             (put c (+ bx 24) ry +ink+  "- Geography & Deposits: Forest (+15% Def HP) · Hill (+12% Def ATK) · Iron/Horses/Ley-Stone/Salt-Silk.") (incf ry 20)
             (put c (+ bx 24) ry +ink+  "- Oaths, Saps & Heroic Rally: Sworn Oath (+10%) · [T] Siege Sap (-30% Gate) · VAL 86+ Last-Stand Rally!") (incf ry 20)
-            (put c (+ bx 24) ry +ink+  "- Armory Refit [P] & Veterans: Upgrade squads (-45C/-25S); 3W/6W earn VET I (+4%) / II (+8% ATK,+4% HP)!") (incf ry 22)
+            (put c (+ bx 24) ry +ink+  "- Armory Refit [P], Veterans & Guard: Upgrade squads; 3W/6W earn Officer VET I/II & Guard Banner (+6% ATK/HP)!") (incf ry 22)
             (brass-divider c (+ bx 20) ry (- bw 40)) (incf ry 8)
             (put-serif c (+ bx 20) ry +gold+ "Seasonal & Celestial Omen Battle Modifiers (Watch == Skip Exact)" :style :head) (incf ry 23)
             (dolist (ol '("- Winter / Early Frost:   Rivers freeze crossable; Ranged reach -12%, Infantry HP +6%."
@@ -3346,7 +3360,7 @@
            (t
             (put-serif c (+ bx 20) ry +gold+ "Statecraft, Imperial Court, Highways & Frontier Command" :style :head) (incf ry 23)
             (dolist (ll '("- Diplomacy (Tab 3): Archetypes · [P] Marriage/Reparations · Ransom Envoys · [WND] Wonder Alerts."
-                          "- Court & Rivalries (Tab 2): [F] Sort · [B] Banquet · Mastery · Nemesis Blood-Feuds (+8% ATK/+8 VAL)."
+                          "- Court & Rivalries (Tab 2): [F] Sort · [B] Banquet · [Z] Keju Exam (Top Laureate) · Mastery · Nemeses (+8%)."
                           "- Field & Beacons: Watchtower Beacon (+8% Def ATK/Anti-Ambush) · Ally Supply Convoys · [NET]/[HWY +1]."
                           "- Dynastic Empire (Tab 4): Metropolis [MTR] · [G] Census · [F] Tax Jubilee (+1Pop/+8Loy/+30L) · [B/R] Rice."))
               (put c (+ bx 24) ry +ink+ ll)
