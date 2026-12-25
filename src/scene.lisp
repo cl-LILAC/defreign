@@ -221,6 +221,50 @@
        (r:draw-box surf *tex-cloth* (+ wx 18f0) wy (+ z0 52f0 bob) 32f0 5f0 24f0 cr cg cb)
        (r:sprite surf *tex-mist* (- wx 16f0) (+ wy 22f0) (+ z0 24f0) 26f0 248 182 78 :mode :add :alpha 180)))))
 
+(defun draw-supply-caravan-3d (surf camp a anim-phase q0 q1 r0 r1)
+  "Bold Emergent Addition #2: visible miniature 3D Grain Supply Caravans (ox-carts on roads,
+   grain skiffs on rivers) gliding along active supply tethers—or smoking overturned carts when cut!"
+  (let* ((wm (s:camp-map camp))
+         (path (s:army-supply-path a))
+         (n (length path)))
+    (cond
+      ((and (>= n 2) (plusp (s:army-supply a)))
+       ;; Animate 1-2 grain caravans sliding along the active supply route from Granary -> Banner
+       (let* ((segs (1- n))
+              (tpos (mod (+ (* anim-phase 0.55f0) (* 0.37f0 (float (s:army-id a) 1f0))) (float segs 1f0)))
+              (si (min (1- segs) (floor tpos)))
+              (frac (- tpos (float si 1f0)))
+              (p0 (nth si path))
+              (p1 (nth (1+ si) path)))
+         (when (and (<= q0 (car p0) q1) (<= r0 (cdr p0) r1))
+           (multiple-value-bind (x0 y0) (hex-world-xy (car p0) (cdr p0))
+             (multiple-value-bind (x1 y1) (hex-world-xy (car p1) (cdr p1))
+               (let* ((cx (+ x0 (* (- x1 x0) frac)))
+                      (cy (+ y0 (* (- y1 y0) frac)))
+                      (hx (w:hex-at wm (car p0) (cdr p0)))
+                      (z0 (hex-top-z hx))
+                      (water-p (member (w:hex-terrain hx) '(:river :sea))))
+                 (if water-p
+                     ;; Miniature Grain River Skiff with reed sail & golden rice sacks!
+                     (progn
+                       (r:draw-box surf *tex-wood* cx cy (+ z0 3f0) 34f0 16f0 8f0 128 96 64)
+                       (r:draw-box surf *tex-wheat* cx cy (+ z0 11f0) 18f0 12f0 9f0 226 196 112)
+                       (r:draw-box surf *tex-cloth* (+ cx 6f0) cy (+ z0 14f0) 4f0 18f0 20f0 232 222 194))
+                     ;; Miniature Ox-Cart Grain Caravan with warm lantern!
+                     (progn
+                       (r:draw-box surf *tex-wood* cx cy (+ z0 3f0) 26f0 16f0 9f0 122 88 58)
+                       (r:draw-box surf *tex-wheat* cx cy (+ z0 12f0) 22f0 14f0 10f0 224 192 108)
+                       (r:draw-box surf *tex-wood* (+ cx 18f0) cy (+ z0 2f0) 12f0 8f0 10f0 106 82 62)
+                       (r:sprite surf *tex-mist* (- cx 10f0) cy (+ z0 22f0) 18f0 250 198 92 :mode :add :alpha 185)))))))))
+      ;; Supply Tether CUT: overturned cart & rising crimson smoke wisps beside starving Banner!
+      ((and (zerop (s:army-supply a))
+            (<= q0 (s:army-q a) q1) (<= r0 (s:army-r a) r1))
+       (multiple-value-bind (ax ay) (hex-world-xy (s:army-q a) (s:army-r a))
+         (let ((z0 (hex-top-z (w:hex-at wm (s:army-q a) (s:army-r a)))))
+           (r:draw-box surf *tex-wood* (+ ax 34f0) (+ ay 22f0) (+ z0 2f0) 22f0 12f0 7f0 86 58 40)
+           (r:sprite surf *tex-mist* (+ ax 34f0) (+ ay 22f0) (+ z0 24f0 (* 8f0 (mod anim-phase 2f0)))
+                     42f0 232 82 54 :mode :mix :alpha 190)))))))
+
 (defun draw-seasonal-weather (surf cx cy season anim-phase)
   "Lightweight 3D atmospheric weather particles (spring rain, autumn leaves, winter snow)."
   (case season
@@ -391,7 +435,10 @@
                 (multiple-value-bind (wx wy) (hex-world-xy (s:city-q c) (s:city-r c))
                   (draw-city-3d surf wx wy (hex-top-z (w:hex-at wm (s:city-q c) (s:city-r c))) c camp anim-phase))))
 
-            ;; RT Supply Tether 3D glowing conduits + directional pulse beads
+            ;; Visible 3D Grain Supply Caravans (always alive on overland!) & Supply Tether Conduits
+            (dolist (a (s:camp-armies camp))
+              (when (eq (s:army-kind a) :banner)
+                (draw-supply-caravan-3d surf camp a anim-phase q0 q1 r0 r1)))
             (when (eq lens :supply)
               (dolist (a (s:camp-armies camp))
                 (when (and (<= q0 (s:army-q a) q1) (<= r0 (s:army-r a) r1))

@@ -21,6 +21,7 @@
    :campaign :make-campaign* :camp-seed :camp-year :camp-season :camp-turn :camp-omen
    :camp-map :camp-houses :camp-cities :camp-armies :camp-officers
    :camp-pending-clashes :camp-dispatch :camp-victory :camp-victory-reason :camp-history
+   :camp-chronicle :camp-snapshots :record-chronicle :record-map-snapshot
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
@@ -134,7 +135,24 @@
   (victory nil)
   (victory-reason nil)
   (history nil :type list)
+  (chronicle nil :type list)        ; newest-first list of (year season kind text)
+  (snapshots nil :type list)        ; chronological list of (year season ((q r house-id) ...))
   (next-id 1 :type fixnum))
+
+(defun record-chronicle (camp kind text)
+  "Append a durable annal to the Dynasty Chronicle (capped cleanly at 200 entries)."
+  (push (list (camp-year camp) (camp-season camp) kind text) (camp-chronicle camp))
+  (when (> (length (camp-chronicle camp)) 200)
+    (setf (camp-chronicle camp) (subseq (camp-chronicle camp) 0 200)))
+  text)
+
+(defun record-map-snapshot (camp)
+  "Record a compact continent ownership snapshot for the Era Map History Replay scrubber."
+  (let ((snap (list (camp-year camp) (camp-season camp)
+                    (mapcar (lambda (c) (list (city-q c) (city-r c) (city-house-id c)))
+                            (camp-cities camp)))))
+    (setf (camp-snapshots camp) (append (camp-snapshots camp) (list snap)))
+    snap))
 
 ;;; ==================== LOOKUPS ====================
 (defun fresh-id (camp) (prog1 (camp-next-id camp) (incf (camp-next-id camp))))
@@ -329,6 +347,8 @@
     (setf (camp-houses camp) (nreverse (camp-houses camp))
           (camp-dispatch camp)
           (list "Year 1 Spring: Your Settler Expedition stands on a fertile valley. Press A to found your Capital, or LT Radial to march first!"))
+    (record-chronicle camp :era "The Realm awakens: 6 Dynastic Houses contend for the Mandate.")
+    (record-map-snapshot camp)
     (refresh-supply-tethers camp)
     camp))
 
@@ -362,6 +382,7 @@
                         (city-mandate c) (if (evenp (city-id c)) :grow :supply-hub))))
             (push (format nil "Founded Commandery City: ~a at (~d,~d)!" cname q r) (camp-dispatch camp))
             (push (list :found-city (camp-turn camp) cname q r) (camp-history camp))
+            (record-chronicle camp :city (format nil "~a founded ~a at (~d,~d)." (house-name (find-house camp hid)) cname q r))
             (refresh-supply-tethers camp)
             c))))))
 
@@ -685,10 +706,11 @@
         (let ((g (find-officer camp (army-general-id a))))
           (when (and g (null (officer-relic g))) (setf (officer-relic g) (d:relic-id found-relic))))))
     (when (house-player-p h)
-      (push (format nil "Monolith Excavated! Revealed Lost Archive: ~a · Recovered Relic: ~a!"
-                    (if found-tech (d:tech-name found-tech) "Ancient Lore")
-                    (if found-relic (d:relic-name found-relic) "Bronze Seal"))
-            (camp-dispatch camp)))))
+      (let ((msg (format nil "Monolith Excavated! Revealed Lost Archive: ~a · Recovered Relic: ~a!"
+                         (if found-tech (d:tech-name found-tech) "Ancient Lore")
+                         (if found-relic (d:relic-name found-relic) "Bronze Seal"))))
+        (push msg (camp-dispatch camp))
+        (record-chronicle camp :archive msg)))))
 
 (defun make-clash-battle (camp att-a def-a def-c q r)
   (let* ((hx (w:hex-at (camp-map camp) q r))
@@ -765,6 +787,7 @@
                          (if (eq (b:battle-duel-winner bat) :attacker) "bested" "fell to")
                          (b:battle-def-gen-name bat) (clash-q clash) (clash-r clash))))
         (push (list :duel (camp-turn camp) msg (clash-q clash) (clash-r clash)) (camp-history camp))
+        (record-chronicle camp :duel msg)
         (when (or (and att (house-player-p (find-house camp (army-house-id att))))
                   (and def (house-player-p (find-house camp (army-house-id def))))
                   (and dc  (house-player-p (find-house camp (city-house-id dc)))))
@@ -794,7 +817,9 @@
                     (city-governor-id dc) nil
                     (city-besieged-turns dc) 0)
               (claim-commandery camp dc)
-              (push (format nil "~a captured the walled city of ~a!" (army-name att) (city-name dc)) (camp-dispatch camp))
+              (let ((cmsg (format nil "~a captured the walled city of ~a!" (army-name att) (city-name dc))))
+                (push cmsg (camp-dispatch camp))
+                (record-chronicle camp :battle cmsg))
               ;; Vassal Oaths: weakened rival down to 1 city may swear vassalage!
               (let ((ah (find-house camp (army-house-id att))))
                 (when (and ah (house-has-tech-p ah :vassal-oaths)
@@ -840,7 +865,9 @@
       (:granary (setf (city-granary-p c) t))
       (:academy (setf (city-academy-p c) t))
       (:citadel-walls (setf (city-wall-level c) (min 3 (1+ (city-wall-level c)))))
-      (:grand-wonder (setf (city-wonder-p c) t (city-wonder-turns c) 0))
+      (:grand-wonder
+       (setf (city-wonder-p c) t (city-wonder-turns c) 0)
+       (record-chronicle camp :wonder (format nil "~a raised the Mandate Grand Wonder at ~a!" (house-name h) (city-name c))))
       (:settler-expedition
        (push (make-army :id (fresh-id camp) :name "Settler Expedition" :house-id (house-id h) :kind :settler
                         :q (city-q c) :r (city-r c) :prev-q (city-q c) :prev-r (city-r c)
@@ -1059,8 +1086,10 @@
                 (decf (house-tech-progress h) (d:tech-cost td))
                 (pushnew (d:tech-id td) (house-techs h))
                 (when (house-player-p h)
-                  (push (format nil "Breakthrough! Completed ~a (~a)." (d:tech-name td) (d:tech-tree td))
-                        (camp-dispatch camp)))
+                  (let ((bmsg (format nil "Breakthrough! Completed ~a (~a)." (d:tech-name td) (d:tech-tree td))))
+                    (push bmsg (camp-dispatch camp))
+                    (when (or (eq (d:tech-tree td) :archive) (>= (d:tech-era td) 3))
+                      (record-chronicle camp :tech bmsg))))
                 ;; Auto-select next available Canon tech (or discovered Archive capstone!)
                 (let ((next (or (when (and (member :crown-of-silent-star (house-discovered-archives h))
                                            (not (house-has-tech-p h :crown-of-silent-star)))
@@ -1098,9 +1127,10 @@
                         (setf (city-house-id c) (house-id rebel-h) (officer-house-id o) (house-id rebel-h)
                               (officer-loyalty o) 72)
                         (claim-commandery camp c)
-                        (push (format nil "REVOLT! Governor ~a defected with ~a to ~a!"
-                                      (officer-name o) (city-name c) (house-name rebel-h))
-                              (camp-dispatch camp))))
+                        (let ((rmsg (format nil "REVOLT! Governor ~a defected with ~a to ~a!"
+                                            (officer-name o) (city-name c) (house-name rebel-h))))
+                          (push rmsg (camp-dispatch camp))
+                          (record-chronicle camp :revolt rmsg))))
                     (when (and oh (house-player-p oh))
                       (push (format nil "COURT RUMOR: Gov. ~a at ~a (Loyalty ~d, High Ambition) is restless! Bestow Stipend."
                                     (officer-name o) (city-name c) (officer-loyalty o))
@@ -1117,7 +1147,9 @@
     ;; 6. Advance Season, Year & Roll Next Celestial Omen
     (incf (camp-turn camp))
     (setf (camp-season camp) (d:next-season season))
-    (when (eq (camp-season camp) :spring) (incf (camp-year camp)))
+    (when (eq (camp-season camp) :spring)
+      (incf (camp-year camp))
+      (record-map-snapshot camp))
     (let* ((eligible (remove-if-not (lambda (om) (member (camp-season camp) (d:omen-seasons om))) d:*omens*))
            (next-omen (if (d:rng-chance (camp-rng camp) 45) (d:rng-pick (camp-rng camp) eligible) (first d:*omens*))))
       (setf (camp-omen camp) (d:omen-id next-omen))
@@ -1180,6 +1212,7 @@
                :seed (camp-seed camp) :rng-state (d:rng-state (camp-rng camp))
                :year (camp-year camp) :season (camp-season camp) :turn (camp-turn camp)
                :omen (camp-omen camp) :next-id (camp-next-id camp)
+               :chronicle (camp-chronicle camp) :snapshots (camp-snapshots camp)
                :houses (mapcar (lambda (h)
                                  (list :id (house-id h) :name (house-name h) :culture (house-culture-id h)
                                        :player (house-player-p h) :grain (house-grain h) :stone (house-stone h)
@@ -1228,6 +1261,7 @@
                  :seed seed :rng rng :map wm
                  :year (getf pl :year) :season (getf pl :season) :turn (getf pl :turn)
                  :omen (getf pl :omen) :next-id (getf pl :next-id)
+                 :chronicle (getf pl :chronicle) :snapshots (getf pl :snapshots)
                  :houses (mapcar (lambda (h)
                                    (make-house :id (getf h :id) :name (getf h :name) :culture-id (getf h :culture)
                                                :player-p (getf h :player) :grain (getf h :grain) :stone (getf h :stone)
