@@ -3484,7 +3484,7 @@
                                       (if siege-p (format nil " [SIEGE T~d]" (s:city-besieged-turns ct)) "")
                                       (if (s:city-festival-p camp ct) " [FEST]" "")
                                       (if risk " [!]" ""))))
-                    (draw-tag wx wy (+ (sc:hex-top-z (w:hex-at wm (s:city-q ct) (s:city-r ct))) 118f0)
+                    (draw-tag wx wy (+ (sc:hex-top-z (w:hex-at wm (s:city-q ct) (s:city-r ct))) (if wonder-p 164f0 118f0))
                               lbl
                               (cond (siege-p +bad+) (wonder-p +gold+) (risk +bad+) (mine +lacquer+) (t +rival+))
                               (cond (siege-p +bad+) (wonder-p +gold+) (t +ink+))))))
