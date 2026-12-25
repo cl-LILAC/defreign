@@ -30,7 +30,7 @@
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
    :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range
    :house-treaty-with :house-diplomacy-summary :run-continental-diplomacy
-   :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score
+   :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :choose-tactical-formation
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
    :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :assign-lieutenant
@@ -1250,36 +1250,57 @@
 
     ;; 3. Cultural City Production Queues (expand to 4-5 cities, fortify, build ports, levy armies, Wonder!)
     (setf cities (house-cities camp hid))
-    (dolist (c cities)
-      (when (null (city-queue c))
-        (let* ((want-settler (and (< (length cities) 4)
-                                  (null settlers)
-                                  (>= (camp-turn camp) 6)
-                                  (= (mod (+ (camp-turn camp) (city-id c)) 9) 0)))
-               (want-wonder (and (house-has-tech-p h :imperial-foundry)
-                                 (not (some #'city-wonder-p cities))
-                                 (>= (city-wall-level c) 2)))
-               (want-army (< (length banners) (min 6 (+ 1 (length cities)))))
-               (pick (cond
-                       (want-settler :settler-expedition)
-                       (want-wonder :grand-wonder)
-                       ((not (city-granary-p c)) :granary)
-                       ((and (eq cid :river-bureaucrats) (not (city-port-p c)) (pick-tile-for-build camp c :river-port)) :river-port)
-                       ((and (member cid '(:mountain-smiths :river-bureaucrats)) (< (city-wall-level c) 2) (>= (camp-turn camp) 14)) :citadel-walls)
-                       ((and (member cid '(:marsh-starseers :river-bureaucrats)) (not (city-academy-p c))) :academy)
-                       (want-army
-                        (case cid
-                          (:steppe-horselords (if (d:rng-chance rng 60) :levy-cavalry :levy-ranged))
-                          (:mountain-smiths   (if (d:rng-chance rng 35) :levy-siege :levy-infantry))
-                          (:marsh-starseers   (if (d:rng-chance rng 35) :levy-ritualist :levy-ranged))
-                          (t                  (if (d:rng-chance rng 55) :levy-infantry :levy-ranged))))
-                       ((and (< (city-wall-level c) 3) (house-has-tech-p h :star-fortifications)) :citadel-walls)
-                       (t nil))))
-          (if pick
-              (let ((tile (when (member pick '(:terraced-farm :iron-mine :stone-road :river-port :watchtower :frontier-fort))
-                            (pick-tile-for-build camp c pick))))
-                (queue-city-build camp (city-id c) pick (and tile (w:hex-q tile)) (and tile (w:hex-r tile))))
-              (run-governor-mandate camp c)))))
+    (let ((at-war-p (some (lambda (oh)
+                            (and (not (eql (house-id oh) hid))
+                                 (eq (house-treaty-with camp hid (house-id oh)) :war)))
+                          (camp-houses camp))))
+      (dolist (c cities)
+        ;; 3a. Rival Siege Emergency Garrison Levy when besieged with >= 220 Coin!
+        (when (and (plusp (city-besieged-turns c)) (>= (house-coin h) 220))
+          (let ((def-b (find-if (lambda (a)
+                                  (and (eql (army-house-id a) hid)
+                                       (eq (army-kind a) :banner)
+                                       (= (army-q a) (city-q c)) (= (army-r a) (city-r c))))
+                                (camp-armies camp))))
+            (when (or (null def-b) (< (length (army-squads def-b)) 5))
+              (levy-emergency-squad camp (city-id c)))))
+        (when (null (city-queue c))
+          (let* ((want-settler (and (< (length cities) 4)
+                                    (null settlers)
+                                    (>= (camp-turn camp) 6)
+                                    (= (mod (+ (camp-turn camp) (city-id c)) 9) 0)))
+                 (want-wonder (and (house-has-tech-p h :imperial-foundry)
+                                   (not (some #'city-wonder-p cities))
+                                   (>= (city-wall-level c) 2)))
+                 (has-fort-p (some (lambda (hx)
+                                     (and (eq (w:hex-improvement hx) :frontier-fort)
+                                          (eql (w:hex-owner hx) hid)))
+                                   (w:hex-ring-within wm (city-q c) (city-r c) 2)))
+                 (want-fort (and at-war-p (not has-fort-p)
+                                 (house-has-tech-p h :signal-watchtowers)
+                                 (pick-tile-for-build camp c :frontier-fort)))
+                 (want-army (< (length banners) (min 6 (+ 1 (length cities)))))
+                 (pick (cond
+                         (want-settler :settler-expedition)
+                         (want-wonder :grand-wonder)
+                         ((not (city-granary-p c)) :granary)
+                         (want-fort :frontier-fort)
+                         ((and (eq cid :river-bureaucrats) (not (city-port-p c)) (pick-tile-for-build camp c :river-port)) :river-port)
+                         ((and (member cid '(:mountain-smiths :river-bureaucrats)) (< (city-wall-level c) 2) (>= (camp-turn camp) 14)) :citadel-walls)
+                         ((and (member cid '(:marsh-starseers :river-bureaucrats)) (not (city-academy-p c))) :academy)
+                         (want-army
+                          (case cid
+                            (:steppe-horselords (if (d:rng-chance rng 60) :levy-cavalry :levy-ranged))
+                            (:mountain-smiths   (if (d:rng-chance rng 35) :levy-siege :levy-infantry))
+                            (:marsh-starseers   (if (d:rng-chance rng 35) :levy-ritualist :levy-ranged))
+                            (t                  (if (d:rng-chance rng 55) :levy-infantry :levy-ranged))))
+                         ((and (< (city-wall-level c) 3) (house-has-tech-p h :star-fortifications)) :citadel-walls)
+                         (t nil))))
+            (if pick
+                (let ((tile (when (member pick '(:terraced-farm :iron-mine :stone-road :river-port :watchtower :frontier-fort))
+                              (pick-tile-for-build camp c pick))))
+                  (queue-city-build camp (city-id c) pick (and tile (w:hex-q tile)) (and tile (w:hex-r tile))))
+                (run-governor-mandate camp c))))))
 
     ;; 3b. Allied & Vassal Houses share border scouting vision with the Player!
     (let ((ph (player-house camp)))
@@ -1391,6 +1412,23 @@
 (defun officer-has-trait-p (o trait)
   (and o (member trait (officer-traits o)) t))
 
+(defun choose-tactical-formation (h arena opponent-formation &key general-gui default-formation rng)
+  "Select a smart tactical battle formation for an AI house based on arena, tech, officer guile, and counter-triangle."
+  (let* ((cdef (d:find-culture (house-culture-id h)))
+         (base (or default-formation (and cdef (d:culture-formation cdef)) :crane-wing))
+         (counter-def (and opponent-formation (find opponent-formation d:*formations* :key #'d:formation-counters)))
+         (scout-p (or (>= (or general-gui 60) 74) (house-has-tech-p h :signal-watchtowers))))
+    (cond
+      ((and (member arena '(:water :ford)) (house-has-tech-p h :port-embarkation)
+            (or (null rng) (d:rng-chance rng 70)))
+       :river-barge)
+      ((and (eq arena :siege) (house-has-tech-p h :composite-bows) (>= (or general-gui 60) 78)
+            (or (null rng) (d:rng-chance rng 45)))
+       :fire-arrow)
+      ((and counter-def scout-p (or (null rng) (d:rng-chance rng 55)))
+       (d:formation-id counter-def))
+      (t base))))
+
 (defun make-clash-battle (camp att-a def-a def-c q r)
   (let* ((hx (w:hex-at (camp-map camp) q r))
          (ah (find-house camp (army-house-id att-a)))
@@ -1463,7 +1501,18 @@
      :def-gen-name (if dg (officer-name dg) (if def-c (format nil "~a Captain" (city-name def-c)) "Garrison Captain"))
      :att-color (d:culture-color (d:find-culture (house-culture-id ah)))
      :def-color (d:culture-color (d:find-culture (house-culture-id dh)))
-     :att-formation (army-formation att-a) :def-formation (if def-a (army-formation def-a) :tortoise-shell)
+     :att-formation (if (house-player-p ah)
+                        (army-formation att-a)
+                        (choose-tactical-formation ah arena (if def-a (army-formation def-a) :tortoise-shell)
+                                                   :general-gui (if ag (officer-gui ag) 60)
+                                                   :default-formation (army-formation att-a)
+                                                   :rng (camp-rng camp)))
+     :def-formation (if (house-player-p dh)
+                        (if def-a (army-formation def-a) :tortoise-shell)
+                        (choose-tactical-formation dh arena (army-formation att-a)
+                                                   :general-gui (if dg (officer-gui dg) 60)
+                                                   :default-formation (if def-a (army-formation def-a) :tortoise-shell)
+                                                   :rng (camp-rng camp)))
      :att-squads (or (army-squads att-a) '(:bronze-spear))
      :def-squads def-sq
      :att-cmd (min 115 (+ (if ag (officer-cmd ag) 60) lt-cmd-a))

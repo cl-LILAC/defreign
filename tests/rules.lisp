@@ -990,6 +990,29 @@
                        (and (eq sev-ok :ok) (search "VALIDATED OK" s-ok)
                             (eq sev-warn :warn) (plusp warn-cnt) (search "CLAMPED" s-warn)
                             (eq sev-err :error) (search "RELOAD ERROR" s-err))))))))
+
+      ;; 63. P84 Rival AI Tactical Intelligence (Frontier Forts, Siege Emergency Levies & Counter-Formations)
+      (let* ((rcamp (s:make-campaign* :seed 20261224))
+             (rival (find-if-not #'s:house-player-p (s:camp-houses rcamp)))
+             (rid (s:house-id rival))
+             (pid (s:house-id (s:player-house rcamp)))
+             (rc (first (s:house-cities rcamp rid))))
+        (pushnew :signal-watchtowers (s:house-techs rival))
+        (pushnew :port-embarkation (s:house-techs rival))
+        (s:set-treaty rcamp rid pid :war)
+        (setf (s:city-granary-p rc) t
+              (s:city-queue rc) nil
+              (s:city-besieged-turns rc) 1
+              (s:house-coin rival) 300)
+        (let ((a0 (length (s:house-armies rcamp rid))))
+          (s::run-rival-ai rcamp rival)
+          (let ((f-water (s:choose-tactical-formation rival :water :crane-wing :general-gui 70))
+                (f-cnt   (s:choose-tactical-formation rival :field :iron-wedge :general-gui 80)))
+            (check "Rival AI builds Frontier Forts at war, levies besieged Emergency Garrisons & picks tactical counter-formations"
+                   (and (eq (car (first (s:city-queue rc))) :frontier-fort)
+                        (or (< (s:house-coin rival) 300) (> (length (s:house-armies rcamp rid)) a0))
+                        (eq f-water :river-barge)
+                        (eq f-cnt :crane-wing))))))
       ))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
