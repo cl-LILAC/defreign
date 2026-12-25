@@ -4498,7 +4498,9 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
      :att-guard-p (>= (army-guard-tier att-a) 2)
      :def-guard-p (>= (army-guard-tier def-a) 2)
      :att-scorched-p (plusp (army-fire-scorched-turns att-a))
-     :def-scorched-p (and def-a (plusp (army-fire-scorched-turns def-a))))))
+     :def-scorched-p (and def-a (plusp (army-fire-scorched-turns def-a)))
+     :att-remount-p (plusp (army-remount-turns att-a))
+     :def-remount-p (and def-a (plusp (army-remount-turns def-a))))))
 
 (defun build-battle-report (camp clash)
   "Build a deterministic After-Action Battle Report plist for CLASH (works for both Watch & Instant Skip)."
