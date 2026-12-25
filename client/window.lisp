@@ -358,7 +358,8 @@
          (unless (stage-bust v) (setf (stage-bust v) (make-rgba-canvas +bust-w+ +bust-h+)))
          (unless (eq (bust-for v) off)
            (setf (bust-for v) off)
-           (sc:render-officer-bust-3d (surf-bust v) off :yaw 0.30f0)
+           (sc:render-officer-bust-3d (surf-bust v) off :yaw 0.30f0
+                                      :culture-id (let ((oh (s:find-house camp (s:officer-house-id off)))) (and oh (s:house-culture-id oh))))
            (upload-surface (surf-bust v) (stage-bust v)))
          (canvas-fill-rect c (+ x 14) row 96 106 #x0b0f0fff)
          (blit-nearest c (stage-bust v) (surf-bust v) (+ x 16) (+ row 2) 92 102)
@@ -400,7 +401,8 @@
          (unless (stage-bust v) (setf (stage-bust v) (make-rgba-canvas +bust-w+ +bust-h+)))
          (unless (eq (bust-for v) off)
            (setf (bust-for v) off)
-           (sc:render-officer-bust-3d (surf-bust v) off :yaw -0.26f0)
+           (sc:render-officer-bust-3d (surf-bust v) off :yaw -0.26f0
+                                      :culture-id (let ((oh (s:find-house camp (s:officer-house-id off)))) (and oh (s:house-culture-id oh))))
            (upload-surface (surf-bust v) (stage-bust v)))
          (canvas-fill-rect c (+ x 14) row 96 106 #x0b0f0fff)
          (blit-nearest c (stage-bust v) (surf-bust v) (+ x 16) (+ row 2) 92 102)
@@ -865,7 +867,8 @@
                (unless (stage-bust v) (setf (stage-bust v) (make-rgba-canvas +bust-w+ +bust-h+)))
                (unless (eq (bust-for v) sel-o)
                  (setf (bust-for v) sel-o)
-                 (sc:render-officer-bust-3d (surf-bust v) sel-o :yaw 0.25f0)
+                 (sc:render-officer-bust-3d (surf-bust v) sel-o :yaw 0.25f0
+                                            :culture-id (let ((oh (s:find-house camp (s:officer-house-id sel-o)))) (and oh (s:house-culture-id oh))))
                  (upload-surface (surf-bust v) (stage-bust v)))
                (canvas-fill-rect c (+ cx-card 14) (+ cy-card 16) 98 108 #x0a0f0eff)
                (blit-nearest c (stage-bust v) (surf-bust v) (+ cx-card 16) (+ cy-card 18) 94 104)
@@ -965,7 +968,8 @@
                      (unless (stage-bust-foe v) (setf (stage-bust-foe v) (make-rgba-canvas +bust-w+ +bust-h+)))
                      (unless (eq (bust-foe-for v) r-off)
                        (setf (bust-foe-for v) r-off)
-                       (sc:render-officer-bust-3d (surf-bust v) r-off :yaw -0.25f0)
+                       (sc:render-officer-bust-3d (surf-bust v) r-off :yaw -0.25f0
+                                                  :culture-id (s:house-culture-id sel-h))
                        (upload-surface (surf-bust v) (stage-bust-foe v)))
                      (canvas-fill-rect c (+ cx-card 14) (+ cy-card 16) 98 108 #x0a0f0eff)
                      (blit-nearest c (stage-bust-foe v) (surf-bust v) (+ cx-card 16) (+ cy-card 18) 94 104))
@@ -1400,7 +1404,8 @@
                (unless (stage-bust v) (setf (stage-bust v) (make-rgba-canvas +bust-w+ +bust-h+)))
                (unless (eq (bust-for v) att-o)
                  (setf (bust-for v) att-o)
-                 (sc:render-officer-bust-3d (surf-bust v) att-o :yaw 0.30f0)
+                 (sc:render-officer-bust-3d (surf-bust v) att-o :yaw 0.30f0
+                                            :culture-id (let ((oh (s:find-house camp (s:officer-house-id att-o)))) (and oh (s:house-culture-id oh))))
                  (upload-surface (surf-bust v) (stage-bust v)))
                (canvas-fill-rect c (+ bx 18) (+ by 44) 98 108 #x0a0f0eff)
                (blit-nearest c (stage-bust v) (surf-bust v) (+ bx 20) (+ by 46) 94 104))
@@ -1408,7 +1413,8 @@
                (unless (stage-bust-foe v) (setf (stage-bust-foe v) (make-rgba-canvas +bust-w+ +bust-h+)))
                (unless (eq (bust-foe-for v) def-o)
                  (setf (bust-foe-for v) def-o)
-                 (sc:render-officer-bust-3d (surf-bust v) def-o :yaw -0.30f0)
+                 (sc:render-officer-bust-3d (surf-bust v) def-o :yaw -0.30f0
+                                            :culture-id (let ((oh (s:find-house camp (s:officer-house-id def-o)))) (and oh (s:house-culture-id oh))))
                  (upload-surface (surf-bust v) (stage-bust-foe v)))
                (canvas-fill-rect c (+ bx bw -116) (+ by 44) 98 108 #x0a0f0eff)
                (blit-nearest c (stage-bust-foe v) (surf-bust v) (+ bx bw -114) (+ by 46) 94 104))
