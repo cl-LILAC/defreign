@@ -609,6 +609,24 @@
          (r:draw-cone surf *tex-rock* wx wy (+ z0 82f0) 7f0 10f0 238 198 94)
          (r:draw-box surf *tex-cloth* (+ wx 18f0) wy (+ z0 52f0 bob) 32f0 5f0 24f0 cr cg cb)
          (r:draw-box surf *tex-cloth* (+ wx 18f0) wy (+ z0 52f0 bob) 32f0 6f0 5f0 238 198 94)
+         ;; P282 Imperial Guard Dragon-Banner Golden Finial & Pulsing Ground Halo (0 B/frame!)
+         (let ((gt (s:army-guard-tier a)))
+           (when (>= gt 1)
+             ;; Veteran Banner gilded cross-bar beneath standard finial
+             (r:draw-box surf *tex-rock* wx wy (+ z0 80f0) 18f0 4f0 3.5f0 244 202 92))
+           (when (>= gt 2)
+             ;; Imperial Guard Dragon-Banner: twin upturned gold dragon-wing horns, radiant crest orb & rotating gold ground ring!
+             (r:draw-box surf *tex-rock* (- wx 8f0) wy (+ z0 83f0) 4f0 4f0 11f0 250 212 96)
+             (r:draw-box surf *tex-rock* (+ wx 8f0) wy (+ z0 83f0) 4f0 4f0 11f0 250 212 96)
+             (r:sprite surf *tex-mist* wx wy (+ z0 96f0) (+ 28f0 (* 4f0 (sin (* anim-phase 5f0)))) 255 218 96 :mode :add :alpha 195)
+             (let ((grad 36f0) (grz (+ z0 3.5f0)))
+               (dotimes (gi 6)
+                 (let* ((a0 (+ (* anim-phase 0.7f0) (* (float gi 1f0) 1.0471976f0)))
+                        (a1 (+ a0 1.0471976f0)))
+                   (r:draw-line-3d surf *tex-cloth*
+                                   (+ wx (* grad (cos a0))) (+ wy (* grad (sin a0))) grz
+                                   (+ wx (* grad (cos a1))) (+ wy (* grad (sin a1))) grz
+                                   4.0f0 248 206 94))))))
          ;; Sworn Brotherhood Banners carry Twin Golden Oath Streamers & warm ceremonial aura!
          (when oath-p
            (r:draw-box surf *tex-cloth* (- wx 12f0) wy (+ z0 66f0 (* -0.8f0 bob)) 20f0 4f0 6f0 248 214 104)
@@ -1450,6 +1468,30 @@
                              (r:draw-box surf *tex-water* (+ wx 4f0)  (+ wy 22f0) (+ z1 2f0) 14f0 8f0 3f0 82 162 154)
                              (r:draw-box surf *tex-wood* (- wx 22f0) (- wy 12f0) z1 24f0 18f0 16f0 168 134 86)
                              (r:draw-cone surf *tex-roof* (- wx 22f0) (- wy 12f0) (+ z1 16f0) 20f0 12f0 96 78 52)
+                             ;; P282 Classical 3-Pier Stone Irrigation Aqueduct spanning from Terraced Farm -> adjacent City (0 B/frame!)
+                             (let ((dirs (if (logbitp 0 hr) *edge-odd-dirs* *edge-even-dirs*))
+                                   (aq-city nil))
+                               (dotimes (di 6)
+                                 (let* ((dxy (aref dirs di))
+                                        (nq (+ hq (the (integer -2 2) (car dxy))))
+                                        (nr (+ hr (the (integer -2 2) (cdr dxy))))
+                                        (ct (and (w:in-bounds-p wm nq nr) (s:city-at camp nq nr))))
+                                   (when ct (setf aq-city ct) (return))))
+                               (when aq-city
+                                 (multiple-value-bind (cwx cwy) (hex-world-xy (s:city-q aq-city) (s:city-r aq-city))
+                                   (let* ((dx (- cwx wx)) (dy (- cwy wy))
+                                          (x0 (+ wx (* 0.14f0 dx))) (y0 (+ wy (* 0.14f0 dy)))
+                                          (x1 (+ wx (* 0.34f0 dx))) (y1 (+ wy (* 0.34f0 dy)))
+                                          (x2 (+ wx (* 0.54f0 dx))) (y2 (+ wy (* 0.54f0 dy)))
+                                          (az (+ z1 20f0))
+                                          (frz (s:rivers-frozen-p camp)))
+                                     (r:draw-box surf *tex-stone* x0 y0 z1 9f0 9f0 20f0 184 176 158)
+                                     (r:draw-box surf *tex-stone* x1 y1 z1 9f0 9f0 20f0 184 176 158)
+                                     (r:draw-box surf *tex-stone* x2 y2 z1 9f0 9f0 20f0 184 176 158)
+                                     (r:draw-line-3d surf *tex-stone* x0 y0 az x2 y2 az 11f0 194 186 166)
+                                     (r:draw-line-3d surf (if frz *tex-ice* *tex-water*)
+                                                     x0 y0 (+ az 2.5f0) x2 y2 (+ az 2.5f0) 6f0
+                                                     (if frz 214 82) (if frz 242 186) (if frz 252 178))))))
                              ;; River-adjacent Terraced Farm Spinning Timber Waterwheel Mill & Splash Spray (0 B/frame!)
                              (when (hex-adjacent-terrain-p wm hq hr :river)
                                (let* ((ang (if (s:rivers-frozen-p camp) 0.4f0 (* anim-phase 2.4f0)))
