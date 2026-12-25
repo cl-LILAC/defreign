@@ -91,6 +91,7 @@
    (vp-w         :initform 800 :accessor vp-w)
    (vp-h         :initform 450 :accessor vp-h)
    (ledger-tab-rects :initform nil :accessor ledger-tab-rects)
+   (modal-rects      :initform nil :accessor modal-rects)
    (dirty-3d    :initform t :accessor dirty-3d)
    (last-render-ms :initform 0.0f0 :accessor last-render-ms))
   (:default-initargs :weight 1 :min-w 800 :min-h 500 :focusable-p t :id :defreign))
@@ -488,22 +489,25 @@
     (lacquer-box c (- cx 124) (- cy 36) 248 72 +bg+)
     (put c (- cx 90) (- cy 24) +gold+ "LT · COMMAND WHEEL")
     (put c (- cx 108) (+ cy 8) +muted+ "[A] Confirm · [Q/E] Spin · [B]")
-    ;; Circularly positioned Action Wedges
-    (loop for (lbl) in acts for i from 0 do
-      (let* ((ang (+ (- (/ (float pi 1f0) 2f0)) (* i (/ (* 2f0 (float pi 1f0)) (float n 1f0)))))
-             (wx (+ cx (round (* rx (cos ang)))))
-             (wy (+ cy (round (* ry (sin ang)))))
-             (active (= i sel))
-             (txt (format nil "~d. ~a" (1+ i) lbl))
-             (pw (max 192 (+ 34 (measure-text txt :font :mono))))
-             (ph 36)
-             (px (- wx (floor pw 2)))
-             (py (- wy (floor ph 2))))
-        (lacquer-box c px py pw ph (if active +lacquer+ +panel+))
-        (when active
-          (canvas-fill-rect c (+ px 3) (+ py 3) (- pw 6) 2 +gold+)
-          (canvas-fill-rect c (+ px 3) (+ py ph -5) (- pw 6) 2 +gold+))
-        (put c (+ px 15) (+ py 10) (if active +ink+ +muted+) txt)))))
+    ;; Circularly positioned Action Wedges (with cached click rectangles for hybrid pointer!)
+    (let ((rects nil))
+      (loop for (lbl) in acts for i from 0 do
+        (let* ((ang (+ (- (/ (float pi 1f0) 2f0)) (* i (/ (* 2f0 (float pi 1f0)) (float n 1f0)))))
+               (wx (+ cx (round (* rx (cos ang)))))
+               (wy (+ cy (round (* ry (sin ang)))))
+               (active (= i sel))
+               (txt (format nil "~d. ~a" (1+ i) lbl))
+               (pw (max 192 (+ 34 (measure-text txt :font :mono))))
+               (ph 36)
+               (px (- wx (floor pw 2)))
+               (py (- wy (floor ph 2))))
+          (lacquer-box c px py pw ph (if active +lacquer+ +panel+))
+          (when active
+            (canvas-fill-rect c (+ px 3) (+ py 3) (- pw 6) 2 +gold+)
+            (canvas-fill-rect c (+ px 3) (+ py ph -5) (- pw 6) 2 +gold+))
+          (put c (+ px 15) (+ py 10) (if active +ink+ +muted+) txt)
+          (push (list px py (+ px pw) (+ py ph) :radial i) rects)))
+      (setf (modal-rects v) rects))))
 
 (defun ledger-entries (camp tab)
   "Return the interactive list of entries for Ledger TAB (0..5)."
@@ -827,16 +831,19 @@
                       (if ct (s:city-wall-level ct) 1) (if ct (+ 14 (* 2 (s:city-pop ct))) 16)))
          (canvas-fill-rect c (+ bx 16) (+ by 38) (- bw 32) 1 +inner+)
          (when ct
-           (loop for bid across *city-builds* for i from 0
-                 for bd = (d:find-build bid)
-                 for is-sel = (= i sel) do
-             (multiple-value-bind (ok reason) (s:can-queue-city-build-p camp (s:city-id ct) bid)
-               (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 3) (- bw 28) 24 #x243430ff))
-               (put c (+ bx 20) ry (cond ((not ok) +muted+) (is-sel +gold+) (t +ink+))
-                    (format nil "~a~22a ~3dP  ~a"
-                            (if is-sel "> " "  ") (d:build-name bd) (d:build-cost bd)
-                            (if ok (d:build-summary bd) (format nil "[~a]" reason))))
-               (incf ry 27)))
+           (let ((rects nil))
+             (loop for bid across *city-builds* for i from 0
+                   for bd = (d:find-build bid)
+                   for is-sel = (= i sel) do
+               (multiple-value-bind (ok reason) (s:can-queue-city-build-p camp (s:city-id ct) bid)
+                 (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 3) (- bw 28) 24 #x243430ff))
+                 (put c (+ bx 20) ry (cond ((not ok) +muted+) (is-sel +gold+) (t +ink+))
+                      (format nil "~a~22a ~3dP  ~a"
+                              (if is-sel "> " "  ") (d:build-name bd) (d:build-cost bd)
+                              (if ok (d:build-summary bd) (format nil "[~a]" reason))))
+                 (push (list (+ bx 14) (- ry 3) (+ bx bw -14) (+ ry 21) :city-build i) rects)
+                 (incf ry 27)))
+             (setf (modal-rects v) rects))
            ;; Active Queue Strip at bottom
            (canvas-fill-rect c (+ bx 16) (+ by bh -92) (- bw 32) 1 +inner+)
            (put c (+ bx 20) (+ by bh -82) +jade+
@@ -1063,14 +1070,17 @@
              (when (< ry (+ by bh -128))
                (put c (+ bx 20) ry +ink+ ln)
                (incf ry 22)))
-           ;; Option A & B lacquer choice cards
+           ;; Option A & B lacquer choice cards (clickable with mouse too!)
            (let ((oy1 (+ by bh -118)) (oy2 (+ by bh -64)))
              (lacquer-box c (+ bx 18) oy1 (- bw 36) 44 #x1e2b27ff)
              (canvas-fill-rect c (+ bx 18) oy1 6 44 +gold+)
              (put c (+ bx 32) (+ oy1 13) +gold+ (format nil "[A / Space]  ~a" (getf dl :opt-a)))
              (lacquer-box c (+ bx 18) oy2 (- bw 36) 44 #x1d1b20ff)
              (canvas-fill-rect c (+ bx 18) oy2 6 44 +jade+)
-             (put c (+ bx 32) (+ oy2 13) +ink+ (format nil "[X / B]      ~a" (getf dl :opt-b)))))))
+             (put c (+ bx 32) (+ oy2 13) +ink+ (format nil "[X / B]      ~a" (getf dl :opt-b)))
+             (setf (modal-rects v)
+                   (list (list (+ bx 18) oy1 (+ bx bw -18) (+ oy1 44) :dilemma :a)
+                         (list (+ bx 18) oy2 (+ bx bw -18) (+ oy2 44) :dilemma :b)))))))
       (:dispatch
        (let* ((bw (min (- w 60) 760)) (bh (min (- h 110) 360))
               (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2)))
@@ -1101,7 +1111,8 @@
                                    :lens (current-lens v)
                                    :wego-t (wego-anim v) :anim-phase (anim-phase v)
                                    :place-city-id (and (eq (view-mode v) :place-tile) (place-city-id v))
-                                   :place-build-id (and (eq (view-mode v) :place-tile) (aref *tile-builds* (place-build-idx v)))))
+                                   :place-build-id (and (eq (view-mode v) :place-tile) (aref *tile-builds* (place-build-idx v)))
+                                   :march-from-id (and (eq (view-mode v) :overland) (march-from-id v))))
         (if (view-gpu-ctx v)
             (gpu:gpu-render-surface-to-sap (view-gpu-ctx v) (surf3d v)
                                            (canvas-sap (stage3d v)) (* +vp-w+ 4)
@@ -1669,6 +1680,21 @@
        (setf (drag-orbit-p v) (eql state 1)
              (drag-last-x v) sx (drag-last-y v) sy)
        t)
+      ;; Left click on Radial Wedges, City Build Queue rows, or Imperial Court Decree cards!
+      ((and (eql state 1) (member button '(272 1)) (member (view-mode v) '(:radial :city-build :dilemma)))
+       (let ((hit (find-if (lambda (r)
+                             (and (eq (fifth r) (view-mode v))
+                                  (<= (first r) sx (third r))
+                                  (<= (second r) sy (fourth r))))
+                           (modal-rects v))))
+         (if hit
+             (progn
+               (case (fifth hit)
+                 (:radial     (setf (radial-idx v) (sixth hit)) (handle-action v :a))
+                 (:city-build (setf (build-idx v) (sixth hit))  (handle-action v :a))
+                 (:dilemma    (handle-action v (if (eq (sixth hit) :a) :a :b))))
+               t)
+             (call-next-method))))
       ;; Left click on Ledger Tab Bar switches tab directly!
       ((and (eql state 1) (member button '(272 1)) (eq (view-mode v) :ledger))
        (let ((hit (find-if (lambda (r) (and (<= (first r) sx (third r)) (<= (second r) sy (fourth r))))

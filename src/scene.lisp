@@ -332,7 +332,7 @@
                                   10f0 br bg bb))))))))))
 
 ;;; ==================== 1. OVERLAND 3D HEX DIORAMA ====================
-(defun render-overland-3d (surf camp cur-q cur-r &key cam-x cam-y (orbit 0.55f0) (tilt 0.72f0) (zoom 1.0f0) (lens :clean) (wego-t 0f0) (anim-phase 0f0) place-city-id place-build-id)
+(defun render-overland-3d (surf camp cur-q cur-r &key cam-x cam-y (orbit 0.55f0) (tilt 0.72f0) (zoom 1.0f0) (lens :clean) (wego-t 0f0) (anim-phase 0f0) place-city-id place-build-id march-from-id)
   "Render early-PS2 3D hex diorama with decoupled continuous 3D camera (CAM-X, CAM-Y, ORBIT, TILT, ZOOM)."
   (let* ((wm (s:camp-map camp))
          (season (s:camp-season camp))
@@ -424,24 +424,38 @@
                                     (+ wy (* 18f0 (cos (+ (* anim-phase 0.3f0) (* hr 0.7f0)))))
                                     (+ z1 108f0) 118f0 226 232 224 :mode :mix :alpha 105)))
 
-                      ;; Commandery tile improvements
+                      ;; Commandery tile improvements (sculpted early-PS2 miniatures!)
                       (case (w:hex-improvement hx)
+                        (:terraced-farm
+                         (r:draw-box surf *tex-wood* (- wx 22f0) (- wy 12f0) z1 24f0 18f0 16f0 168 134 86)
+                         (r:draw-cone surf *tex-roof* (- wx 22f0) (- wy 12f0) (+ z1 16f0) 20f0 12f0 96 78 52)
+                         (r:draw-box surf *tex-wheat* (+ wx 18f0) (+ wy 12f0) z1 22f0 16f0 9f0 222 192 106))
                         (:watchtower
                          (r:draw-box surf *tex-stone* wx wy z1 28f0 28f0 20f0 176 168 150)
                          (r:draw-box surf *tex-wood* wx wy (+ z1 20f0) 22f0 22f0 38f0 144 114 82)
-                         (r:draw-cone surf *tex-roof* wx wy (+ z1 58f0) 26f0 20f0 64 70 76))
+                         (r:draw-cone surf *tex-roof* wx wy (+ z1 58f0) 26f0 20f0 64 70 76)
+                         (r:sprite surf *tex-mist* wx wy (+ z1 82f0) 26f0 250 178 72 :mode :add :alpha 180))
                         (:frontier-fort
-                         (r:draw-box surf *tex-stone* wx wy z1 72f0 72f0 30f0 182 174 156)
-                         (r:draw-cone surf *tex-roof* wx wy (+ z1 30f0) 34f0 22f0 64 70 76))
+                         (r:draw-box surf *tex-stone* wx wy z1 76f0 76f0 28f0 182 174 156)
+                         (dolist (po '((-34f0 . -34f0) (34f0 . -34f0) (-34f0 . 34f0) (34f0 . 34f0)))
+                           (r:draw-box surf *tex-wood* (+ wx (car po)) (+ wy (cdr po)) (+ z1 24f0) 12f0 12f0 16f0 132 98 66))
+                         (r:draw-cone surf *tex-roof* wx wy (+ z1 28f0) 32f0 22f0 64 70 76)
+                         (r:draw-box surf *tex-wood* (+ wx 20f0) wy (+ z1 28f0) 3f0 3f0 34f0 112 86 60)
+                         (r:draw-box surf *tex-cloth* (+ wx 30f0) wy (+ z1 48f0) 18f0 3f0 12f0 206 72 54))
                         (:river-port
                          (r:draw-box surf *tex-wood* wx wy (+ z1 4f0) 70f0 40f0 10f0 136 104 72)
                          (r:draw-box surf *tex-wood* (+ wx 18f0) wy (+ z1 14f0) 26f0 20f0 18f0 156 126 92)
-                         (r:draw-cone surf *tex-roof* (+ wx 18f0) wy (+ z1 32f0) 20f0 12f0 66 72 78))
+                         (r:draw-cone surf *tex-roof* (+ wx 18f0) wy (+ z1 32f0) 20f0 12f0 66 72 78)
+                         ;; Moored river skiff bobbing beside pier
+                         (let ((sb (* 2.5f0 (sin (* anim-phase 4f0)))))
+                           (r:draw-box surf *tex-wood* (- wx 22f0) (+ wy 24f0) (+ z1 2f0 sb) 28f0 12f0 7f0 122 90 58)
+                           (r:draw-box surf *tex-cloth* (- wx 18f0) (+ wy 24f0) (+ z1 9f0 sb) 4f0 14f0 16f0 232 222 194)))
                         (:iron-mine
                          (r:draw-box surf *tex-rock* wx wy z1 44f0 36f0 26f0 116 112 108)
-                         (r:draw-box surf *tex-wood* wx (+ wy 16f0) z1 18f0 8f0 18f0 112 84 56)))
+                         (r:draw-box surf *tex-wood* wx (+ wy 16f0) z1 18f0 8f0 18f0 112 84 56)
+                         (r:draw-cone surf *tex-rock* (- wx 16f0) (- wy 12f0) z1 18f0 24f0 94 102 114)))
 
-                      ;; Strategic deposits & Ancient Monoliths
+                      ;; Strategic deposits & Ancient Monoliths (rich sculpted landmarks!)
                       (case (w:hex-deposit hx)
                         (:monolith
                          (r:draw-box surf *tex-rock* wx wy z1 34f0 34f0 10f0 122 128 126)
@@ -450,10 +464,25 @@
                          (when (eq (w:hex-ruin-state hx) :unexcavated)
                            (r:sprite surf *tex-mist* (+ wx (* 20f0 (sin (* anim-phase 2f0))))
                                      (+ wy (* 20f0 (cos (* anim-phase 2f0)))) (+ z1 54f0) 94f0 158 228 214 :mode :mix :alpha 185)))
-                        (:iron (r:draw-cone surf *tex-rock* (+ wx 22f0) wy z1 22f0 30f0 114 120 132))
-                        (:horses (r:draw-box surf *tex-wood* wx wy z1 36f0 22f0 12f0 158 122 82))
-                        (:salt-silk (r:draw-cone surf *tex-ice* wx wy z1 22f0 24f0 228 222 204))
-                        (:ley-stone (r:draw-cone surf *tex-ice* wx wy z1 18f0 42f0 108 214 204)))
+                        (:iron
+                         (r:draw-cone surf *tex-rock* (+ wx 16f0) (- wy 6f0) z1 24f0 34f0 104 114 128)
+                         (r:draw-cone surf *tex-rock* (- wx 14f0) (+ wy 10f0) z1 18f0 22f0 86 92 106))
+                        (:horses
+                         ;; Timber corral fence + pair of sculpted chestnut warhorses
+                         (r:draw-box surf *tex-wood* wx (- wy 18f0) z1 46f0 4f0 9f0 132 98 66)
+                         (r:draw-box surf *tex-wood* wx (+ wy 18f0) z1 46f0 4f0 9f0 132 98 66)
+                         (r:draw-box surf *tex-wood* (- wx 12f0) (- wy 4f0) z1 18f0 8f0 11f0 156 106 66)
+                         (r:draw-box surf *tex-wood* (- wx 4f0)  (- wy 4f0) (+ z1 10f0) 7f0 6f0 9f0 144 96 58)
+                         (r:draw-box surf *tex-wood* (+ wx 10f0) (+ wy 6f0) z1 18f0 8f0 11f0 124 84 54)
+                         (r:draw-box surf *tex-wood* (+ wx 18f0) (+ wy 6f0) (+ z1 10f0) 7f0 6f0 9f0 112 76 48))
+                        (:salt-silk
+                         (r:draw-cone surf *tex-ice* (- wx 10f0) wy z1 22f0 24f0 232 226 208)
+                         (r:draw-cone surf *tex-ice* (+ wx 16f0) (+ wy 8f0) z1 16f0 16f0 218 212 192))
+                        (:ley-stone
+                         (let ((lev (* 5f0 (sin (* anim-phase 3f0)))))
+                           (r:draw-cone surf *tex-ice* wx wy (+ z1 4f0 lev) 18f0 46f0 102 222 208)
+                           (r:draw-cone surf *tex-ice* (+ wx 18f0) (- wy 10f0) (+ z1 2f0) 11f0 26f0 86 196 186)
+                           (r:sprite surf *tex-mist* wx wy (+ z1 38f0 lev) 58f0 112 238 218 :mode :add :alpha 165))))
 
                       ;; Direct Commandery Tile Placement glowing jade rings for valid hexes!
                       (when (and place-city-id place-build-id
@@ -518,8 +547,36 @@
                              (z0 (hex-top-z (w:hex-at wm aq ar))))
                         (when (and (s:army-target-q a) (s:army-target-r a) (zerop wego-t))
                           (multiple-value-bind (tx ty) (hex-world-xy (s:army-target-q a) (s:army-target-r a))
-                            (r:draw-line-3d surf *tex-cloth* wx wy (+ z0 42f0) tx ty (+ z0 42f0) 12f0 246 208 98)))
+                            (let ((tz (hex-top-z (w:hex-at wm (s:army-target-q a) (s:army-target-r a)))))
+                              ;; 4-segment parabolic WeGo march arc + destination pennant stake!
+                              (dotimes (si 4)
+                                (let* ((u0 (* 0.25f0 (float si 1f0))) (u1 (* 0.25f0 (float (1+ si) 1f0)))
+                                       (ax0 (+ wx (* (- tx wx) u0))) (ay0 (+ wy (* (- ty wy) u0)))
+                                       (az0 (+ z0 (* (- tz z0) u0) 36f0 (* 64f0 u0 (- 1f0 u0))))
+                                       (ax1 (+ wx (* (- tx wx) u1))) (ay1 (+ wy (* (- ty wy) u1)))
+                                       (az1 (+ z0 (* (- tz z0) u1) 36f0 (* 64f0 u1 (- 1f0 u1)))))
+                                  (r:draw-line-3d surf *tex-cloth* ax0 ay0 az0 ax1 ay1 az1 11f0 246 208 98)))
+                              (r:draw-box surf *tex-wood* tx ty tz 4f0 4f0 56f0 134 102 68)
+                              (r:draw-box surf *tex-cloth* (+ tx 14f0) ty (+ tz 36f0) 22f0 4f0 16f0 232 94 64)
+                              (r:sprite surf *tex-mist* tx ty (+ tz 18f0) 34f0 248 210 98 :mode :add :alpha 165))))
                         (draw-army-3d surf wx wy z0 a camp anim-phase)))))))
+
+            ;; Live Ghost WeGo March Preview Arc while selecting a destination hex!
+            (when (and march-from-id (zerop wego-t))
+              (let ((ma (s:find-army camp march-from-id)))
+                (when (and ma (not (and (= (s:army-q ma) cur-q) (= (s:army-r ma) cur-r))))
+                  (multiple-value-bind (sx sy) (hex-world-xy (s:army-q ma) (s:army-r ma))
+                    (multiple-value-bind (tx ty) (hex-world-xy cur-q cur-r)
+                      (let ((sz (hex-top-z (w:hex-at wm (s:army-q ma) (s:army-r ma))))
+                            (tz (hex-top-z (w:hex-at wm cur-q cur-r))))
+                        (dotimes (si 4)
+                          (let* ((u0 (* 0.25f0 (float si 1f0))) (u1 (* 0.25f0 (float (1+ si) 1f0)))
+                                 (ax0 (+ sx (* (- tx sx) u0))) (ay0 (+ sy (* (- ty sy) u0)))
+                                 (az0 (+ sz (* (- tz sz) u0) 38f0 (* 78f0 u0 (- 1f0 u0))))
+                                 (ax1 (+ sx (* (- tx sx) u1))) (ay1 (+ sy (* (- ty sy) u1)))
+                                 (az1 (+ sz (* (- tz sz) u1) 38f0 (* 78f0 u1 (- 1f0 u1)))))
+                            (r:draw-line-3d surf *tex-cloth* ax0 ay0 az0 ax1 ay1 az1 12f0 108 232 186)))
+                        (r:sprite surf *tex-mist* tx ty (+ tz 24f0) 44f0 112 238 192 :mode :add :alpha 185)))))))
 
             ;; Seasonal 3D atmospheric weather particles
             (draw-seasonal-weather surf cx cy season anim-phase)))))))
