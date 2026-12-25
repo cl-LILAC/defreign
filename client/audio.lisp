@@ -59,7 +59,7 @@
         (write-le16 buf (+ 44 (* i 2)) s)))))
 
 (defparameter *all-cues*
-  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil :highway :decree :market :veteran :marriage :spy :ambush :title :network :banquet :metropolis :mastery :sap :rally :beacon :nemesis :convoy :jubilee :exam :guard :fireship :foundry :remount :conclave))
+  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil :highway :decree :market :veteran :marriage :spy :ambush :title :network :banquet :metropolis :mastery :sap :rally :beacon :nemesis :convoy :jubilee :exam :guard :fireship :foundry :remount :conclave :canal :sweep))
 
 (defun synthesize-cue-wav (cue)
   "Synthesize a procedural antiquity SFX cue to 16-bit mono PCM WAV bytes."
@@ -115,7 +115,9 @@
                 (:fireship  0.72f0)
                 (:foundry   0.68f0)
                 (:remount   0.72f0)
-                (:conclave  0.70f0)))
+                (:conclave  0.70f0)
+                (:canal     0.74f0)
+                (:sweep     0.68f0)))
          (n (round (* dur *sample-rate*)))
          (samples (make-array n :element-type 'single-float :initial-element 0f0))
          (twopi (* 2.0d0 pi))
@@ -609,7 +611,26 @@
                          (bell (* env (+ (sin (* twopi nf lt)) (* 0.42d0 (sin (* twopi (* 2.0d0 nf) lt)))
                                          (* 0.18d0 (sin (* twopi (* 3.0d0 nf) lt))))))
                          (drone (* 0.24d0 (exp (* -2.4d0 ti)) (sin (* twopi 261.63d0 ti)))))
-                    (* 0.28d0 (+ bell drone)))))))
+                    (* 0.28d0 (+ bell drone))))
+                 (:canal
+                  ;; Imperial Grand Canal Corvee: flowing sluice-water surge + resonant stone lock chime (D4->A4->D5)!
+                  (let* ((surge (* 0.36d0 (sin (* pi (min 1.0d0 (/ ti 0.72d0))))
+                                   (+ (sin (* twopi (+ 180.0d0 (* 110.0d0 ti)) ti))
+                                      (* 0.45d0 (sin (* twopi 540.0d0 ti))))))
+                         (nf (cond ((< ti 0.22d0) 293.66d0) ((< ti 0.46d0) 440.0d0) (t 587.33d0)))
+                         (lt (cond ((< ti 0.22d0) ti) ((< ti 0.46d0) (- ti 0.22d0)) (t (- ti 0.46d0))))
+                         (env (* (min 1.0d0 (* lt 160.0d0)) (exp (* -6.5d0 lt))))
+                         (chime (* env (+ (sin (* twopi nf lt)) (* 0.40d0 (sin (* twopi (* 2.0d0 nf) lt)))))))
+                    (* 0.28d0 (+ surge chime))))
+                 (:sweep
+                  ;; Imperial Censorate Counter-Intel Sweep: hushed cloak-blade whoosh + dark minor bronze bell (C5->G4->Eb5)!
+                  (let* ((hush (* 0.32d0 (exp (* -8.0d0 ti))
+                                  (+ (sin (* twopi 1320.0d0 ti)) (* 0.42d0 (sin (* twopi 2180.0d0 ti))))))
+                         (nf (cond ((< ti 0.20d0) 523.25d0) ((< ti 0.42d0) 392.00d0) (t 622.25d0)))
+                         (lt (cond ((< ti 0.20d0) ti) ((< ti 0.42d0) (- ti 0.20d0)) (t (- ti 0.42d0))))
+                         (env (* (min 1.0d0 (* lt 150.0d0)) (exp (* -7.0d0 lt))))
+                         (bell (* env (+ (sin (* twopi nf lt)) (* 0.38d0 (sin (* twopi (* 2.0d0 nf) lt)))))))
+                    (* 0.26d0 (+ hush bell)))))))
         (setf (aref samples i) (float val 1f0))))
     (encode-pcm16-wav samples)))
 

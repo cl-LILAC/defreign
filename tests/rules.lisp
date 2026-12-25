@@ -776,8 +776,8 @@
             (let ((res (s:resolve-dilemma dcamp ch)))
               (unless (and (stringp res) (null (s:camp-dilemma dcamp)))
                 (setf all-ok nil)))))
-        (check "All 42 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
-               (and (= (length s::*court-dilemmas*) 42) all-ok)))
+        (check "All 44 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
+               (and (= (length s::*court-dilemmas*) 44) all-ok)))
 
       ;; 51. P60 Cartographic 48x32 Continent Scroll Map PPM Export
       (let* ((wcamp (s:make-campaign* :seed 20261224))
@@ -3061,7 +3061,7 @@
     (setf (s:camp-dilemma camp) ldil)
     (let ((m2 (s:resolve-dilemma camp :a)))
       (check "Steppe Remount Corral (#41: 3T Remount/+12 Mor/+25L) & Bamboo-Slip Vault (#42: +48 Prog/+25L/+3 GUI) work cleanly"
-             (and (= (length s::*court-dilemmas*) 42)
+             (and (>= (length s::*court-dilemmas*) 42)
                   rdil ldil
                   (search "FERGHANA REMOUNTS" m1)
                   (= (s:army-remount-turns ban) 3)
@@ -3151,5 +3151,33 @@
                         (null cd-ref)
                         (= (s:camp-sweep-turns reloaded) 4)
                         (= (s:camp-sweep-cd reloaded) 10)))))))))
+
+;; 181. P316 Grand Canal Hydraulic Sluice (#43) & Shadow Censorate Net (#44) Court Dilemmas (44 Total!)
+(let* ((camp (s:make-campaign* :seed 31601))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (set (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+       (cap (s:found-city camp (s:army-id set)))
+       (cdil (find :grand-canal-sluice s::*court-dilemmas* :key (lambda (d) (getf d :id))))
+       (sdil (find :shadow-censorate-net s::*court-dilemmas* :key (lambda (d) (getf d :id))))
+       (top-g (car (sort (copy-list (s:house-officers camp pid)) #'> :key #'s:officer-gui)))
+       (gui0 (s:officer-gui top-g)))
+  (setf (s:house-coin ph) 200 (s:house-stone ph) 80 (s:house-grain ph) 100 (s:house-lore ph) 10)
+  (let ((pb0 (s:city-prod-bank cap)))
+    (setf (s:camp-dilemma camp) cdil)
+    (let ((m1 (s:resolve-dilemma camp :a)))
+      (setf (s:camp-dilemma camp) sdil)
+      (let ((m2 (s:resolve-dilemma camp :a)))
+        (check "Grand Canal Sluice (#43: 4T Canal/+65G/+25L/+20P) & Shadow Censorate Net (#44: 4T Sweep/+22L/+3 GUI) work cleanly"
+               (and (= (length s::*court-dilemmas*) 44)
+                    cdil sdil
+                    (search "GRAND CANAL SLUICES" m1)
+                    (= (s:camp-canal-turns camp) 4)
+                    (= (s:house-grain ph) 165)
+                    (= (s:city-prod-bank cap) (+ pb0 20))
+                    (search "SHADOW CENSORATE NET" m2)
+                    (= (s:camp-sweep-turns camp) 4)
+                    (= (s:house-lore ph) 57)
+                    (= (s:officer-gui top-g) (min 99 (+ gui0 3)))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

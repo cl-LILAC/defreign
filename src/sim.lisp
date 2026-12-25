@@ -1691,7 +1691,17 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
      :title "Imperial Bamboo-Slip Vault"
      :body "Archivists unearth sealed lacquer chests of pre-dynastic treatises on hydraulics, metallurgy and celestial cartography."
      :opt-a "Commission Grand Transcription (-50C · +48 Tech Prog, +25L, Top +3 GUI)"
-     :opt-b "Sell Duplicate Classics (+75 Coin & +18 Lore)")))
+     :opt-b "Sell Duplicate Classics (+75 Coin & +18 Lore)")
+    (:id :grand-canal-sluice
+     :title "Grand Canal Hydraulic Sluice Charter"
+     :body "Master river engineers propose stone lock gates and dredged grain-barge channels linking your river valley commanderies."
+     :opt-a "Fund Canal Sluice Gates (-50C/-25S · 4T Grand Canal Bounty, +65G, +25L)"
+     :opt-b "Collect River Ferry Tolls (+80 Coin & +35 Grain)")
+    (:id :shadow-censorate-net
+     :title "Imperial Shadow Censorate Ledger"
+     :body "Secret censors uncover a web of foreign couriers smuggling palace ciphers along the frontier post-roads."
+     :opt-a "Launch Night Counter-Sweep (-45C · 4T Spy Shield +25%, Scout Rival, Top +3 GUI)"
+     :opt-b "Ransom Intercepted Couriers (+85 Coin & +20 Lore)")))
 
 (defun roll-court-dilemma (camp)
   (let ((d (d:rng-pick (camp-rng camp) *court-dilemmas*)))
@@ -2418,6 +2428,41 @@ to inscribe OFFICER-ID's equipped Relic as a Masterwork (+4 to Relic's positive 
                  (incf (house-coin ph) 75)
                  (incf (house-lore ph) 18)
                  (setf msg "Sold duplicate archival classics to noble houses (+75 Coin & +18 Lore).")))))
+        (:grand-canal-sluice
+         (if (and (eq choice :a) (>= (house-coin ph) 50) (>= (house-stone ph) 25))
+             (progn
+               (decf (house-coin ph) 50)
+               (decf (house-stone ph) 25)
+               (incf (house-grain ph) 65)
+               (incf (house-lore ph) 25)
+               (setf (camp-canal-turns camp) (max 4 (camp-canal-turns camp)))
+               (let ((cap (first (house-cities camp pid))))
+                 (when cap (incf (city-prod-bank cap) 20)))
+               (setf msg "GRAND CANAL SLUICES OPENED! 4T +15% Grain/+1 Supply, +65G, +25L & +20 Cap Prod (-50C/-25S)!"))
+             (progn
+               (incf (house-coin ph) 80)
+               (incf (house-grain ph) 35)
+               (setf msg "Collected seasonal river ferry tolls (+80 Coin & +35 Grain)."))))
+        (:shadow-censorate-net
+         (let* ((offs (remove-if #'officer-captive-by (house-officers camp pid)))
+                (top (car (sort (copy-list offs) #'> :key #'officer-gui))))
+           (if (and (eq choice :a) (>= (house-coin ph) 45))
+               (progn
+                 (decf (house-coin ph) 45)
+                 (incf (house-lore ph) 22)
+                 (setf (camp-sweep-turns camp) (max 4 (camp-sweep-turns camp)))
+                 (when top
+                   (setf (officer-gui top) (min 99 (+ (officer-gui top) 3))
+                         (officer-loyalty top) (min 100 (+ (officer-loyalty top) 6))))
+                 (let ((rc (find-if (lambda (c) (/= (city-house-id c) pid)) (camp-cities camp))))
+                   (when rc (reveal-around camp pid (city-q rc) (city-r rc) 5))
+                   (setf msg (format nil "SHADOW CENSORATE NET! 4T +25% Spy Shield~a, +22L & ~a +3 GUI (-45C)!"
+                                     (if rc (format nil " · ~a scouted" (city-name rc)) "")
+                                     (if top (officer-name top) "Censor")))))
+               (progn
+                 (incf (house-coin ph) 85)
+                 (incf (house-lore ph) 20)
+                 (setf msg "Ransomed intercepted foreign couriers (+85 Coin & +20 Lore).")))))
         (:rival-ransom-offer
          (let* ((rid (getf dil :rival-id))
                 (rh (and rid (find-house camp rid)))
