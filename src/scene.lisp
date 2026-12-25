@@ -1030,12 +1030,44 @@
         (r:streak surf *tex-ice* (- bx 10f0) dy (+ base-z 26f0) (- dx 14f0) dy (+ base-z 44f0) 5f0 2f0 232 242 252)
         (r:sprite surf *tex-mist* dx dy (+ base-z 36f0) (+ 54f0 (* 18f0 (abs (sin (* anim-phase 16f0))))) 254 218 104 :mode :add :alpha 230)))
 
-    ;; Ritual mist ribbons when triggered
-    (when (or (b:battle-att-ritual-fired bat) (b:battle-def-ritual-fired bat))
-      (dotimes (k 6)
-        (let ((mx (+ -90f0 (* 36f0 k) (* 20f0 (sin (+ (* anim-phase 3f0) k)))))
-              (my (* 38f0 (cos (+ (* anim-phase 2.4f0) k)))))
-          (r:sprite surf *tex-mist* mx my (+ base-z 36f0 (* 7f0 k)) 98f0 162 234 218 :mode :mix :alpha 165))))
+    ;; Distinct 3D Visual Spectacles for all 4 Antiquity Battle Rituals (zero-alloc!)
+    (flet ((draw-ritual-fx (rit side-sign)
+             (case rit
+               (:wind-fire
+                ;; Sweeping crimson-amber fire-wind gale streaks & ember clouds!
+                (dotimes (k 7)
+                  (let* ((mx (+ -130f0 (* 42f0 k) (* 24f0 (sin (+ (* anim-phase 5f0) k)))))
+                         (my (* 48f0 (cos (+ (* anim-phase 3.2f0) (* k 0.9f0)))))
+                         (mz (+ base-z 34f0 (* 9f0 k))))
+                    (r:streak surf *tex-cloth* mx my mz (+ mx (* side-sign 68f0)) (+ my 14f0) (+ mz 16f0)
+                              14f0 4f0 255 142 46 :mode :add :alpha 210)
+                    (r:sprite surf *tex-mist* mx my mz 52f0 255 186 72 :mode :add :alpha 185))))
+               (:freeze-ford
+                ;; Crystalline pale-azure winter frost gale & ice shards!
+                (dotimes (k 7)
+                  (let* ((mx (+ -110f0 (* 36f0 k) (* 18f0 (cos (+ (* anim-phase 4f0) k)))))
+                         (my (* 54f0 (sin (+ (* anim-phase 2.8f0) (* k 1.1f0)))))
+                         (mz (+ base-z 26f0 (* 8f0 k))))
+                    (r:streak surf *tex-ice* mx my mz (+ mx (* side-sign 52f0)) (- my 12f0) (+ mz 22f0)
+                              10f0 3f0 186 238 255 :mode :add :alpha 205)
+                    (r:sprite surf *tex-mist* mx my mz 64f0 176 232 248 :mode :mix :alpha 155))))
+               (:soothe-panic
+                ;; Warm golden-jade resonant rally pillars rising over allied ranks!
+                (dotimes (k 5)
+                  (let* ((mx (+ (* side-sign -110f0) (* 36f0 (- k 2))))
+                         (my (* 42f0 (sin (+ (* anim-phase 2.2f0) (* k 1.3f0)))))
+                         (mz (+ base-z 20f0)))
+                    (r:streak surf *tex-mist* mx my mz mx my (+ mz 110f0)
+                              26f0 8f0 252 214 102 :mode :add :alpha 190)
+                    (r:sprite surf *tex-mist* mx my (+ mz 84f0) 64f0 132 238 206 :mode :add :alpha 175))))
+               (t
+                ;; :battle-fog — Dense celadon-jade ink-wash valley mist!
+                (dotimes (k 6)
+                  (let ((mx (+ -90f0 (* 36f0 k) (* 20f0 (sin (+ (* anim-phase 3f0) k)))))
+                        (my (* 38f0 (cos (+ (* anim-phase 2.4f0) k)))))
+                    (r:sprite surf *tex-mist* mx my (+ base-z 36f0 (* 7f0 k)) 104f0 162 234 218 :mode :mix :alpha 170)))))))
+      (when (b:battle-att-ritual-fired bat) (draw-ritual-fx (b:battle-att-ritual bat)  1f0))
+      (when (b:battle-def-ritual-fired bat) (draw-ritual-fx (b:battle-def-ritual bat) -1f0)))
 
     ;; True Parabolic Flaming Arrow, Siege & Era 4 Black-Powder Bombard Volley Arcs!
     (dolist (p (b:battle-projectiles bat))
