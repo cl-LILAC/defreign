@@ -2203,9 +2203,46 @@
               (when (eq arm :cavalry)
                 (r:draw-box surf *tex-cloth* (- fx (* dir 13f0)) (+ uy (* 1.4f0 wave)) (+ pz 48f0) 9 3 6 tr tg tb)
                 (r:draw-box surf *tex-cloth* (- fx (* dir 13f0)) (+ uy (* 1.4f0 wave)) (+ pz 39f0) 9 3 6 cr cg cb))
+              ;; Shaken/Routing Morale Retreat Dust Haze when army morale < 35%!
+              (when (and (not (eq arena :water)) (< side-morale 35f0))
+                (let ((dr (* 7f0 (sin (+ (* anim-phase 6.2f0) (* 0.05f0 uy))))))
+                  (r:sprite surf *tex-mist* (- ux (* dir 18f0)) (+ uy dr) (+ base-z 16f0)
+                            30f0 168 154 134 :mode :mix :alpha 105)))
               ;; Post-clash victorious army golden salute glint!
               (when victor-p
                 (r:sprite surf *tex-mist* ux uy (+ pz 68f0) 32f0 250 214 102 :mode :add :alpha 165)))))))
+
+    ;; Mounted Commanding Hero Generals directing each Battle Line (unless riding out in a 1v1 Duel! 0 B/frame!)
+    (unless (or (eq arena :water) (eq (b:battle-duel-state bat) :active))
+      (let* ((ac (b:battle-att-color bat))
+             (dc (b:battle-def-color bat))
+             (sw (* 5f0 (sin (* anim-phase 4.8f0))))
+             (cp (* 3.5f0 (sin (* anim-phase 8.5f0)))))
+        (flet ((draw-line-general (gx gy dir col steed-r steed-g steed-b)
+                 (let ((gz base-z)
+                       (r0 (first col)) (g0 (second col)) (b0 (third col)))
+                   ;; Subtle gilded Marshal Aura Ring under command steed
+                   (r:sprite surf *tex-mist* gx gy (+ gz 4f0) 42f0 246 206 104 :mode :add :alpha 88)
+                   ;; Barded Warhorse + gilded horsehead armor
+                   (r:draw-box surf *tex-wood*  gx gy gz 32 13 16 steed-r steed-g steed-b)
+                   (r:draw-box surf *tex-rock*  gx gy (+ gz 5f0) 28 15 9 182 152 84)
+                   (r:draw-box surf *tex-wood*  (+ gx (* dir 16f0)) gy (+ gz 14f0) 9 9 12 steed-r steed-g steed-b)
+                   ;; Armored Commander torso, gilded cuirass, flowing cape, helm & twin crimson plumes
+                   (r:draw-box surf *tex-cloth* gx gy (+ gz 16f0) 15 14 22 r0 g0 b0)
+                   (r:draw-box surf *tex-rock*  gx gy (+ gz 23f0) 17 16 9 232 194 94)
+                   (r:draw-box surf *tex-cloth* (- gx (* dir 10f0)) (+ gy cp) (+ gz 14f0) 7 12 22 r0 g0 b0)
+                   (r:draw-box surf *tex-skin*  gx gy (+ gz 38f0) 10 10 10 224 194 160)
+                   (r:draw-cone surf *tex-rock* gx gy (+ gz 48f0) 10 9 224 188 92)
+                   (r:draw-box surf *tex-cloth* (- gx (* dir 6f0)) (+ gy (* 0.6f0 cp)) (+ gz 54f0) 14 3 7 236 68 48)
+                   ;; Raised commanding gilded sword / polearm pointing toward the enemy line!
+                   (r:streak surf *tex-wood* (+ gx (* dir 6f0)) gy (+ gz 30f0)
+                             (+ gx (* dir 30f0)) (+ gy sw) (+ gz 52f0) 3.5f0 2.0f0 198 164 84)
+                   (r:streak surf *tex-ice* (+ gx (* dir 24f0)) (+ gy (* 0.7f0 sw)) (+ gz 46f0)
+                             (+ gx (* dir 36f0)) (+ gy sw) (+ gz 58f0) 5.0f0 1.8f0 252 246 226))))
+          (when (> (b:battle-att-morale bat) 12f0)
+            (draw-line-general -238f0 -72f0 1f0 ac 124 88 58))
+          (when (> (b:battle-def-morale bat) 12f0)
+            (draw-line-general  238f0 -72f0 -1f0 dc 96 92 98)))))
 
     ;; Dramatic 1v1 Officer Duel Arena Circle, Hero Generals & Golden Clash Sparks!
     (when (eq (b:battle-duel-state bat) :active)
