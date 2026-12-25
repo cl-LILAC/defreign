@@ -550,7 +550,7 @@
          (if (eq (current-lens v) :clean) +muted+ +jade+)
          (case (current-lens v)
            (:diplomacy "War:Red · Ally:Grn · Trade:Gld")
-           (:supply    "Red:Cut · Cyan:Ruin · Gld:Wonder")
+           (:supply    "Jade:Tether · Amb:Raid · Red:Cut")
            (:loyalty   "Red:Revolt Risk · Grn:Loyal")
            (:fog       "Mist:Unexplored Frontier")
            (t          "[] Orbit · -= Tilt · Z/C Zoom")))))

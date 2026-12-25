@@ -644,6 +644,22 @@
           (check "Historic Duel Memorial Stele engraves on hex, persists in v2 save & renders zero-GC"
                  (and (stringp (w:hex-battle-memorial rhx))
                       (search "Duel" (w:hex-battle-memorial rhx))
-                      (< (floor (- (sb-ext:get-bytes-consed) b0) 10) 4096)))))))))))
+                      (< (floor (- (sb-ext:get-bytes-consed) b0) 10) 4096)))))
+
+      ;; 42. P48 Terrain-Hugging 3D Supply Ribbons, Enemy Ambush Markers & Cut-Link Beacons Zero-GC
+      (let* ((scamp (s:make-campaign* :seed 20261224))
+             (ph (s:player-house scamp))
+             (st (find :settler (s:house-armies scamp (s:house-id ph)) :key #'s:army-kind))
+             (cap (s:found-city scamp (s:army-id st)))
+             (ban (find :banner (s:house-armies scamp (s:house-id ph)) :key #'s:army-kind)))
+        ;; Give player banner a multi-hex path & simulate an enemy cut-off banner in view!
+        (setf (s:army-supply-path ban) (list (cons (s:city-q cap) (s:city-r cap)) (cons (s:army-q ban) (s:army-r ban)))
+              (s:army-supply ban) 100)
+        (sc:render-overland-3d gsurf scamp (s:city-q cap) (s:city-r cap) :lens :supply :anim-phase 0.5f0)
+        (let ((b0 (sb-ext:get-bytes-consed)))
+          (dotimes (i 10)
+            (sc:render-overland-3d gsurf scamp (s:city-q cap) (s:city-r cap) :lens :supply :anim-phase (* 0.1f0 (float i 1f0))))
+          (check ":supply lens terrain-hugging 3D ribbons, pulse & cut beacons preserve zero-GC (< 4096 B/frame)"
+                 (< (floor (- (sb-ext:get-bytes-consed) b0) 10) 4096))))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
