@@ -37,7 +37,7 @@
    ;; Player & Governor commands
    :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
-   :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :set-active-research
+   :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :banner-pave-hex :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :demand-tribute :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
    ;; WeGo Turn & Battle resolution
    :end-turn-wego :apply-battle-outcome :build-battle-report
@@ -808,7 +808,8 @@
            (:river-port (and (member (w:hex-terrain hx) '(:plain :forest :hill))
                              (some (lambda (p) (member (w:hex-terrain (w:hex-at wm (car p) (cdr p))) '(:river :sea)))
                                    (w:hex-neighbors wm q r))))
-           (:stone-road (and (member (w:hex-terrain hx) '(:plain :forest :hill)) (not (w:hex-road-p hx))))
+           (:stone-road (or (and (member (w:hex-terrain hx) '(:plain :forest :hill)) (not (w:hex-road-p hx)))
+                            (and (eq (w:hex-terrain hx) :river) (not (w:hex-bridge-p hx)))))
            (t (member (w:hex-terrain hx) '(:plain :forest :hill)))))))
 
 (defun equip-relic (camp officer-id relic-id)
@@ -1191,6 +1192,44 @@
         (setf (army-entrenched-p a) nv)
         (when nv (setf (army-target-q a) nil (army-target-r a) nil))
         nv))))
+
+(defun banner-pave-hex (camp army-id)
+  "Order Banner Army field engineers to pave an Imperial Stone Road on land or erect a permanent Arched Moon Bridge on a river (-45 Stone, -35 Coin)."
+  (let* ((a (find-army camp army-id))
+         (h (and a (find-house camp (army-house-id a))))
+         (wm (camp-map camp))
+         (hx (and a (w:hex-at wm (army-q a) (army-r a)))))
+    (cond
+      ((or (null a) (null h) (null hx) (not (eq (army-kind a) :banner)))
+       (values nil "Select a Banner Army to deploy Field Engineers."))
+      ((eq (w:hex-terrain hx) :sea)
+       (values nil "Cannot pave or bridge open sea hexes."))
+      ((and (eq (w:hex-terrain hx) :river) (w:hex-bridge-p hx))
+       (values nil "This river crossing already has an Arched Moon Bridge."))
+      ((and (member (w:hex-terrain hx) '(:plain :forest :hill)) (w:hex-road-p hx))
+       (values nil "This hex already has an Imperial Stone Road."))
+      ((not (member (w:hex-terrain hx) '(:plain :forest :hill :river)))
+       (values nil "Terrain unsuitable for Imperial road or bridge engineering."))
+      ((or (< (house-stone h) 45) (< (house-coin h) 35))
+       (values nil "Field Engineering requires 45 Stone and 35 Coin."))
+      (t
+       (decf (house-stone h) 45)
+       (decf (house-coin h) 35)
+       (setf (army-target-q a) nil (army-target-r a) nil (army-entrenched-p a) nil)
+       (let ((bridge-p (eq (w:hex-terrain hx) :river)))
+         (if bridge-p
+             (setf (w:hex-bridge-p hx) t)
+             (setf (w:hex-road-p hx) t))
+         (refresh-supply-tethers camp)
+         (let ((msg (if bridge-p
+                        (format nil "FIELD ENGINEERS! ~a erected an Arched Moon Bridge across (~d,~d) (-45S -35C)!"
+                                (army-name a) (w:hex-q hx) (w:hex-r hx))
+                        (format nil "IMPERIAL HIGHWAY! ~a paved a Stone Roadway at (~d,~d) (-45S -35C)!"
+                                (army-name a) (w:hex-q hx) (w:hex-r hx)))))
+           (when (house-player-p h)
+             (push msg (camp-dispatch camp))
+             (record-chronicle camp :city msg))
+           (values (if bridge-p :bridge :road) msg)))))))
 
 (defun set-army-formation (camp army-id form-id)
   (let ((a (find-army camp army-id)))
@@ -2286,11 +2325,15 @@ on a multi-city rival. Returns (values status message) where status is :defected
       (:stone-road
        (let ((target (or hx (pick-tile-for-build camp c bid))))
          (when target
-           (setf (w:hex-road-p target) t)
-           (when (or (house-has-tech-p h :timber-bridges) (house-has-tech-p h :sunken-pilings))
-             (dolist (nb (w:hex-neighbors wm (w:hex-q target) (w:hex-r target)))
-               (let ((nhx (w:hex-at wm (car nb) (cdr nb))))
-                 (when (eq (w:hex-terrain nhx) :river) (setf (w:hex-bridge-p nhx) t))))))))
+           (if (eq (w:hex-terrain target) :river)
+               (setf (w:hex-bridge-p target) t)
+               (progn
+                 (setf (w:hex-road-p target) t)
+                 (when (or (house-has-tech-p h :timber-bridges) (house-has-tech-p h :sunken-pilings))
+                   (dolist (nb (w:hex-neighbors wm (w:hex-q target) (w:hex-r target)))
+                     (let ((nhx (w:hex-at wm (car nb) (cdr nb))))
+                       (when (eq (w:hex-terrain nhx) :river) (setf (w:hex-bridge-p nhx) t)))))))
+           (refresh-supply-tethers camp))))
       (:granary (setf (city-granary-p c) t))
       (:academy (setf (city-academy-p c) t))
       (:citadel-walls (setf (city-wall-level c) (min 3 (1+ (city-wall-level c)))))
