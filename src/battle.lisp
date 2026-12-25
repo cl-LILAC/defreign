@@ -61,6 +61,8 @@
   (def-color '(65 102 162))
   (att-formation :crane-wing :type keyword)
   (def-formation :iron-wedge :type keyword)
+  (att-fdef nil)
+  (def-fdef nil)
   (att-ritual :wind-fire)
   (def-ritual nil)
   (att-cmd 70 :type fixnum)
@@ -152,6 +154,7 @@
      :att-gen-name att-gen-name :def-gen-name def-gen-name
      :att-color att-color :def-color def-color
      :att-formation att-formation :def-formation def-formation
+     :att-fdef (d:find-formation att-formation) :def-fdef (d:find-formation def-formation)
      :att-ritual att-ritual :def-ritual def-ritual
      :att-ritual-shock (float att-ritual-shock 1f0) :def-ritual-shock (float def-ritual-shock 1f0)
      :att-cmd att-cmd :def-cmd def-cmd :att-val att-val :def-val def-val :att-gui att-gui :def-gui def-gui
@@ -172,13 +175,20 @@
     (t 1.0f0)))
 
 (defun nearest-enemy (u squads)
-  (let ((best nil) (best-d 1f9))
+  (declare (optimize (speed 3) (safety 1)))
+  (let ((best nil)
+        (best-d2 1f18)
+        (uside (bsquad-side u))
+        (ux (bsquad-x u))
+        (uy (bsquad-y u)))
+    (declare (type single-float best-d2 ux uy))
     (dolist (o squads best)
-      (when (and (not (eq (bsquad-side o) (bsquad-side u))) (> (bsquad-hp o) 0f0))
-        (let* ((dx (- (bsquad-x o) (bsquad-x u)))
-               (dy (- (bsquad-y o) (bsquad-y u)))
-               (d (sqrt (+ (* dx dx) (* dy dy)))))
-          (when (< d best-d) (setf best-d d best o)))))))
+      (when (and (not (eq (bsquad-side o) uside)) (> (bsquad-hp o) 0f0))
+        (let* ((dx (- (bsquad-x o) ux))
+               (dy (- (bsquad-y o) uy))
+               (d2 (+ (* dx dx) (* dy dy))))
+          (declare (type single-float dx dy d2))
+          (when (< d2 best-d2) (setf best-d2 d2 best o)))))))
 
 (defun trigger-ritual (b side ritual)
   (let ((rdef (d:find-ritual ritual))
@@ -259,8 +269,8 @@
               (push (format nil "DUEL DEFEAT! ~a bests ~a! Vanguard morale reels (-18%)!"
                             (battle-def-gen-name b) (battle-att-gen-name b))
                     (battle-log b)))))))
-  (let* ((fa (d:find-formation (battle-att-formation b)))
-         (fd (d:find-formation (battle-def-formation b)))
+  (let* ((fa (or (battle-att-fdef b) (setf (battle-att-fdef b) (d:find-formation (battle-att-formation b)))))
+         (fd (or (battle-def-fdef b) (setf (battle-def-fdef b) (d:find-formation (battle-def-formation b)))))
          (att-ctr (if (eq (d:formation-counters fa) (d:formation-id fd)) 1.18f0 1.0f0))
          (def-ctr (if (eq (d:formation-counters fd) (d:formation-id fa)) 1.18f0 1.0f0))
          (ford-p (member (battle-arena b) '(:ford :water)))
@@ -357,14 +367,20 @@
                                          :powder-p powder-p)
                              (battle-projectiles b))))))))))))
 
-    ;; Step projectiles
-    (let ((next-proj ()))
-      (dolist (p (battle-projectiles b))
-        (incf (bproj-x p) (bproj-vx p))
-        (incf (bproj-y p) (bproj-vy p))
-        (decf (bproj-life p))
-        (when (plusp (bproj-life p)) (push p next-proj)))
-      (setf (battle-projectiles b) next-proj))
+    ;; Step projectiles in-place (zero list consing per tick!)
+    (let ((prev nil) (cur (battle-projectiles b)))
+      (loop while cur do
+        (let ((p (car cur))
+              (nxt (cdr cur)))
+          (incf (bproj-x p) (bproj-vx p))
+          (incf (bproj-y p) (bproj-vy p))
+          (decf (bproj-life p))
+          (if (plusp (bproj-life p))
+              (setf prev cur)
+              (if prev
+                  (setf (cdr prev) nxt)
+                  (setf (battle-projectiles b) nxt)))
+          (setf cur nxt))))
 
     ;; Update morale from surviving squad HP
     (let ((a-cur 0f0) (d-cur 0f0))
