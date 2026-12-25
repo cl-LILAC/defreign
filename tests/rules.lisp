@@ -336,6 +336,22 @@
         (check "merge-armies consolidates adjacent friendly Banner squads cleanly up to 6"
                (and (s:merge-armies camp 9998 (s:army-id ban))
                     (= (length (s:army-squads ban)) 4)
-                    (null (s:find-army camp 9998))))))))
+                    (null (s:find-army camp 9998)))))))
+
+  ;; 25. P17 Mortal Veteran Protégé Inheritance & Zero Dangling Officer IDs
+  (let* ((ban (find :banner (s:house-armies camp (s:house-id ph)) :key #'s:army-kind))
+         (gen (and ban (s:find-officer camp (s:army-general-id ban)))))
+    (when (and ban gen)
+      (setf (s:officer-relic gen) :cinnabar-halberd
+            (s:officer-age gen) (s:officer-max-age gen)
+            (s:camp-season camp) :winter)
+      (let ((old-id (s:officer-id gen)))
+        (s:end-turn-wego camp)
+        (let* ((new-gid (s:army-general-id ban))
+               (new-g (and new-gid (s:find-officer camp new-gid))))
+          (check "Mortal veteran retirement seamlessly hands off Banner command & Relic to Protégé"
+                 (and new-g (not (eql new-gid old-id))
+                      (eq (s:officer-relic new-g) :cinnabar-halberd)
+                      (null (s:find-officer camp old-id)))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

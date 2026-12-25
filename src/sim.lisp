@@ -1235,7 +1235,18 @@
         (progn
           (when att
             (setf (army-squads att) (or (b:battle-surviving-squads bat :att) '(:bronze-spear))
-                  (army-q att) (clash-q clash) (army-r att) (clash-r clash)))
+                  (army-q att) (clash-q clash) (army-r att) (clash-r clash))
+            ;; Battlefield Veteran XP: victorious General & Lieutenants grow stronger over their mortal arc!
+            (let ((ag (and (army-general-id att) (find-officer camp (army-general-id att))))
+                  (l1 (and (army-lt1-id att) (find-officer camp (army-lt1-id att))))
+                  (l2 (and (army-lt2-id att) (find-officer camp (army-lt2-id att)))))
+              (when ag
+                (setf (officer-cmd ag) (min 99 (+ (officer-cmd ag) 2))
+                      (officer-val ag) (min 99 (+ (officer-val ag)
+                                                  (if (and (eq (b:battle-duel-state bat) :done)
+                                                           (eq (b:battle-duel-winner bat) :attacker)) 4 2)))))
+              (when l1 (setf (officer-cmd l1) (min 99 (+ (officer-cmd l1) 1)) (officer-gui l1) (min 99 (+ (officer-gui l1) 1))))
+              (when l2 (setf (officer-cmd l2) (min 99 (+ (officer-cmd l2) 1)) (officer-gui l2) (min 99 (+ (officer-gui l2) 1))))))
           (when def
             (when (and (b:battle-captured-p bat) (army-general-id def) att)
               (let ((g (find-officer camp (army-general-id def))))
@@ -1584,13 +1595,45 @@
                       (push (format nil "COURT RUMOR: Gov. ~a at ~a (Loyalty ~d, High Ambition) is restless! Bestow Stipend."
                                     (officer-name o) (city-name c) (officer-loyalty o))
                             (camp-dispatch camp)))))))
-          ;; Mortal retirement / protégé handoff
+          ;; Mortal retirement / seamless Veteran Protégé inheritance (zero dangling IDs!)
           (when (>= (officer-age o) (officer-max-age o))
-            (when (and oh (house-player-p oh))
-              (let ((prot (spawn-officer camp (house-id oh) :age 21 :role :general)))
-                (push (format nil "Veteran ~a passed on at age ~d, leaving protégé ~a to serve the throne."
-                              (officer-name o) (officer-age o) (officer-name prot))
-                      (camp-dispatch camp))))
+            (let ((prot (and oh (spawn-officer camp (house-id oh) :age 21
+                                               :role (cond ((officer-city-id o) :governor)
+                                                           ((> (officer-gui o) (officer-cmd o)) :astrologer)
+                                                           (t :general))))))
+              (when prot
+                ;; Inherit mentor's legacy: blended stats, signature trait, and equipped Relic!
+                (setf (officer-cmd prot) (max (officer-cmd prot) (floor (* (officer-cmd o) 82) 100))
+                      (officer-val prot) (max (officer-val prot) (floor (* (officer-val o) 82) 100))
+                      (officer-gui prot) (max (officer-gui prot) (floor (* (officer-gui o) 82) 100))
+                      (officer-stw prot) (max (officer-stw prot) (floor (* (officer-stw o) 82) 100))
+                      (officer-traits prot) (or (copy-list (officer-traits o)) (officer-traits prot))
+                      (officer-relic prot) (officer-relic o)))
+              ;; Hand off Governorship or Army Command cleanly so no dangling IDs remain
+              (when (officer-city-id o)
+                (let ((ct (find-city camp (officer-city-id o))))
+                  (when (and ct (eql (city-governor-id ct) (officer-id o)))
+                    (setf (city-governor-id ct) (and prot (officer-id prot)))
+                    (when prot (setf (officer-city-id prot) (city-id ct))))))
+              (when (officer-army-id o)
+                (let ((ar (find-army camp (officer-army-id o))))
+                  (when ar
+                    (cond
+                      ((eql (army-general-id ar) (officer-id o))
+                       (setf (army-general-id ar) (and prot (officer-id prot)))
+                       (when prot (setf (officer-army-id prot) (army-id ar))))
+                      ((eql (army-lt1-id ar) (officer-id o))
+                       (setf (army-lt1-id ar) (and prot (officer-id prot)))
+                       (when prot (setf (officer-army-id prot) (army-id ar))))
+                      ((eql (army-lt2-id ar) (officer-id o))
+                       (setf (army-lt2-id ar) (and prot (officer-id prot)))
+                       (when prot (setf (officer-army-id prot) (army-id ar))))))))
+              (when (and oh (house-player-p oh) prot)
+                (let ((pmsg (format nil "Veteran ~a passed at age ~d; protégé ~a inherited their post~a."
+                                    (officer-name o) (officer-age o) (officer-name prot)
+                                    (if (officer-relic prot) " & Relic" ""))))
+                  (push pmsg (camp-dispatch camp))
+                  (record-chronicle camp :decree pmsg))))
             (setf (camp-officers camp) (remove o (camp-officers camp)))))))
 
     ;; 6. Advance Season, Year & Roll Next Celestial Omen

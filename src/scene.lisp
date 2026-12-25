@@ -865,11 +865,12 @@
          (tr (cond (is-astro 142) (is-gov 216) (t 132)))
          (tg (cond (is-astro 196) (is-gov 178) (t 134)))
          (tb (cond (is-astro 182) (is-gov 84)  (t 138))))
-    ;; Role & loyalty expressive studio aura behind shoulders!
+    ;; Role, Relic & loyalty expressive studio aura behind shoulders!
     (cond
-      (low-loy  (r:sprite surf *tex-mist* 0f0 -42f0 74f0 175f0 198 72 52 :mode :mix :alpha 125))
-      (is-astro (r:sprite surf *tex-mist* 0f0 -42f0 74f0 175f0 78 156 142 :mode :mix :alpha 125))
-      (t        (r:sprite surf *tex-mist* 0f0 -42f0 74f0 165f0 94 114 96 :mode :mix :alpha 105)))
+      (low-loy            (r:sprite surf *tex-mist* 0f0 -42f0 74f0 175f0 198 72 52 :mode :mix :alpha 125))
+      ((s:officer-relic off) (r:sprite surf *tex-mist* 0f0 -42f0 78f0 185f0 246 206 94 :mode :mix :alpha 145))
+      (is-astro           (r:sprite surf *tex-mist* 0f0 -42f0 74f0 175f0 78 156 142 :mode :mix :alpha 125))
+      (t                  (r:sprite surf *tex-mist* 0f0 -42f0 74f0 165f0 94 114 96 :mode :mix :alpha 105)))
 
     ;; 1. Sculpted Torso, Lamellar Chestplate & Sloped Pauldrons
     (draw-tapered-prism surf *tex-cloth* 0f0 -4f0 8f0 46f0 94f0 46f0 72f0 38f0 rr rg rb)
