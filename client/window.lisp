@@ -1537,56 +1537,93 @@
       (:battle-result
        (let* ((rep (battle-report v))
               (win-p (and rep (eq (getf rep :winner) :attacker)))
-              (bw (min (- w 52) 780)) (bh (min (- h 108) 388))
+              (bw (min (- w 52) 820)) (bh (min (- h 88) 442))
               (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2)))
-              (ry (+ by 58)))
+              (mid (+ bx (floor bw 2))))
          (lacquer-box c bx by bw bh (if win-p #x111a16f6 #x1c1212f6))
          (canvas-fill-rect c (+ bx 4) (+ by 4) (- bw 8) 3 (if win-p +gold+ +bad+))
-         (put c (+ bx 20) (+ by 16) (if win-p +gold+ +bad+)
+         (put c (+ bx 20) (+ by 15) (if win-p +gold+ +bad+)
               (if win-p
-                  (format nil "AFTER-ACTION VICTORY · ~a ARENA" (string-upcase (symbol-name (getf rep :arena))))
+                  (format nil "IMPERIAL VICTORY · ~a ARENA" (string-upcase (symbol-name (getf rep :arena))))
                   (format nil "AFTER-ACTION REPORT · ASSAULT REPULSED (~a)" (string-upcase (symbol-name (getf rep :arena))))))
-         (canvas-fill-rect c (+ bx 18) (+ by 42) (- bw 36) 1 +inner+)
+         (canvas-fill-rect c (+ bx 18) (+ by 40) (- bw 36) 1 +inner+)
          (when rep
-           (put c (+ bx 22) ry +gold+
-                (format nil "~a (Gen. ~a)   vs   ~a (Gen. ~a)"
-                        (getf rep :att-name) (getf rep :att-gen) (getf rep :def-name) (getf rep :def-gen)))
-           (incf ry 26)
-           (put c (+ bx 22) ry
-                (ecase (getf rep :counter) (:win +ok+) (:lose +bad+) (:even +jade+))
-                (format nil "Formations: ~a vs ~a  (~a)"
-                        (getf rep :att-formation) (getf rep :def-formation)
-                        (ecase (getf rep :counter) (:win "+18% Counter Advantage") (:lose "Countered -18%") (:even "Even Matchup"))))
-           (incf ry 26)
-           (put c (+ bx 22) ry +ink+
-                (format nil "Surviving Squads:  ~d / ~d  (Morale ~d%)   |   Enemy: ~d / ~d  (Morale ~d%)"
-                        (getf rep :att-surviving) (getf rep :att-total) (getf rep :att-morale)
-                        (getf rep :def-surviving) (getf rep :def-total) (getf rep :def-morale)))
-           (incf ry 28)
-           (when (getf rep :duel-done-p)
-             (put c (+ bx 22) ry +gold+
-                  (format nil "1v1 OFFICER DUEL: ~a triumphed in single combat!"
-                          (if (eq (getf rep :duel-winner) :attacker) (getf rep :att-gen) (getf rep :def-gen))))
-             (incf ry 24))
-           (when (getf rep :gate-breached-p)
-             (put c (+ bx 22) ry +jade+ "SIEGE BREACH: Citadel gatehouse shattered under assault!")
-             (incf ry 24))
-           (when (getf rep :captured-city)
-             (put c (+ bx 22) ry +ok+ (format nil "CONQUEST: Walled Commandery City of ~a captured!" (getf rep :captured-city)))
-             (incf ry 24))
-           (when (getf rep :captured-officer)
-             (put c (+ bx 22) ry +gold+ (format nil "PRISONER OF WAR: Captured ~a — judge in Court Ledger!" (getf rep :captured-officer)))
-             (incf ry 24))
-           (when (getf rep :looted-relic)
-             (put c (+ bx 22) ry +gold+ (format nil "RELIC SEIZED: ~a — equip on Mortal Court tab!" (getf rep :looted-relic)))
-             (incf ry 24))
-           (incf ry 8)
-           (put c (+ bx 22) ry +muted+ "BATTLE CHRONICLE BEATS:") (incf ry 22)
-           (dolist (hl (getf rep :highlights))
-             (when (< ry (+ by bh -46))
-               (put c (+ bx 26) ry +ink+ (format nil "- ~a" hl))
-               (incf ry 20))))
-         (put c (+ bx 20) (+ by bh -30) +gold+ "[A / Space / Enter] Continue Campaign")))
+           (let* ((att-o (or (and (getf rep :att-gen-id) (s:find-officer camp (getf rep :att-gen-id)))
+                             (first (s:house-officers camp (s:house-id (s:player-house camp))))))
+                  (def-o (or (and (getf rep :def-gen-id) (s:find-officer camp (getf rep :def-gen-id)))
+                             (find-if-not (lambda (o) (eql (s:officer-house-id o) (s:house-id (s:player-house camp))))
+                                          (s:camp-officers camp))))
+                  (att-pct (floor (* 100 (getf rep :att-surviving)) (max 1 (getf rep :att-total))))
+                  (def-pct (floor (* 100 (getf rep :def-surviving)) (max 1 (getf rep :def-total))))
+                  (ry (+ by 164)))
+             ;; Dual 3D General Portrait Busts (newly captured foes automatically appear behind dungeon bars!)
+             (when att-o
+               (unless (stage-bust v) (setf (stage-bust v) (make-rgba-canvas +bust-w+ +bust-h+)))
+               (unless (eq (bust-for v) att-o)
+                 (setf (bust-for v) att-o)
+                 (sc:render-officer-bust-3d (surf-bust v) att-o :yaw 0.28f0
+                                            :culture-id (let ((oh (s:find-house camp (s:officer-house-id att-o)))) (and oh (s:house-culture-id oh))))
+                 (upload-surface (surf-bust v) (stage-bust v)))
+               (canvas-fill-rect c (+ bx 18) (+ by 48) 98 106 (if win-p +gold+ #x0a0f0eff))
+               (blit-nearest c (stage-bust v) (surf-bust v) (+ bx 20) (+ by 50) 94 102))
+             (when def-o
+               (unless (stage-bust-foe v) (setf (stage-bust-foe v) (make-rgba-canvas +bust-w+ +bust-h+)))
+               (unless (eq (bust-foe-for v) def-o)
+                 (setf (bust-foe-for v) def-o)
+                 (sc:render-officer-bust-3d (surf-bust v) def-o :yaw -0.28f0
+                                            :culture-id (let ((oh (s:find-house camp (s:officer-house-id def-o)))) (and oh (s:house-culture-id oh))))
+                 (upload-surface (surf-bust v) (stage-bust-foe v)))
+               (canvas-fill-rect c (+ bx bw -116) (+ by 48) 98 106 (if (getf rep :captured-officer) +bad+ #x0a0f0eff))
+               (blit-nearest c (stage-bust-foe v) (surf-bust v) (+ bx bw -114) (+ by 50) 94 102))
+             ;; Left: Attacker Summary + Visual Survival & Morale Bars
+             (put c (+ bx 126) (+ by 50) +gold+ (getf rep :att-name))
+             (put c (+ bx 126) (+ by 70) +ink+  (format nil "Gen. ~a · ~a" (getf rep :att-gen) (getf rep :att-formation)))
+             (put c (+ bx 126) (+ by 92) +jade+ (format nil "Squads ~d/~d · Morale ~d%" (getf rep :att-surviving) (getf rep :att-total) (getf rep :att-morale)))
+             (paint-bar c (+ bx 126) (+ by 114) (- mid (+ bx 142)) 9 att-pct +ok+)
+             (paint-bar c (+ bx 126) (+ by 128) (- mid (+ bx 142)) 7 (getf rep :att-morale) +gold+)
+             ;; Right: Defender Summary + Visual Survival & Morale Bars
+             (put c (+ mid 14) (+ by 50) +rival+ (getf rep :def-name))
+             (put c (+ mid 14) (+ by 70) +muted+ (format nil "Gen. ~a · ~a" (getf rep :def-gen) (getf rep :def-formation)))
+             (put c (+ mid 14) (+ by 92) +muted+ (format nil "Squads ~d/~d · Morale ~d%" (getf rep :def-surviving) (getf rep :def-total) (getf rep :def-morale)))
+             (paint-bar c (+ mid 14) (+ by 114) (- (+ bx bw -130) (+ mid 14)) 9 def-pct +rival+)
+             (paint-bar c (+ mid 14) (+ by 128) (- (+ bx bw -130) (+ mid 14)) 7 (getf rep :def-morale) +bad+)
+             ;; Matchup & Spoils Trophy Strip!
+             (canvas-fill-rect c (+ bx 18) ry (- bw 36) 28 #x15201eff)
+             (canvas-fill-rect c (+ bx 18) ry (- bw 36) 1 +border+)
+             (canvas-fill-rect c (+ bx 18) (+ ry 27) (- bw 36) 1 +border+)
+             (put c (+ bx 28) (+ ry 6)
+                  (ecase (getf rep :counter) (:win +ok+) (:lose +bad+) (:even +jade+))
+                  (format nil "COUNTER: ~a vs ~a (~a)"
+                          (getf rep :att-formation) (getf rep :def-formation)
+                          (ecase (getf rep :counter) (:win "+18% Advantage") (:lose "-18% Countered") (:even "Even"))))
+             (incf ry 36)
+             (when (getf rep :duel-done-p)
+               (put c (+ bx 22) ry +gold+
+                    (format nil "1v1 OFFICER DUEL: ~a triumphed in single combat!"
+                            (if (eq (getf rep :duel-winner) :attacker) (getf rep :att-gen) (getf rep :def-gen))))
+               (incf ry 22))
+             (when (getf rep :gate-breached-p)
+               (put c (+ bx 22) ry +jade+ "SIEGE BREACH: Citadel gatehouse shattered under assault!")
+               (incf ry 22))
+             (when (getf rep :captured-city)
+               (put c (+ bx 22) ry +ok+ (format nil "CONQUEST: Walled Commandery City of ~a captured!" (getf rep :captured-city)))
+               (incf ry 22))
+             (when (getf rep :captured-officer)
+               (put c (+ bx 22) ry +gold+ (format nil "PRISONER OF WAR: Captured ~a — judge in Court Ledger!" (getf rep :captured-officer)))
+               (incf ry 22))
+             (when (getf rep :looted-relic)
+               (put c (+ bx 22) ry +gold+ (format nil "RELIC SEIZED: ~a — equip on Mortal Court tab!" (getf rep :looted-relic)))
+               (incf ry 22))
+             (incf ry 6)
+             (put c (+ bx 22) ry +muted+ "BATTLE CHRONICLE BEATS:") (incf ry 20)
+             (dolist (hl (getf rep :highlights))
+               (when (< ry (+ by bh -54))
+                 (put c (+ bx 26) ry +ink+ (format nil "- ~a" hl))
+                 (incf ry 19)))))
+         (let* ((btn-w 340) (btn-x (+ bx (floor (- bw btn-w) 2))) (btn-y (+ by bh -38)))
+           (lacquer-box c btn-x btn-y btn-w 28 +lacquer+)
+           (put c (+ btn-x 24) (+ btn-y 5) +gold+ "[A / Space / Enter] Continue Campaign")
+           (setf (modal-rects v) (list (list btn-x btn-y (+ btn-x btn-w) (+ btn-y 28) :battle-result :a))))))
       (:help
        (let* ((bw (min (- w 52) 840)) (bh (min (- h 108) 454))
               (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2)))
@@ -2059,6 +2096,7 @@
                 (setf (battle-report v) rep
                       (battle-paused-p v) nil
                       (active-clash v) nil
+                      (bust-foe-for v) nil
                       (view-mode v) :battle-result
                       (dirty-3d v) t)))
              (:rb (setf (battle-speed v) (ecase (battle-speed v) (1 2) (2 4) (4 1))))
@@ -2107,6 +2145,7 @@
                    (au:play-sfx (if (eq (getf rep :winner) :attacker) :found :breach))
                    (setf (battle-report v) rep
                          (active-clash v) nil
+                         (bust-foe-for v) nil
                          (view-mode v) :battle-result
                          (dirty-3d v) t)))))))
       (:help
@@ -2595,8 +2634,8 @@
        (setf (drag-orbit-p v) (eql state 1)
              (drag-last-x v) sx (drag-last-y v) sy)
        t)
-      ;; Left click on Radial Wedges, City Build Queue rows, Court Decree cards, War Council, Setup or Save Slots!
-      ((and (eql state 1) (member button '(272 1)) (member (view-mode v) '(:radial :city-build :dilemma :clash-prompt :new-campaign :save-slots)))
+      ;; Left click on Radial Wedges, City Build Queue rows, Court Decree cards, War Council, After-Action, Setup or Save Slots!
+      ((and (eql state 1) (member button '(272 1)) (member (view-mode v) '(:radial :city-build :dilemma :clash-prompt :battle-result :new-campaign :save-slots)))
        (let ((hit (find-if (lambda (r)
                              (and (eq (fifth r) (view-mode v))
                                   (<= (first r) sx (third r))
@@ -2605,12 +2644,13 @@
          (if hit
              (progn
                (case (fifth hit)
-                 (:radial       (setf (radial-idx v) (sixth hit)) (handle-action v :a))
-                 (:city-build   (setf (build-idx v) (sixth hit))  (handle-action v :a))
-                 (:dilemma      (handle-action v (if (eq (sixth hit) :a) :a :b)))
-                 (:clash-prompt (handle-action v (sixth hit)))
-                 (:new-campaign (setf (setup-culture-idx v) (sixth hit)) (au:play-sfx :click) (ui-invalidate v))
-                 (:save-slots   (setf (save-slot-idx v) (sixth hit)) (au:play-sfx :click) (ui-invalidate v)))
+                 (:radial        (setf (radial-idx v) (sixth hit)) (handle-action v :a))
+                 (:city-build    (setf (build-idx v) (sixth hit))  (handle-action v :a))
+                 (:dilemma       (handle-action v (if (eq (sixth hit) :a) :a :b)))
+                 (:clash-prompt  (handle-action v (sixth hit)))
+                 (:battle-result (handle-action v :a))
+                 (:new-campaign  (setf (setup-culture-idx v) (sixth hit)) (au:play-sfx :click) (ui-invalidate v))
+                 (:save-slots    (setf (save-slot-idx v) (sixth hit)) (au:play-sfx :click) (ui-invalidate v)))
                t)
              (call-next-method))))
       ;; Left click on Ledger Tab Bar switches tab, or on any Ledger Row selects / confirms!
@@ -2886,6 +2926,7 @@
               (au:play-sfx (if (eq (getf rep :winner) :attacker) :victory :breach))
               (setf (battle-report v) rep
                     (active-clash v) nil
+                    (bust-foe-for v) nil
                     (view-mode v) :battle-result)))
           (setf (dirty-3d v) t)
           (ui-invalidate v))))))
