@@ -25,7 +25,7 @@
    :player-can-forecast-omen-p :rivers-frozen-p
    :camp-map :camp-houses :camp-cities :camp-armies :camp-officers
    :camp-pending-clashes :camp-dispatch :camp-victory :camp-victory-reason :camp-history
-   :camp-chronicle :camp-snapshots :camp-dilemma :camp-census-cd :camp-banquet-cd :camp-jubilee-cd :camp-exam-cd :record-chronicle :record-map-snapshot
+   :camp-chronicle :camp-snapshots :camp-dilemma :camp-census-cd :camp-banquet-cd :camp-jubilee-cd :camp-exam-cd :camp-foundry-cd :record-chronicle :record-map-snapshot
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
@@ -35,7 +35,7 @@
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :rival-mandate-threat :choose-tactical-formation
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
-   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :launch-fire-ships :imperial-census-edict :host-imperial-banquet :declare-tax-holiday :hold-imperial-exam :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
+   :found-city :queue-city-build :rush-city-queue :levy-emergency-squad :open-granary-relief :launch-fire-ships :imperial-census-edict :host-imperial-banquet :declare-tax-holiday :hold-imperial-exam :mobilize-imperial-foundry :imperial-market-rates :trade-imperial-market :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :reforge-relic :assign-lieutenant
    :set-city-tax-rate :cycle-city-tax-rate
    :order-army-march :set-army-formation :set-army-ritual :toggle-army-entrench :toggle-army-forced-march :requisition-field-rations :banner-refit-count :refit-banner-arms :banner-pave-hex :adjacent-hostile-walled-city :dig-siege-sap :set-active-research
    :set-treaty :send-diplomatic-gift :demand-vassalage :propose-alliance :royal-marriage-pact :call-ally-to-war :integrate-vassal :demand-tribute :negotiate-reparations-peace :dispatch-spy-rumor :resolve-captive :recruit-regional-officer :resolve-dilemma :roll-court-dilemma :check-rival-overtures
@@ -165,6 +165,7 @@
   (banquet-cd 0 :type fixnum)       ; Imperial Grand Court Banquet cooldown (8 seasons)
   (jubilee-cd 0 :type fixnum)       ; Imperial Golden Age Tax Holiday / Jubilee cooldown (14 seasons)
   (exam-cd 0 :type fixnum)          ; Imperial Keju Palace Examination cooldown (10 seasons)
+  (foundry-cd 0 :type fixnum)       ; Imperial Arsenal & Foundry Mobilization cooldown (12 seasons)
   (next-id 1 :type fixnum))
 
 (defun record-chronicle (camp kind text)
@@ -2778,6 +2779,63 @@ with :siege-breaker or Counterweight Siege, +6 Morale, and logs SIEGE SAP! Retur
            (record-chronicle camp :decree msg)
            (values o msg)))))))
 
+(defun mobilize-imperial-foundry (camp &optional house-id)
+  "RotK X Imperial Arsenal & Foundry Mobilization Edict (-85C, or -65C w/ Imperial Foundry tech, Iron deposit,
+   or Mountain-Smiths heritage; 12-season CD persisted in v2 saves):
+   forges +70 Stone (+95 w/ Iron/Mountain-Smiths), +18 Prod to all unbesieged cities, auto-refits up to 2
+   outdated Banner squads to latest unlocked Era arms & boosts all Banners +8 Morale."
+  (let* ((h (if house-id (find-house camp house-id) (player-house camp)))
+         (hid (and h (house-id h)))
+         (cities (and h (house-cities camp hid)))
+         (iron-p (and h (or (eq (house-culture-id h) :mountain-smiths)
+                            (house-has-deposit-p camp hid :iron))))
+         (disc-p (and h (or iron-p (house-has-tech-p h :imperial-foundry))))
+         (cost (if disc-p 65 85))
+         (stone-gain (if iron-p 95 70)))
+    (cond
+      ((or (null h) (null cities))
+       (values nil "Imperial Foundry Mobilization requires at least one founded Commandery City."))
+      ((and (house-player-p h) (plusp (camp-foundry-cd camp)))
+       (values nil (format nil "Imperial Foundry Mobilization recovers in ~d season~:p." (camp-foundry-cd camp))))
+      ((< (house-coin h) cost)
+       (values nil (format nil "Imperial Foundry Mobilization requires ~d Coin." cost)))
+      (t
+       (decf (house-coin h) cost)
+       (incf (house-stone h) stone-gain)
+       (let ((techs (house-techs h))
+             (prod-cities 0)
+             (refit-left 2)
+             (refit-done 0)
+             (bans 0))
+         (dolist (c cities)
+           (when (zerop (city-besieged-turns c))
+             (incf (city-prod-bank c) 18)
+             (incf prod-cities)))
+         (dolist (a (house-armies camp hid))
+           (when (eq (army-kind a) :banner)
+             (incf bans)
+             (setf (army-morale a) (min 100 (+ (army-morale a) 8)))
+             (when (plusp refit-left)
+               (let ((new-sq nil))
+                 (dolist (uid (army-squads a))
+                   (let* ((ud (d:find-unit uid))
+                          (best (and ud (plusp refit-left) (d:best-unit-for-arm (d:unit-arm ud) techs))))
+                     (if (and best (> (d:unit-era best) (d:unit-era ud)))
+                         (progn
+                           (push (d:unit-id best) new-sq)
+                           (decf refit-left)
+                           (incf refit-done))
+                         (push uid new-sq))))
+                 (setf (army-squads a) (nreverse new-sq))))))
+         (when (house-player-p h)
+           (setf (camp-foundry-cd camp) 12))
+         (let ((msg (format nil "IMPERIAL FOUNDRY MOBILIZED! +~dS, +18P across ~d cit~@p, ~d squad~:p refit & +8 Mor (~d Banner~:p) (-~dC)!"
+                            stone-gain prod-cities prod-cities refit-done bans cost)))
+           (when (house-player-p h)
+             (push msg (camp-dispatch camp)))
+           (record-chronicle camp :decree msg)
+           (values (+ stone-gain refit-done) msg)))))))
+
 (defun imperial-market-rates (camp &optional house-id)
   "Return (values buy-coin-cost buy-grain-gain sell-grain-cost sell-coin-gain) for the RotK X seasonal Rice Exchange:
    Autumn harvest yields cheap Grain (+105G/-60C); Winter frost yields premium Coin (+80C/-90G)."
@@ -4666,6 +4724,8 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
     (decf (camp-jubilee-cd camp)))
   (when (plusp (camp-exam-cd camp))
     (decf (camp-exam-cd camp)))
+  (when (plusp (camp-foundry-cd camp))
+    (decf (camp-foundry-cd camp)))
   (dolist (c (camp-cities camp))
     (when (plusp (city-fire-ship-cd c))
       (decf (city-fire-ship-cd c))))
@@ -5291,6 +5351,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                  :banquet-cd (camp-banquet-cd camp)
                  :jubilee-cd (camp-jubilee-cd camp)
                  :exam-cd (camp-exam-cd camp)
+                 :foundry-cd (camp-foundry-cd camp)
                  :victory (camp-victory camp) :victory-reason (camp-victory-reason camp)
                  :hex-deltas hex-deltas
                  :houses (mapcar (lambda (h)
@@ -5372,6 +5433,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                  :banquet-cd (or (getf pl :banquet-cd) 0)
                  :jubilee-cd (or (getf pl :jubilee-cd) 0)
                  :exam-cd (or (getf pl :exam-cd) 0)
+                 :foundry-cd (or (getf pl :foundry-cd) 0)
                  :victory (getf pl :victory) :victory-reason (getf pl :victory-reason)
                  :houses (mapcar (lambda (h)
                                    (make-house :id (getf h :id) :name (getf h :name) :culture-id (getf h :culture)

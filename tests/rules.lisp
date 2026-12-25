@@ -2911,4 +2911,36 @@
                             (eq (b:battle-winner b-sc1) (b:battle-winner b-sc2))
                             (= (b:battle-tick b-sc1) (b:battle-tick b-sc2))))))))))))
 
+;; 174. P293 RotK X Imperial Arsenal & Foundry Mobilization Edict (mobilize-imperial-foundry, +70/+95S, +18P, Free Refits, 12T CD & v2 Save!)
+(let* ((camp (s:make-campaign* :seed 29301 :player-culture :mountain-smiths))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (set (find :settler (s:house-armies camp pid) :key #'s:army-kind))
+       (cap (s:found-city camp (s:army-id set)))
+       (ban (find :banner (s:house-armies camp pid) :key #'s:army-kind)))
+  ;; Unlock Era II Iron Forging so Banner has outdated Bronze Spears to refit!
+  (pushnew :iron-forging (s:house-techs ph))
+  (setf (s:house-coin ph) 200 (s:house-stone ph) 20
+        (s:city-prod-bank cap) 0
+        (s:army-squads ban) '(:bronze-spear :bronze-spear :composite-bow)
+        (s:army-morale ban) 76)
+  (multiple-value-bind (ok1 msg1) (s:mobilize-imperial-foundry camp pid)
+    ;; Cooldown must reject immediate repeat!
+    (multiple-value-bind (ok-cd msg-cd) (s:mobilize-imperial-foundry camp pid)
+      (let ((spath "build/test-p293-save.lisp"))
+        (s:save-campaign camp spath)
+        (let* ((reloaded (s:load-campaign spath))
+               (cd-saved (s:camp-foundry-cd reloaded)))
+          (check "Imperial Foundry Mobilization (-65/-85C -> +95/+70S, +18P, 2 Free Era Refits, +8 Mor, 12T CD & v2 Save) works cleanly"
+                 (and ok1 (search "IMPERIAL FOUNDRY MOBILIZED" msg1)
+                      (= (s:house-coin ph) 135)
+                      (= (s:house-stone ph) 115)
+                      (= (s:city-prod-bank cap) 18)
+                      (= (count :iron-halberd (s:army-squads ban)) 2)
+                      (= (s:army-morale ban) 84)
+                      (null ok-cd) (search "recovers in 12" msg-cd)
+                      (= cd-saved 12)
+                      (some (lambda (e) (search "IMPERIAL FOUNDRY MOBILIZED" (fourth e)))
+                            (s:camp-chronicle camp)))))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
