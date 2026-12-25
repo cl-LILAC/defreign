@@ -1266,7 +1266,7 @@
                  (lbtn (+ cx-card 168) (+ cy-card 354) 148 26 "[X] Court Relics" #x1b2624ee +jade+ :x)
                  (lbtn (+ cx-card 14)  (+ cy-card 386) 302 26 "[G] Locate Nearest Ancient Monolith" #x2d2416ee +gold+ :gov))))))
         (2 ;; MORTAL COURT & CAPTIVES
-         (put c (+ bx 18) ry +jade+ "Court · [A] Stipend · [C] Gen · [G] Gov · [L] Lt · [T] Oath Banquet (-60C) · [X] Relic/Ransom")
+         (put c (+ bx 18) ry +jade+ "Court · [A] Stipend · [C] Gen · [G] Gov · [L] Lt · [T] Oath (-60C) · [R] Mentor (-45C) · [X] Relic")
          (incf ry 28)
          (if (null items)
              (put c (+ bx 22) ry +muted+ "No officers in court.")
@@ -1295,7 +1295,7 @@
          ;; Live 3D Sculpted Officer Bust & Dossier Card for the selected Court Officer!
          (let ((sel-o (and (plusp cnt) (nth sel items))))
            (when sel-o
-             (let* ((cw-card 298) (ch-card 356)
+             (let* ((cw-card 298) (ch-card 388)
                     (cx-card (+ bx bw (- cw-card) -18))
                     (cy-card (+ by 72))
                     (oath-names (remove nil (mapcar (lambda (oid)
@@ -1320,9 +1320,11 @@
                (put c (+ cx-card 120) (+ cy-card 88) +jade+ (format nil "CMD ~d  VAL ~d" (s:officer-cmd sel-o) (s:officer-val sel-o)))
                (put c (+ cx-card 120) (+ cy-card 106) +jade+ (format nil "GUI ~d  STW ~d" (s:officer-gui sel-o) (s:officer-stw sel-o)))
                (put c (+ cx-card 16) (+ cy-card 136) +gold+
-                    (format nil "Trait: ~a"
+                    (format nil "Traits: ~a"
                             (if (s:officer-traits sel-o)
-                                (string-capitalize (substitute #\Space #\- (symbol-name (first (s:officer-traits sel-o)))))
+                                (format nil "~{~a~^, ~}"
+                                        (mapcar (lambda (tk) (string-capitalize (substitute #\Space #\- (symbol-name tk))))
+                                                (s:officer-traits sel-o)))
                                 "Steadfast")))
                (put c (+ cx-card 16) (+ cy-card 158) +ink+
                     (cond
@@ -1369,7 +1371,12 @@
                        (cbtn (+ cx-card 14)  (+ cy-card 290) 130 "[C] Banner Gen"  #x1a2d28ee +gold+ :zoom-out)
                        (cbtn (+ cx-card 152) (+ cy-card 290) 132 "[G] Appoint Gov" #x1a2d28ee +jade+ :gov)
                        (cbtn (+ cx-card 14)  (+ cy-card 322) 130 "[L] Banner Lt"   #x1a2624ee +ink+  :lt)
-                       (cbtn (+ cx-card 152) (+ cy-card 322) 132 "[T] Oath (-60C)" #x331c18ee +gold+ :tax))))))))
+                       (cbtn (+ cx-card 152) (+ cy-card 322) 132 "[T] Oath (-60C)" #x331c18ee +gold+ :tax)
+                       (cbtn (+ cx-card 14)  (+ cy-card 354) 270
+                             (if (<= (s:officer-age sel-o) 34)
+                                 "[R] Seek Veteran Mentor (-45C)"
+                                 "[R] Mentor Young Officer (-45C)")
+                             #x1b2b27ee +jade+ :rt))))))))
         (3 ;; DIPLOMACY (CIV II TREATIES + LIVE 3D RIVAL WARLORD BUST DOSSIER!)
          (put c (+ bx 18) ry +jade+ "Rival Houses · [A] Cycle Treaty · [G] Silk Gift (-80C) · [X] War/Peace · [L] Demand Vassal")
          (incf ry 30)
@@ -3709,6 +3716,11 @@
               ((and (= tab 2) cur (s:officer-captive-by cur))
                (s:resolve-captive camp (s:officer-id cur) :execute)
                (setf (status-line v) (format nil "Executed captive ~a (-3 Loyalty across court)." (s:officer-name cur))))
+              ((and (= tab 2) cur)
+               (multiple-value-bind (prot msg) (s:mentor-officer camp (s:officer-id cur))
+                 (au:play-sfx (if prot :laureate :click))
+                 (when prot (setf (bust-for v) nil))
+                 (setf (status-line v) msg)))
               ((and (= tab 3) cur)
                (case (s:demand-tribute camp (s:house-id cur))
                  (:paid    (au:play-sfx :coin)
