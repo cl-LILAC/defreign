@@ -724,39 +724,105 @@
                            (put c (+ cx-card 20) ty +ink+
                                 (format nil "-> ~a (E~d)" (d:tech-name nt) (d:tech-era nt)))
                            (incf ty 19)))))))))))
-        (1 ;; LOST ARCHIVES & RELIC VAULT
-         (put c (+ bx 18) ry +jade+ "Procedural Lost Archives (Excavate Monoliths · [A] Research Revealed Archive):")
-         (incf ry 28)
-         (loop for td in items for i from 0
-               for disc = (member (d:tech-id td) (s:house-discovered-archives ph))
-               for done = (member (d:tech-id td) (s:house-techs ph))
-               for active = (eq (d:tech-id td) (s:house-active-tech ph))
-               for is-sel = (= i sel) do
-           (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 3) (- bw 28) 22 #x243430ff))
-           (push (list (+ bx 14) (- ry 3) (+ bx bw -14) (+ ry 19) i) rrects)
-           (put c (+ bx 20) ry (cond (done +ok+) (active +gold+) (disc +ink+) (t +muted+))
-                (format nil "~a[~9a] ~23a — ~a"
-                        (if is-sel "> " "  ")
-                        (cond (done "MASTERED") (active "ACTIVE") (disc "REVEALED") (t "SHROUDED"))
-                        (if (or disc done) (d:tech-name td) "??? Ancient Blueprint ???")
-                        (if (or disc done) (d:tech-summary td) "Excavate an Ancient Monolith on the 48x32 map.")))
-           (incf ry 23))
-         (incf ry 12)
-         (put c (+ bx 18) ry +gold+ (format nil "Imperial Relic Vault (~d recovered — equip on Court tab with [X]):" (length (s:house-relics ph))))
-         (incf ry 22)
-         (if (s:house-relics ph)
-             (dolist (rid (s:house-relics ph))
-               (let* ((rd (d:find-relic rid))
-                      (bearer (find rid (s:house-officers camp pid) :key #'s:officer-relic)))
-                 (when (and rd (< ry (+ by bh -38)))
-                   (put c (+ bx 24) ry (if bearer +gold+ +jade+)
-                        (format nil "- ~a [~a] (C+~d V+~d G+~d S+~d): ~a"
-                                (d:relic-name rd)
-                                (if bearer (format nil "Equipped: ~a" (s:officer-name bearer)) "Vault")
-                                (d:relic-cmd rd) (d:relic-val rd)
-                                (d:relic-gui rd) (d:relic-stw rd) (d:relic-lore rd)))
-                   (incf ry 20))))
-             (put c (+ bx 24) ry +muted+ "No relics recovered yet. Send Banner Armies to glowing Ancient Monoliths.")))
+        (1 ;; LOST ARCHIVES & RELIC VAULT (with Gilded Scholar & Ascendancy Card!)
+         (let* ((wm (s:camp-map camp))
+                (monoliths (loop for hx across (w:wmap-hexes wm)
+                                 when (and (eq (w:hex-deposit hx) :monolith)
+                                           (eq (w:hex-ruin-state hx) :unexcavated))
+                                 collect hx))
+                (excavated (loop for hx across (w:wmap-hexes wm)
+                                 count (and (eq (w:hex-deposit hx) :monolith)
+                                            (eq (w:hex-ruin-state hx) :excavated))))
+                (disc-n (length (s:house-discovered-archives ph)))
+                (sanc-p (s:house-has-tech-p ph :relic-sanctuaries)))
+           (put c (+ bx 18) ry +jade+
+                (format nil "Lost Archives (~d/9 Revealed) · [A] Research · [G] Locate Monolith (~d) · [X] Court Relics"
+                        disc-n (length monoliths)))
+           (incf ry 28)
+           (loop for td in items for i from 0
+                 for disc = (member (d:tech-id td) (s:house-discovered-archives ph))
+                 for done = (member (d:tech-id td) (s:house-techs ph))
+                 for active = (eq (d:tech-id td) (s:house-active-tech ph))
+                 for is-sel = (= i sel) do
+             (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 3) (- bw 374) 22 #x243430ff))
+             (push (list (+ bx 14) (- ry 3) (+ bx bw -360) (+ ry 19) i) rrects)
+             (put c (+ bx 20) ry (cond (is-sel +gold+) (done +ok+) (active +gold+) (disc +ink+) (t +muted+))
+                  (format nil "~a[~8a] ~26a ~3dL"
+                          (if is-sel "> " "  ")
+                          (cond (done "MASTERED") (active "ACTIVE") (disc "REVEALED") (t "SHROUDED"))
+                          (if (or disc done) (d:tech-name td) "??? Ancient Blueprint ???")
+                          (d:tech-cost td)))
+             (incf ry 23))
+           (incf ry 10)
+           (put c (+ bx 18) ry +gold+
+                (format nil "Imperial Relic Vault (~d/6 Recovered~a):"
+                        (length (s:house-relics ph))
+                        (if sanc-p " · SANCTUARY AURA +5G/+5C/+4L/+1Loy" "")))
+           (incf ry 22)
+           (if (s:house-relics ph)
+               (dolist (rid (s:house-relics ph))
+                 (let* ((rd (d:find-relic rid))
+                        (bearer (find rid (s:house-officers camp pid) :key #'s:officer-relic)))
+                   (when (and rd (< ry (+ by bh -38)))
+                     (put c (+ bx 20) ry (if bearer +gold+ +jade+)
+                          (format nil "- ~a [~a] (C~@d V~@d G~@d S~@d)"
+                                  (d:relic-name rd)
+                                  (if bearer (s:officer-name bearer) "Vault")
+                                  (d:relic-cmd rd) (d:relic-val rd)
+                                  (d:relic-gui rd) (d:relic-stw rd)))
+                     (incf ry 20))))
+               (put c (+ bx 20) ry +muted+ "No relics recovered yet. Send Banner Armies to cyan Ancient Monoliths."))
+           ;; Right-side Gilded Lost Archive & Ascendancy Scholar Card!
+           (let ((sel-t (and (plusp cnt) (nth sel items))))
+             (when sel-t
+               (let* ((cw-card 330) (ch-card 352)
+                      (cx-card (+ bx bw (- cw-card) -18))
+                      (cy-card (+ by 76))
+                      (disc (member (d:tech-id sel-t) (s:house-discovered-archives ph)))
+                      (done (member (d:tech-id sel-t) (s:house-techs ph)))
+                      (active (eq (d:tech-id sel-t) (s:house-active-tech ph)))
+                      (pct (if active (min 100 (floor (* 100 (s:house-tech-progress ph)) (max 1 (d:tech-cost sel-t))))
+                               (if done 100 0)))
+                      (crown-ready (or (>= disc-n 2) (s:house-has-tech-p ph :crown-of-silent-star))))
+                 (lacquer-box c cx-card cy-card cw-card ch-card #x131b19ff)
+                 (canvas-fill-rect c (+ cx-card 4) (+ cy-card 4) (- cw-card 8) 2 +gold+)
+                 (put c (+ cx-card 16) (+ cy-card 18) +gold+
+                      (if (or disc done) (d:tech-name sel-t) "??? Ancient Blueprint ???"))
+                 (put c (+ cx-card 16) (+ cy-card 42) +jade+
+                      (format nil "Lost Archive · Era ~d · ~d Lore" (d:tech-era sel-t) (d:tech-cost sel-t)))
+                 (put c (+ cx-card 16) (+ cy-card 66)
+                      (cond (done +ok+) (active +gold+) (disc +jade+) (t +muted+))
+                      (cond (done "STATUS: MASTERED")
+                            (active (format nil "RESEARCHING: ~d / ~d Lore" (s:house-tech-progress ph) (d:tech-cost sel-t)))
+                            (disc "STATUS: REVEALED ([A] Research)")
+                            (t "STATUS: SHROUDED IN ANTIQUITY")))
+                 (paint-bar c (+ cx-card 16) (+ cy-card 88) (- cw-card 32) 10 pct (if done +ok+ +gold+))
+                 (let ((ty (+ cy-card 112)))
+                   (put c (+ cx-card 16) ty +gold+ (if (or disc done) "ARCHIVE SECRETS:" "HOW TO UNCOVER:"))
+                   (incf ty 20)
+                   (let ((desc (if (or disc done)
+                                   (d:tech-summary sel-t)
+                                   "March a Banner onto a cyan Ancient Monolith ([G] to locate), or Interrogate [G] a Captive Officer on Court tab.")))
+                     (dolist (ln (wrap-text desc 36))
+                       (when (< ty (+ cy-card 222))
+                         (put c (+ cx-card 18) ty +ink+ ln)
+                         (incf ty 19))))
+                   ;; Ascendancy Path Progress Tracker (bottom panel of Scholar Card)
+                   (canvas-fill-rect c (+ cx-card 16) (+ cy-card 228) (- cw-card 32) 1 +inner+)
+                   (put c (+ cx-card 16) (+ cy-card 238) +jade+ "ASCENDANCY PATH TRACKER")
+                   (put c (+ cx-card 18) (+ cy-card 260) +ink+
+                        (format nil "Archives: ~d/9 · Monoliths: ~d/~d"
+                                disc-n excavated (+ excavated (length monoliths))))
+                   (put c (+ cx-card 18) (+ cy-card 280) +ink+
+                        (format nil "Vault Relics: ~d/6 Recovered" (length (s:house-relics ph))))
+                   (paint-bar c (+ cx-card 16) (+ cy-card 302) (- cw-card 32) 9
+                              (min 100 (* disc-n 50)) (if crown-ready +ok+ +jade+))
+                   (put c (+ cx-card 18) (+ cy-card 320) (if crown-ready +ok+ +muted+)
+                        (if (s:house-has-tech-p ph :crown-of-silent-star)
+                            "CROWN OF SILENT STAR: MASTERED!"
+                            (if crown-ready
+                                "CROWN OF SILENT STAR: UNLOCKED!"
+                                (format nil "Need ~d more Archive for Crown" (max 0 (- 2 disc-n))))))))))))
         (2 ;; MORTAL COURT & CAPTIVES
          (put c (+ bx 18) ry +jade+ "Court · [A] Stipend · [C] Command Gen · [G] Gov · [L] Lt · [X] Relic/Ransom · [R] Execute")
          (incf ry 28)
@@ -2068,6 +2134,24 @@
                    (setf (status-line v) "Alliance requires 120 Coin + Trade Pact (or Bamboo-Slip Envoys tech).")))))
            (:gov
             (cond
+              ((= tab 1)
+               ;; [G] on Archives glides 3D camera directly to nearest unexcavated Ancient Monolith!
+               (let* ((wm (s:camp-map camp))
+                      (cq (cur-q v)) (cr (cur-r v))
+                      (best nil) (best-d 999999))
+                 (loop for hx across (w:wmap-hexes wm)
+                       when (and (eq (w:hex-deposit hx) :monolith)
+                                 (eq (w:hex-ruin-state hx) :unexcavated)) do
+                   (let ((d (w:hex-distance cq cr (w:hex-q hx) (w:hex-r hx))))
+                     (when (< d best-d) (setf best hx best-d d))))
+                 (if best
+                     (progn
+                       (glide-to-hex v (w:hex-q best) (w:hex-r best))
+                       (setf (view-mode v) :overland
+                             (status-line v) (format nil "Monolith Radar: Gliding to Ancient Monolith at (~d,~d)!"
+                                                     (w:hex-q best) (w:hex-r best)))
+                       (au:play-sfx :scroll))
+                     (setf (status-line v) "All Ancient Monoliths on the continent have already been excavated!"))))
               ((and (= tab 2) cur (s:officer-captive-by cur))
                (let ((res (s:resolve-captive camp (s:officer-id cur) :interrogate)))
                  (if res
