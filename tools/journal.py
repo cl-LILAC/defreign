@@ -91,14 +91,19 @@ def encode_image(p: pathlib.Path, force_reencode: bool = False, max_w: int = 760
     mime = "image/webp" if ext == "webp" else ("image/png" if ext == "png" else "image/jpeg")
     return f"data:{mime};base64,{base64.b64encode(p.read_bytes()).decode('ascii')}"
 
-def render_html(entries, force_reencode: bool = False, max_w: int = 760, quality: float = 70.0):
+def render_html(entries, force_reencode: bool = False, max_w: int = 760, quality: float = 70.0,
+                archive_max_w: int | None = None, archive_quality: float | None = None, recent_keep: int = 24):
     cards = []
-    for e in reversed(entries):
+    rev_entries = list(reversed(entries))
+    for idx, e in enumerate(rev_entries):
+        use_archive = (archive_max_w is not None and idx >= recent_keep)
+        mw = archive_max_w if use_archive else max_w
+        qq = archive_quality if use_archive else quality
         shots_html = ""
         for sh in e.get("shots", []):
             p = pathlib.Path(sh["path"])
             if p.exists():
-                uri = encode_image(p, force_reencode=force_reencode, max_w=max_w, quality=quality)
+                uri = encode_image(p, force_reencode=force_reencode, max_w=mw, quality=qq)
                 shots_html += f'''
                 <figure class="shot">
                   <img src="{uri}" alt="{html.escape(sh["label"])}" />
@@ -203,9 +208,10 @@ def main():
     # Keep total HTML comfortably < 4.5 MiB (Switchyard cap is 5 MiB)
     LEDGER_JSON.write_text(json.dumps(entries, indent=2))
     html_out = render_html(entries)
-    for mw, q in ((640, 62.0), (540, 54.0), (460, 48.0)):
+    for mw, q, amw, aq in ((720, 68.0, 460, 52.0), (660, 62.0, 380, 44.0), (540, 54.0, 320, 38.0)):
         if len(html_out.encode("utf-8")) > 4_100_000:
-            html_out = render_html(entries, force_reencode=True, max_w=mw, quality=q)
+            html_out = render_html(entries, force_reencode=True, max_w=mw, quality=q,
+                                   archive_max_w=amw, archive_quality=aq)
         else:
             break
     OUT_HTML.write_text(html_out, encoding="utf-8")
