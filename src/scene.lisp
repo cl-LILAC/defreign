@@ -534,8 +534,8 @@
                 (draw-silk-caravan-pair surf wm pcap rcap anim-phase (* 0.53f0 (float idx 1f0)) q0 q1 r0 r1)
                 (incf idx)))))))))
 
-(defun draw-seasonal-weather (surf cx cy season anim-phase)
-  "Lightweight 3D atmospheric weather particles (spring rain/petals, summer fireflies, autumn leaves, winter snow)."
+(defun draw-seasonal-weather (surf cx cy season anim-phase &optional omen)
+  "Lightweight 0 B/frame 3D atmospheric weather & Celestial Omen particles across Overland & Battle Arenas."
   (case season
     (:spring
      (dotimes (i 14)
@@ -577,6 +577,44 @@
               (py (+ cy (- (mod (* (+ i 11) 173) 1200) 600)))
               (pz (- 400f0 (mod (+ (* i 31) (* anim-phase 85f0)) 360f0))))
          (r:sprite surf *tex-mist* px py pz 16f0 236 246 252 :mode :mix :alpha 185)))))
+  ;; Celestial Omen Atmospheric Particle Signatures (0 B/frame across all 5 active Omens!)
+  (case omen
+    (:early-frost
+     ;; Crisp crystalline frost-snow flurries sweeping through early-frozen valleys
+     (dotimes (i 16)
+       (let* ((px (+ cx (- (mod (+ (* i 223) (round (* anim-phase 72f0))) 1440) 720)))
+              (py (+ cy (- (mod (* (+ i 13) 167) 1200) 600)))
+              (pz (- 390f0 (mod (+ (* i 29) (* anim-phase 92f0)) 350f0))))
+         (r:sprite surf *tex-mist* px py pz 15f0 186 236 248 :mode :add :alpha 145))))
+    (:jade-rain
+     ;; Luminous blessed emerald-jade rain streaks & rising golden vitality motes
+     (dotimes (i 12)
+       (let* ((px (+ cx (- (mod (* (+ i 5) 263) 1400) 700)))
+              (py (+ cy (- (mod (* (+ i 9) 191) 1200) 600)))
+              (pz (- 420f0 (mod (+ (* i 41) (* anim-phase 245f0)) 380f0))))
+         (r:streak surf *tex-ice* px py pz (+ px 10f0) py (- pz 34f0) 3.5f0 2.0f0 108 242 198 :mode :add :alpha 155))))
+    (:blood-eclipse
+     ;; Eerie drifting crimson-ash eclipse embers floating gently skyward
+     (dotimes (i 14)
+       (let* ((px (+ cx (- (mod (+ (* i 251) (round (* anim-phase 38f0))) 1400) 700)))
+              (py (+ cy (- (mod (* (+ i 7) 199) 1200) 600)))
+              (pz (+ 24f0 (mod (+ (* i 33) (* anim-phase 42f0)) 260f0))))
+         (r:sprite surf *tex-mist* px py pz 14f0 236 74 52 :mode :add :alpha 165))))
+    (:amber-comet
+     ;; Shimmering warm golden comet stardust motes drifting across the heavens
+     (dotimes (i 14)
+       (let* ((px (+ cx (- (mod (+ (* i 277) (round (* anim-phase 68f0))) 1440) 720)))
+              (py (+ cy (- (mod (* (+ i 11) 179) 1200) 600)))
+              (pz (- 380f0 (mod (+ (* i 37) (* anim-phase 56f0)) 300f0))))
+         (r:sprite surf *tex-mist* px py pz 15f0 254 204 88 :mode :add :alpha 165))))
+    (:pale-aurora
+     ;; High-altitude shimmering celadon-cyan aurora ribbons drifting silently overhead
+     (dotimes (i 10)
+       (let* ((fi (float i 1f0))
+              (px (+ cx (- (* fi 140f0) 630f0) (* 36f0 (sin (+ (* anim-phase 0.9f0) fi)))))
+              (py (+ cy (- (mod (* (+ i 3) 211) 1100) 550)))
+              (pz (+ 190f0 (* 28f0 (cos (+ (* anim-phase 1.2f0) fi))))))
+         (r:streak surf *tex-ice* px py pz px py (+ pz 54f0) 14f0 6f0 124 242 222 :mode :add :alpha 115)))))
   ;; High-altitude soaring crane flock gliding serenely above ink-wash valleys (non-winter)
   (unless (eq season :winter)
     (dotimes (bi 3)
@@ -1335,7 +1373,7 @@
                         (r:sprite surf *tex-mist* tx ty (+ tz 24f0) 44f0 112 238 192 :mode :add :alpha 185)))))))
 
             ;; Seasonal 3D atmospheric weather particles & celestial Omen sky phenomenon!
-            (draw-seasonal-weather surf cx cy season anim-phase)
+            (draw-seasonal-weather surf cx cy season anim-phase (s:camp-omen camp))
             (when (member omen '(:amber-comet :blood-eclipse :pale-aurora :early-frost :jade-rain))
               (r:with-z-bias (surf 2800f0)
                 (draw-omen-sky-3d surf cx cy orbit zoom omen anim-phase)))))))))
@@ -1873,8 +1911,8 @@
              (r:streak surf *tex-cloth* (- px 4f0) (+ py 9f0) (- z0 4f0) (- tx 4f0) (+ ty 9f0) (- z1 4f0) 3.5f0 1.5f0 232 224 196)
              (r:streak surf *tex-cloth* (+ px 4f0) (- py 9f0) (+ z0 4f0) (+ tx 4f0) (- ty 9f0) (+ z1 4f0) 3.5f0 1.5f0 232 224 196))))))
 
-    ;; Live Seasonal Weather Particles over the 3D Battle Arena!
-    (draw-seasonal-weather surf 0f0 0f0 season anim-phase))))
+    ;; Live Seasonal Weather & Celestial Omen Particles over the 3D Battle Arena!
+    (draw-seasonal-weather surf 0f0 0f0 season anim-phase (b:battle-omen bat)))))
 
 ;;; ==================== 3. SCULPTED EARLY-PS2 3D OFFICER BUST ====================
 (defun draw-tapered-prism (surf tex cx cy z0 z1 w0 d0 w1 d1 r g b)
