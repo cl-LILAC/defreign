@@ -29,7 +29,8 @@
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
    :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range
-   :house-treaty-with :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score
+   :house-treaty-with :house-diplomacy-summary :run-continental-diplomacy
+   :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score
    :actionable-items :inspect-sexpr-for-hex :inspect-pages-for-hex
    ;; Player & Governor commands
    :found-city :queue-city-build :rush-city-queue :appoint-governor :appoint-general :merge-armies :bestow-stipend :equip-relic :assign-lieutenant
@@ -1650,6 +1651,109 @@
       (push (format nil "~a completed ~a." (city-name c) (d:build-name (d:find-build bid)))
             (camp-dispatch camp)))))
 
+(defun house-min-city-distance (camp hid-a hid-b)
+  "Nearest hex distance between any city of HID-A and any city of HID-B (999 if either has none)."
+  (let ((ca (house-cities camp hid-a))
+        (cb (house-cities camp hid-b))
+        (best 999))
+    (dolist (a ca)
+      (dolist (b cb)
+        (let ((d (w:hex-distance (city-q a) (city-r a) (city-q b) (city-r b))))
+          (when (< d best) (setf best d)))))
+    best))
+
+(defun house-diplomacy-summary (camp hid)
+  "Return (values war-names pact-names) for living houses relative to HID."
+  (let ((wars nil) (pacts nil))
+    (dolist (oh (camp-houses camp))
+      (let ((ohid (house-id oh)))
+        (when (and (not (eql ohid hid)) (house-cities camp ohid))
+          (let ((tr (house-treaty-with camp hid ohid)))
+            (cond
+              ((eq tr :war) (push (house-name oh) wars))
+              ((member tr '(:alliance :trade :vassal)) (push (house-name oh) pacts)))))))
+    (values (nreverse wars) (nreverse pacts))))
+
+(defun run-continental-diplomacy (camp)
+  "Emergent AI-vs-AI continental diplomacy: border wars, peace accords, trade pacts & alliances.
+   At most one headline diplomatic event per 6-turn cycle so Dispatch & Chronicle remain crisp."
+  (let* ((rng (camp-rng camp))
+         (rivals (remove-if (lambda (h)
+                              (or (house-player-p h)
+                                  (null (house-cities camp (house-id h)))
+                                  (some (lambda (other)
+                                          (and (not (eql (house-id other) (house-id h)))
+                                               (eq (house-treaty-with camp (house-id other) (house-id h)) :vassal)))
+                                        (camp-houses camp))))
+                            (camp-houses camp))))
+    (loop for tail on rivals
+          for ha = (car tail) do
+      (dolist (hb (cdr tail))
+        (let* ((ida (house-id ha)) (idb (house-id hb))
+               (tr (house-treaty-with camp ida idb))
+               (ca (house-cities camp ida)) (cb (house-cities camp idb))
+               (ba (count-if (lambda (a) (eq (army-kind a) :banner)) (house-armies camp ida)))
+               (bb (count-if (lambda (a) (eq (army-kind a) :banner)) (house-armies camp idb)))
+               (dist (house-min-city-distance camp ida idb)))
+          (cond
+            ;; 1. Exhaustion or Stalemate Peace Accord (:war -> :peace)
+            ((and (eq tr :war)
+                  (not (some #'city-wonder-p ca))
+                  (not (some #'city-wonder-p cb))
+                  (or (<= (length ca) 1) (<= (length cb) 1)
+                      (zerop ba) (zerop bb) (d:rng-chance rng 18)))
+             (set-treaty camp ida idb :peace)
+             (let ((msg (format nil "CONTINENT WIRE: ~a and ~a signed a Border Peace Accord."
+                                (house-name ha) (house-name hb))))
+               (push msg (camp-dispatch camp))
+               (record-chronicle camp :decree msg))
+             (return-from run-continental-diplomacy :peace))
+            ;; 2. Emergent Frontier Border War (:peace/:trade -> :war)
+            ((and (member tr '(:peace :trade))
+                  (<= dist 13))
+             (let* ((pa (house-military-power camp ida))
+                    (pb (house-military-power camp idb))
+                    (wars-a (count :war (house-treaties ha) :key #'cdr))
+                    (wars-b (count :war (house-treaties hb) :key #'cdr))
+                    (agg (cond
+                           ((and (>= ba 2) (< wars-a 2)
+                                 (or (eq (house-culture-id ha) :steppe-horselords)
+                                     (>= (* pa 100) (* pb 112))))
+                            (cons ha hb))
+                           ((and (>= bb 2) (< wars-b 2)
+                                 (or (eq (house-culture-id hb) :steppe-horselords)
+                                     (>= (* pb 100) (* pa 112))))
+                            (cons hb ha))
+                           (t nil))))
+               (when (and agg
+                          (d:rng-chance rng (if (eq (house-culture-id (car agg)) :steppe-horselords) 32 22)))
+                 (set-treaty camp (house-id (car agg)) (house-id (cdr agg)) :war)
+                 (let ((msg (format nil "CONTINENT WIRE: ~a declared WAR on ~a over frontier commanderies!"
+                                    (house-name (car agg)) (house-name (cdr agg)))))
+                   (push msg (camp-dispatch camp))
+                   (record-chronicle camp :war msg))
+                 (return-from run-continental-diplomacy :war))))
+            ;; 3. Common-Enemy Coalition or Regional Trade/Alliance Accord
+            ((member tr '(:peace :trade))
+             (let ((shared-foe
+                     (some (lambda (third)
+                             (let ((id3 (house-id third)))
+                               (and (not (eql id3 ida)) (not (eql id3 idb))
+                                    (eq (house-treaty-with camp ida id3) :war)
+                                    (eq (house-treaty-with camp idb id3) :war))))
+                           (camp-houses camp))))
+               (when (and (or shared-foe (<= dist 16))
+                          (d:rng-chance rng (if shared-foe 38 22)))
+                 (let ((next-tr (if (eq tr :peace) :trade :alliance)))
+                   (set-treaty camp ida idb next-tr)
+                   (let ((msg (format nil "CONTINENT WIRE: ~a & ~a ~a!"
+                                      (house-name ha) (house-name hb)
+                                      (if (eq next-tr :alliance) "swore a Mutual Alliance" "forged a Trade Pact"))))
+                     (push msg (camp-dispatch camp))
+                     (record-chronicle camp :decree msg))
+                   (return-from run-continental-diplomacy next-tr)))))))))
+    nil))
+
 (defun check-victories (camp)
   (let* ((total-cities (max 1 (length (camp-cities camp))))
          (ph (player-house camp))
@@ -2013,6 +2117,8 @@
     (when (and (not (eq (camp-season camp) :winter)) (eq (camp-omen camp) :early-frost))
       (push "EARLY FROST OMEN: Autumn rivers have frozen solid—armies may cross ice early!" (camp-dispatch camp)))
     ;; Dynamic Rival Peace/Vassal Overtures when outmatched, else periodic Imperial Court Dilemma (every 8 turns)
+    (when (and (>= (camp-turn camp) 10) (= (mod (camp-turn camp) 6) 0))
+      (run-continental-diplomacy camp))
     (when (and (null (camp-dilemma camp))
                (>= (camp-turn camp) 6)
                (= (mod (camp-turn camp) 4) 0))
