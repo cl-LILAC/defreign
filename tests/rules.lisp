@@ -2563,4 +2563,42 @@
                     (= (s:army-morale ban) 84)
                     (= (s:house-lore ph) 55)))))))
 
+;; 164. P261 RotK X Frontier Watchtower Beacon Chain (+8% Def ATK & Foils Forest/Hill Ambush, Watch==Skip exact)
+(let* ((camp (s:make-campaign* :seed 26101 :player-culture :river-bureaucrats))
+       (wm (s:camp-map camp))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (rh (find-if-not #'s:house-player-p (s:camp-houses camp)))
+       (rid (s:house-id rh))
+       (f-hx (loop for hx across (w:wmap-hexes wm)
+                   when (and (eq (w:hex-terrain hx) :forest)
+                             (> (w:hex-q hx) 4) (< (w:hex-q hx) 42)
+                             (> (w:hex-r hx) 4) (< (w:hex-r hx) 26))
+                   return hx)))
+  (let* ((fq (w:hex-q f-hx)) (fr (w:hex-r f-hx))
+         (wt-hx (w:hex-at wm (+ fq 2) fr))
+         (far-q (+ fq 6))
+         (p-ban (find :banner (s:house-armies camp pid) :key #'s:army-kind))
+         (r-ban (find :banner (s:house-armies camp rid) :key #'s:army-kind)))
+    (setf (w:hex-improvement wt-hx) :watchtower
+          (w:hex-owner wt-hx) rid
+          (s:army-q p-ban) fq (s:army-r p-ban) fr
+          (s:army-q r-ban) fq (s:army-r r-ban) fr)
+    (let* ((pg (s:find-officer camp (s:army-general-id p-ban))))
+      (setf (s:officer-gui pg) 85)
+      (let* ((amb-ready (s:army-ambush-ready-p camp p-ban))
+             (bcn-in  (s:hex-watchtower-beacon-p camp rid fq fr))
+             (bcn-out (s:hex-watchtower-beacon-p camp rid far-q fr))
+             (bat-bcn (s::make-clash-battle camp p-ban r-ban nil fq fr))
+             (def-sq-bcn (find :def (b:battle-squads bat-bcn) :key #'b:bsquad-side)))
+        (setf (w:hex-improvement wt-hx) nil)
+        (let* ((bat-raw (s::make-clash-battle camp p-ban r-ban nil fq fr))
+               (def-sq-raw (find :def (b:battle-squads bat-raw) :key #'b:bsquad-side)))
+          (check "Frontier Watchtower Beacon Chain (+8% Def ATK & Foils Ambush Surprise within R3) works cleanly"
+                 (and amb-ready bcn-in (not bcn-out)
+                      (not (b:battle-ambush-p bat-bcn))
+                      (b:battle-ambush-p bat-raw)
+                      def-sq-bcn def-sq-raw
+                      (> (b:bsquad-atk def-sq-bcn) (* 1.07f0 (b:bsquad-atk def-sq-raw))))))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

@@ -29,7 +29,7 @@
    ;; Lookups & queries
    :player-house :find-house :find-city :find-army :find-officer
    :city-at :army-at :house-cities :house-armies :house-officers :house-captives
-   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :army-ambush-ready-p :city-port-blockaded-p :city-trade-winds-bonus :city-road-connected-p :city-road-network-bonus :city-prosperity-tier :city-festival-p :city-counter-spy-strength :city-counter-spy-p :house-has-deposit-p
+   :house-can-embark-river-p :house-can-embark-sea-p :house-supply-range :army-ambush-ready-p :hex-watchtower-beacon-p :city-port-blockaded-p :city-trade-winds-bonus :city-road-connected-p :city-road-network-bonus :city-prosperity-tier :city-festival-p :city-counter-spy-strength :city-counter-spy-p :house-has-deposit-p
    :count-bandit-camps :maybe-spawn-bandit-camp :suppress-bandit-camp :resolve-bandit-raids
    :house-treaty-with :house-diplomacy-summary :house-warlord-personality :run-continental-diplomacy
    :valid-tile-build-p :can-queue-city-build-p :estimate-house-income :house-score :rival-mandate-threat :choose-tactical-formation
@@ -429,6 +429,20 @@ unbesieged Port City during Spring/Summer Trade Winds (+4C/+2L base; +6C/+2L wit
              (not (eq (city-tax-rate c) :heavy)) (city-governor-id c))
     (let ((gov (find-officer camp (city-governor-id c))))
       (and gov (>= (officer-loyalty gov) 85)))))
+
+(defun hex-watchtower-beacon-p (camp house-id q r)
+  "T when HOUSE-ID owns an active :watchtower within 3 hexes of (Q,R) (zero-alloc Beacon Chain aura: +8% Def ATK & foils Ambush)."
+  (declare (optimize (speed 3) (safety 1)))
+  (let ((wm (camp-map camp))
+        (hid (the fixnum house-id)))
+    (declare (type fixnum hid))
+    (block found
+      (w:do-hex-ring-within (hx wm q r 3)
+        (when (eq (w:hex-improvement hx) :watchtower)
+          (let ((ho (w:hex-owner hx)))
+            (when (and ho (= (the fixnum ho) hid))
+              (return-from found t)))))
+      nil)))
 
 (defun city-counter-spy-strength (camp c)
   "Zero-alloc RotK X Imperial Counter-Espionage rating (0..50) for city C:
@@ -3595,10 +3609,11 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                        (append (list inf inf rng)
                                (when (>= (city-wall-level def-c) 2) (list inf))
                                (when (>= (city-pop def-c) 6) (list rng))))))
-         ;; Apply Canon, Lost Archive, Officer Trait, Ambush Surprise & Sworn Brotherhood Oath modifiers deterministically!
+         ;; Apply Canon, Lost Archive, Officer Trait, Ambush Surprise, Watchtower Beacon & Sworn Oath modifiers deterministically!
          (att-oath-p (army-oath-bonus-p camp att-a))
          (def-oath-p (and def-a (army-oath-bonus-p camp def-a)))
-         (ambush-p (and (not def-c) (army-ambush-ready-p camp att-a)))
+         (def-beacon-p (hex-watchtower-beacon-p camp (house-id dh) q r))
+         (ambush-p (and (not def-c) (not def-beacon-p) (army-ambush-ready-p camp att-a)))
          (att-hp-m (* (if (house-has-tech-p ah :blood-bronze-plates) 1.15f0 1.0f0)
                       (if (house-has-tech-p ah :imperial-drills) 1.10f0 1.0f0)
                       (if (eq (house-culture-id ah) :mountain-smiths) 1.06f0 1.0f0)
@@ -3643,6 +3658,7 @@ with a younger officer (Age<=34), passing +4 to the mentor's top stat, +2 to the
                        (if (house-has-deposit-p camp (house-id dh) :horses) 1.08f0 1.0f0)
                        (if (and dg (>= (officer-rank dg) 2)) 1.06f0 1.0f0)
                        (case (officer-veteran-tier dg) (2 1.08f0) (1 1.04f0) (t 1.0f0))
+                       (if def-beacon-p 1.08f0 1.0f0)
                        (if def-oath-p 1.10f0 1.0f0)))
          (att-shock (+ (if (house-has-tech-p ah :eclipsed-banners) 10f0 0f0)
                        (if (house-has-tech-p ah :star-cartography) 4f0 0f0)
