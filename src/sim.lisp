@@ -185,6 +185,7 @@
        (some #'city-port-p (house-cities camp (house-id h)))))
 (defun house-supply-range (camp h)
   (+ 6
+     (if (eq (house-culture-id h) :river-bureaucrats) 1 0)
      (if (house-has-tech-p h :terraced-granaries) 1 0)
      (if (house-has-tech-p h :grand-canals) 2 0)
      (if (house-has-tech-p h :dynastic-highways) 3 0)
@@ -327,11 +328,12 @@
     (d:omen-id picked)))
 
 (defun player-can-forecast-omen-p (camp)
-  "T when the player can forecast next season's Celestial Omen (Bronze Astrolabe tech or Omen-Reader / GUI>=80 Scholar)."
+  "T when the player can forecast next season's Celestial Omen (Marsh Star-Seers heritage, Bronze Astrolabe tech, or Omen-Reader / GUI>=80 Scholar)."
   (let* ((ph (player-house camp))
          (pid (and ph (house-id ph))))
     (and ph
-         (or (house-has-tech-p ph :bronze-astrolabe)
+         (or (eq (house-culture-id ph) :marsh-starseers)
+             (house-has-tech-p ph :bronze-astrolabe)
              (some (lambda (o)
                      (and (null (officer-captive-by o))
                           (or (officer-has-trait-p o :omen-reader)
@@ -577,6 +579,11 @@
             (:vassal   (incf co 14) (incf g 12))))
         (when (and (eq season :autumn) (house-has-tech-p h :crop-rotation)) (setf g (floor (* g 125) 100)))
         (when (eq (camp-omen camp) :jade-rain) (setf g (floor (* g 115) 100)))
+        ;; Cultural Heritage Economic Passives
+        (case (house-culture-id h)
+          (:river-bureaucrats (setf g  (floor (* g  110) 100)))
+          (:mountain-smiths   (setf s  (floor (* s  115) 100)))
+          (:marsh-starseers   (setf lo (floor (* lo 115) 100))))
         (when (house-has-tech-p h :coin-minting) (setf co (floor (* co 120) 100)))
         (when (house-has-tech-p h :imperial-bureaucracy) (setf co (floor (* co 120) 100)))
         (setf co (max 2 (- co (* banners (if (house-has-tech-p h :war-commissariat) 6 8)))))
@@ -1756,12 +1763,17 @@
                          (eq (army-kind ea) :banner)
                          (eq (house-treaty-with camp (house-id h) (army-house-id ea)) :war)
                          (find-if (lambda (p) (and (= (car p) aq) (= (cdr p) ar))) (army-supply-path ea)))
-                (incf (house-grain h) 35)
-                (setf (army-morale ea) (max 20 (- (army-morale ea) 10)))
-                (when (or (house-player-p h) (house-player-p (find-house camp (army-house-id ea))))
-                  (push (format nil "SUPPLY RAID! ~a intercepted ~a's grain wagons (+35 Grain, -10 Morale)!"
-                                (army-name a) (army-name ea))
-                        (camp-dispatch camp)))
+                (let* ((steppe-p (eq (house-culture-id h) :steppe-horselords))
+                       (g-loot (if steppe-p 50 35))
+                       (c-loot (if steppe-p 20 0)))
+                  (incf (house-grain h) g-loot)
+                  (when (plusp c-loot) (incf (house-coin h) c-loot))
+                  (setf (army-morale ea) (max 20 (- (army-morale ea) 10)))
+                  (when (or (house-player-p h) (house-player-p (find-house camp (army-house-id ea))))
+                    (push (format nil "SUPPLY RAID! ~a intercepted ~a's grain wagons (+~d Grain~a, -10 Morale)!"
+                                  (army-name a) (army-name ea) g-loot
+                                  (if (plusp c-loot) (format nil ", +~d Coin" c-loot) ""))
+                          (camp-dispatch camp))))
                 (return)))))))
 
     ;; 3. Multi-Turn Siege Starvation (WARRING enemies only — never Peaceful/Allied relief armies!) + Supply Tethers
@@ -1846,9 +1858,13 @@
             (:trade    (incf co 10))
             (:alliance (incf co 8) (incf lo 4))
             (:vassal   (incf co 14) (incf g 12))))
-        ;; Seasonal & Tech Economy Multipliers + Standing Banner Upkeep
+        ;; Seasonal & Tech Economy Multipliers + Cultural Heritage Passives + Standing Banner Upkeep
         (when (and (eq season :autumn) (house-has-tech-p h :crop-rotation)) (setf g (floor (* g 125) 100)))
         (when (eq (camp-omen camp) :jade-rain) (setf g (floor (* g 115) 100)))
+        (case (house-culture-id h)
+          (:river-bureaucrats (setf g  (floor (* g  110) 100)))
+          (:mountain-smiths   (setf s  (floor (* s  115) 100)))
+          (:marsh-starseers   (setf lo (floor (* lo 115) 100))))
         (when (house-has-tech-p h :coin-minting) (setf co (floor (* co 120) 100)))
         (when (house-has-tech-p h :imperial-bureaucracy) (setf co (floor (* co 120) 100)))
         (let* ((upkeep-per (if (house-has-tech-p h :war-commissariat) 6 8))
