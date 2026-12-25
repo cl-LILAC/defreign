@@ -776,8 +776,8 @@
             (let ((res (s:resolve-dilemma dcamp ch)))
               (unless (and (stringp res) (null (s:camp-dilemma dcamp)))
                 (setf all-ok nil)))))
-        (check "All 10 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
-               (and (= (length s::*court-dilemmas*) 10) all-ok)))
+        (check "All 12 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
+               (and (= (length s::*court-dilemmas*) 12) all-ok)))
 
       ;; 51. P60 Cartographic 48x32 Continent Scroll Map PPM Export
       (let* ((wcamp (s:make-campaign* :seed 20261224))
@@ -1430,5 +1430,28 @@
                 (>= (length (s:officer-traits o2)) 2)
                 (not (eq (first (s:officer-traits o2)) (second (s:officer-traits o2))))
                 (some (lambda (e) (search "ACADEMY LAUREATE!" (fourth e))) (s:camp-chronicle c2))))))
+
+(let* ((camp (s:make-campaign* :seed 14301))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph)))
+  (s:found-city camp (s:army-id (find :settler (s:house-armies camp pid) :key #'s:army-kind)))
+  (setf (s:house-coin ph) 400)
+  (let* ((offs (sort (copy-list (s:house-officers camp pid)) #'> :key #'s:officer-val))
+         (top (first offs))
+         (v0 (s:officer-val top))
+         (d0 (s:officer-duels top))
+         (l0 (s:house-lore ph))
+         (tdil (find :martial-tournament s::*court-dilemmas* :key (lambda (x) (getf x :id))))
+         (sdil (find :court-debate s::*court-dilemmas* :key (lambda (x) (getf x :id)))))
+    (setf (s:camp-dilemma camp) tdil)
+    (let ((r1 (s:resolve-dilemma camp :a)))
+      (setf (s:camp-dilemma camp) sdil)
+      (let ((r2 (s:resolve-dilemma camp :a)))
+        (check "RotK X Imperial Martial Tournament & Scholar Debate elevate stats, forge Sworn Oath & grant +42 Lore"
+               (and (stringp r1) (stringp r2)
+                    (>= (s:officer-val top) (min 99 (+ v0 5)))
+                    (= (s:officer-duels top) (1+ d0))
+                    (not (null (s:officer-oath-ids top)))
+                    (>= (s:house-lore ph) (+ l0 42))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

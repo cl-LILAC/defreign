@@ -921,7 +921,17 @@
      :title "Ambitious Junior Officer Seeks Command"
      :body "A scarred young captain who held the breached river ford asks for formal promotion into your Imperial Court under his own war-banner."
      :opt-a "Promote Young Hero (-50 Coin · Recruit Disciplined Officer w/ :shock-rider)"
-     :opt-b "Uphold Seniority Protocol (+6 Loyalty across ALL Court Officers)")))
+     :opt-b "Uphold Seniority Protocol (+6 Loyalty across ALL Court Officers)")
+    (:id :martial-tournament
+     :title "Grand Imperial Martial Tournament"
+     :body "Your finest commanders petition to raise a vermilion dueling pavilion in the capital courtyard and test their halberds before the Throne."
+     :opt-a "Host Martial Tournament (-65 Coin · Champion +5 VAL/+3 CMD & Sworn Oath!)"
+     :opt-b "Order Garrison Field Drills (+10 Morale across Banners & +30 Grain)")
+    (:id :court-debate
+     :title "Jade Pavilion Scholar Debate"
+     :body "Court philosophers and commandery stewards gather beneath jade lanterns to debate statecraft, astronomy, and the Mandate of Heaven."
+     :opt-a "Convene Scholar Debate (-55 Coin · Top Sage +5 GUI/+4 STW & +42 Lore!)"
+     :opt-b "Commission Imperial Tax Audit (+85 Coin & +25 Stone)")))
 
 (defun roll-court-dilemma (camp)
   (let ((d (d:rng-pick (camp-rng camp) *court-dilemmas*)))
@@ -1036,6 +1046,45 @@
                (dolist (o (house-officers camp pid))
                  (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 6))))
                (setf msg "Upheld Imperial Court seniority (+6 Loyalty across ALL Officers)!"))))
+        (:martial-tournament
+         (let ((offs (sort (copy-list (house-officers camp pid)) #'> :key #'officer-val)))
+           (if (and (eq choice :a) (>= (house-coin ph) 65) offs)
+               (let ((champ (first offs))
+                     (rival (second offs)))
+                 (decf (house-coin ph) 65)
+                 (setf (officer-val champ) (min 99 (+ (officer-val champ) 5))
+                       (officer-cmd champ) (min 99 (+ (officer-cmd champ) 3)))
+                 (incf (officer-duels champ))
+                 (dolist (o offs)
+                   (setf (officer-loyalty o) (min 100 (+ (officer-loyalty o) 6))))
+                 (let ((oath-made (and rival (forge-sworn-oath camp (officer-id champ) (officer-id rival)))))
+                   (setf msg (if oath-made
+                                 (format nil "TOURNAMENT CHAMPION! ~a (+5 VAL/+3 CMD) & ~a forged a Sworn Oath in the pavilion!"
+                                         (officer-name champ) (officer-name rival))
+                                 (format nil "TOURNAMENT CHAMPION! ~a triumphed (+5 VAL, +3 CMD, +6 Court Loyalty)!"
+                                         (officer-name champ))))))
+               (progn
+                 (incf (house-grain ph) 30)
+                 (dolist (a (house-armies camp pid))
+                   (setf (army-morale a) (min 100 (+ (army-morale a) 10))))
+                 (setf msg "Held garrison field drills (+10 Banner Morale & +30 Grain).")))))
+        (:court-debate
+         (let ((sages (sort (copy-list (house-officers camp pid)) #'>
+                            :key (lambda (o) (+ (officer-gui o) (officer-stw o))))))
+           (if (and (eq choice :a) (>= (house-coin ph) 55) sages)
+               (let ((sage (first sages)))
+                 (decf (house-coin ph) 55)
+                 (setf (officer-gui sage) (min 99 (+ (officer-gui sage) 5))
+                       (officer-stw sage) (min 99 (+ (officer-stw sage) 4))
+                       (officer-loyalty sage) (min 100 (+ (officer-loyalty sage) 8)))
+                 (incf (house-lore ph) 42)
+                 (incf (house-tech-progress ph) 42)
+                 (setf msg (format nil "JADE PAVILION DEBATE! ~a (+5 GUI, +4 STW, +8 Loy) illuminated +42 Lore!"
+                                   (officer-name sage))))
+               (progn
+                 (incf (house-coin ph) 85)
+                 (incf (house-stone ph) 25)
+                 (setf msg "Commissioned imperial commandery tax audits (+85 Coin, +25 Stone).")))))
         (:rival-peace-offer
          (let* ((rid (getf dil :rival-id))
                 (rh (and rid (find-house camp rid)))
