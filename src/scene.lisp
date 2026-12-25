@@ -1602,13 +1602,20 @@
            (r:draw-box surf *tex-wood*  145 -128 18 228 8 10 102 74 50)
            (r:draw-box surf *tex-wood*  145  128 18 228 8 10 102 74 50)
            (r:draw-box surf *tex-cloth*  145 -128 28 226 5 4 (first dc) (second dc) (third dc))
-           ;; Twin wooden boarding ramps with dark iron grappling cleats
+           ;; Twin wooden boarding ramps with dark iron grappling cleats & taut grappling-hook ropes!
            (r:draw-box surf *tex-wood* 0 -58 14 78 38 6 154 122 84)
            (r:draw-box surf *tex-wood* 0  58 14 78 38 6 154 122 84)
            (r:draw-box surf *tex-rock* -34 -58 20 8 36 3 78 82 88)
            (r:draw-box surf *tex-rock*  34 -58 20 8 36 3 78 82 88)
            (r:draw-box surf *tex-rock* -34  58 20 8 36 3 78 82 88)
-           (r:draw-box surf *tex-rock*  34  58 20 8 36 3 78 82 88))
+           (r:draw-box surf *tex-rock*  34  58 20 8 36 3 78 82 88)
+           (r:draw-line-3d surf *tex-wood* -44f0 -96f0 24f0 44f0 -88f0 24f0 3.5f0 166 138 94)
+           (r:draw-line-3d surf *tex-wood* -44f0  96f0 24f0 44f0  88f0 24f0 3.5f0 166 138 94)
+           ;; Gilded Bronze Prow Finials & Bow Signal Lanterns on both War-Junks
+           (r:draw-cone surf *tex-rock* -42 128 28 8 18 228 186 92)
+           (r:draw-cone surf *tex-rock*  42 128 28 8 18 228 186 92)
+           (r:sprite surf *tex-mist* -42f0 128f0 46f0 24f0 252 194 86 :mode :add :alpha 165)
+           (r:sprite surf *tex-mist*  42f0 128f0 46f0 24f0 252 194 86 :mode :add :alpha 165))
          ;; Stern Pagoda Deckhouses + Warm Ship Lanterns + Bamboo-Battened Junk Sails & Faction Pennants!
          (r:draw-box surf *tex-wood* -230 -88 18 52 72 34 148 118 84)
          (r:draw-box surf *tex-wood*  230 -88 18 52 72 34 142 114 82)
@@ -1659,16 +1666,42 @@
            (let ((cy (- (mod (+ (* anim-phase 65f0) (* ci 140f0)) 520f0) 260f0))
                  (cx (if (evenp ci) -22f0 22f0)))
              (r:streak surf *tex-mist* cx cy -13f0 cx (+ cy 36f0) -13f0 6f0 2f0 198 234 228 :mode :mix :alpha 115))))
-       ;; Watchtower gatehouse behind left flank
+       ;; Watchtower gatehouse behind left flank + Riverbank War-Banner Braziers on both banks!
        (r:draw-box surf *tex-stone* -320 -130 0 44 120 56 184 176 156)
        (r:with-z-bias (surf -28f0)
-         (r:draw-cone surf *tex-roof* -320 -130 56 46 32 62 68 74)))
+         (r:draw-cone surf *tex-roof* -320 -130 56 46 32 62 68 74))
+       (let ((ac (b:battle-att-color bat)) (dc (b:battle-def-color bat)))
+         (r:draw-box surf *tex-wood* -118 -108 0 6 6 58 112 82 54)
+         (r:draw-box surf *tex-cloth* -106 -108 38 22 4 16 (first ac) (second ac) (third ac))
+         (r:sprite surf *tex-mist* -118f0 -92f0 20f0 24f0 252 174 68 :mode :add :alpha 165)
+         (r:draw-box surf *tex-wood*  118 -108 0 6 6 58 112 82 54)
+         (r:draw-box surf *tex-cloth*  106 -108 38 22 4 16 (first dc) (second dc) (third dc))
+         (r:sprite surf *tex-mist*  118f0 -92f0 20f0 24f0 252 174 68 :mode :add :alpha 165)))
       (:siege
        (r:with-z-bias (surf 1400f0)
          (draw-tiled-quad surf *tex-grass* -480 -300 480 300 0 8 6 gr gg gb :road-band t))
-       ;; Walled Citadel Rampart, Corner Towers, Curved Gatehouse Roof & Destructible Gate
+       ;; Walled Citadel Rampart, Battlement Merlons, Corner Towers, Scaling Ladders & Destructible Gate!
        (r:draw-box surf *tex-stone* 42 -150 0 46 196 68 186 178 158)
        (r:draw-box surf *tex-stone* 42  150 0 46 196 68 186 178 158)
+       ;; Crenellated stone merlons crowning upper ramparts
+       (dotimes (mi 4)
+         (let ((my (+ 96f0 (* (float mi 1f0) 42f0))))
+           (r:draw-box surf *tex-stone* 22 (- my) 68 10 18 12 194 186 166)
+           (r:draw-box surf *tex-stone* 22 my     68 10 18 12 194 186 166)))
+       ;; Twin angled Timber Siege Scaling Ladders leaning against north & south walls
+       (dolist (ly '(-122f0 122f0))
+         (r:draw-line-3d surf *tex-wood* -8f0 (- ly 7f0) 2f0 18f0 (- ly 7f0) 68f0 4f0 138 98 62)
+         (r:draw-line-3d surf *tex-wood* -8f0 (+ ly 7f0) 2f0 18f0 (+ ly 7f0) 68f0 4f0 138 98 62)
+         (dotimes (ri 4)
+           (let* ((u (+ 0.18f0 (* (float ri 1f0) 0.21f0)))
+                  (rx (+ -8f0 (* 26f0 u)))
+                  (rz (+ 2f0 (* 66f0 u))))
+             (r:draw-line-3d surf *tex-wood* rx (- ly 7f0) rz rx (+ ly 7f0) rz 3f0 156 116 74))))
+       ;; Attacker forward timber siege mantlets & assault braziers
+       (r:draw-box surf *tex-wood* -196 -108 0 14 48 26 116 82 52)
+       (r:draw-box surf *tex-wood* -196  108 0 14 48 26 116 82 52)
+       (r:sprite surf *tex-mist* -196f0 -108f0 32f0 26f0 252 162 64 :mode :add :alpha 165)
+       (r:sprite surf *tex-mist* -196f0  108f0 32f0 26f0 252 162 64 :mode :add :alpha 165)
        (r:draw-box surf *tex-stone* 42 -58 0 58 42 94 176 168 150)
        (r:draw-box surf *tex-stone* 42  58 0 58 42 94 176 168 150)
        (r:draw-box surf *tex-wood* 42 0 64 50 96 28 148 122 92)
@@ -1728,9 +1761,11 @@
            (r:draw-box  surf *tex-wood*   205 -126 0 4 4 74 118 88 58)
            (r:draw-box  surf *tex-cloth*  190 (+ -126f0 (- fw)) 48 28 4 20 (first dc) (second dc) (third dc))
            (r:sprite    surf *tex-mist*   205f0 -106f0 26f0 (+ 28f0 (* 4f0 (abs (cos (* anim-phase 7f0))))) 250 184 78 :mode :add :alpha 165)
-           ;; Flank Timber Chevaux-de-Frise Stakes & Ancient Boundary Cairns!
+           ;; Flank Timber Chevaux-de-Frise Stakes, Ceremonial War-Drums & Ancient Boundary Cairns!
            (r:draw-box  surf *tex-wood*  -115  128 0 66 10 14 124 88 56)
            (r:draw-box  surf *tex-wood*   115  128 0 66 10 14 124 88 56)
+           (r:draw-box  surf *tex-cloth* -224  -94 4 14 16 14 184 52 40)
+           (r:draw-box  surf *tex-cloth*  224  -94 4 14 16 14 184 52 40)
            (r:draw-box  surf *tex-stone*   0  -142 0 18 18 36 164 166 156)
            (r:draw-cone surf *tex-roof*    0  -142 36 18 14 68 74 72)
            (case terr
