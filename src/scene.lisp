@@ -258,14 +258,20 @@
               (r:draw-line-3d surf *tex-cloth* x0 y0 rz x1 y1 rz 6f0 250 218 112))))))
     ;; Coastal / River Port Harbor Pier, Moored Cargo Skiff & Tall Waterfront Lighthouse Beacon!
     (when (s:city-port-p c)
-      (r:draw-box surf *tex-wood* (- wx 56f0) (+ wy 32f0) (+ z0 2f0) 26f0 46f0 8f0 132 98 66)
-      ;; Moored merchant barge skiff with cream sail beside pier
-      (r:draw-box surf *tex-wood* (- wx 34f0) (+ wy 56f0) (+ z0 2f0) 24f0 10f0 8f0 116 82 52)
-      (r:draw-box surf *tex-cloth* (- wx 34f0) (+ wy 56f0) (+ z0 10f0) 4f0 12f0 22f0 232 222 194)
-      ;; Tall whitewashed stone lighthouse tower + lacquer cap + warm beacon glow
-      (r:draw-box surf *tex-stone* (- wx 66f0) (+ wy 42f0) (+ z0 8f0) 14f0 14f0 50f0 214 206 186)
-      (r:draw-cone surf *tex-roof* (- wx 66f0) (+ wy 42f0) (+ z0 58f0) 13f0 14f0 168 62 48)
-      (r:sprite surf *tex-mist* (- wx 66f0) (+ wy 42f0) (+ z0 70f0) 38f0 255 206 96 :mode :add :alpha 215))
+      (let ((blk-p (s:city-port-blockaded-p camp c)))
+        (r:draw-box surf *tex-wood* (- wx 56f0) (+ wy 32f0) (+ z0 2f0) 26f0 46f0 8f0 132 98 66)
+        ;; Moored merchant barge skiff with cream sail beside pier
+        (r:draw-box surf *tex-wood* (- wx 34f0) (+ wy 56f0) (+ z0 2f0) 24f0 10f0 8f0 116 82 52)
+        (r:draw-box surf *tex-cloth* (- wx 34f0) (+ wy 56f0) (+ z0 10f0) 4f0 12f0 22f0 232 222 194)
+        ;; Tall whitewashed stone lighthouse tower + lacquer cap + warm beacon (or Crimson Blockade Alarm!)
+        (r:draw-box surf *tex-stone* (- wx 66f0) (+ wy 42f0) (+ z0 8f0) 14f0 14f0 50f0 214 206 186)
+        (r:draw-cone surf *tex-roof* (- wx 66f0) (+ wy 42f0) (+ z0 58f0) 13f0 14f0 168 62 48)
+        (if blk-p
+            (let ((pulse (+ 34f0 (* 8f0 (sin (* anim-phase 6f0))))))
+              ;; Floating timber harbor boom chain & pulsing crimson blockade alarm beacon!
+              (r:draw-line-3d surf *tex-wood* (- wx 72f0) (+ wy 62f0) (+ z0 5f0) (- wx 18f0) (+ wy 68f0) (+ z0 5f0) 6f0 164 68 52)
+              (r:sprite surf *tex-mist* (- wx 66f0) (+ wy 42f0) (+ z0 72f0) pulse 252 68 52 :mode :add :alpha 230))
+            (r:sprite surf *tex-mist* (- wx 66f0) (+ wy 42f0) (+ z0 70f0) 38f0 255 206 96 :mode :add :alpha 215))))
     ;; Besieged City: timber siege mantlets, flanking siege camp pavilions, flickering fire braziers & rising smoke!
     (when (plusp (s:city-besieged-turns c))
       (let ((flk (* 14f0 (sin (+ (* anim-phase 7f0) (* 0.02f0 wx))))))
@@ -445,6 +451,59 @@
            (r:draw-box surf *tex-wood* (+ ax 34f0) (+ ay 22f0) (+ z0 2f0) 22f0 12f0 7f0 86 58 40)
            (r:sprite surf *tex-mist* (+ ax 34f0) (+ ay 22f0) (+ z0 24f0 (* 8f0 (mod anim-phase 2f0)))
                      42f0 232 82 54 :mode :mix :alpha 190)))))))
+
+(defun draw-silk-caravan-pair (surf wm c1 c2 anim-phase seed-f q0 q1 r0 r1)
+  "Zero-alloc helper drawing one golden-canopied Silk Road Merchant Carriage / River Sampan between C1 & C2."
+  (multiple-value-bind (x0 y0) (hex-world-xy (s:city-q c1) (s:city-r c1))
+    (multiple-value-bind (x1 y1) (hex-world-xy (s:city-q c2) (s:city-r c2))
+      (let* ((raw (mod (+ (* anim-phase 0.085f0) seed-f) 2f0))
+             (frac (if (> raw 1f0) (- 2f0 raw) raw))
+             (cx (+ x0 (* (- x1 x0) frac)))
+             (cy (+ y0 (* (- y1 y0) frac))))
+        (multiple-value-bind (hq hr) (world-xy-to-hex wm cx cy)
+          (when (and (<= q0 hq q1) (<= r0 hr r1))
+            (let* ((hx (w:hex-at wm hq hr))
+                   (z0 (hex-top-z hx))
+                   (water-p (member (w:hex-terrain hx) '(:river :sea))))
+              (if water-p
+                  ;; Gold-trimmed Silk River Sampan with crimson awning & warm lantern!
+                  (progn
+                    (r:draw-box surf *tex-wood*  cx cy (+ z0 3f0) 30f0 14f0 7f0 132 94 58)
+                    (r:draw-box surf *tex-cloth* cx cy (+ z0 10f0) 18f0 12f0 9f0 186 58 46)
+                    (r:draw-box surf *tex-cloth* cx cy (+ z0 19f0) 19f0 13f0 3f0 244 206 96)
+                    (r:sprite surf *tex-mist* (+ cx 14f0) cy (+ z0 16f0) 18f0 255 212 98 :mode :add :alpha 190))
+                  ;; Gilded Silk Road Merchant Carriage with brocade canopy & pack ox!
+                  (progn
+                    (r:draw-box surf *tex-wood*  cx cy (+ z0 3f0) 24f0 14f0 8f0 126 88 56)
+                    (r:draw-box surf *tex-cloth* cx cy (+ z0 11f0) 20f0 13f0 11f0 184 56 44)
+                    (r:draw-box surf *tex-cloth* cx cy (+ z0 22f0) 22f0 15f0 3f0 246 210 98)
+                    (r:draw-box surf *tex-wood*  (+ cx 16f0) cy (+ z0 2f0) 10f0 7f0 9f0 112 86 64)
+                    (r:sprite surf *tex-mist* (- cx 10f0) cy (+ z0 24f0) 18f0 255 212 98 :mode :add :alpha 190))))))))))
+
+(defun draw-silk-caravans-3d (surf camp anim-phase q0 q1 r0 r1)
+  "Render zero-alloc living Silk Road Merchant Caravans linking domestic & allied/trading cities."
+  (let* ((wm (s:camp-map camp))
+         (pid (s:house-id (s:player-house camp)))
+         (pcap nil)
+         (idx 0))
+    (dolist (c (s:camp-cities camp))
+      (when (eql (s:city-house-id c) pid)
+        (if (null pcap)
+            (setf pcap c)
+            (progn
+              (draw-silk-caravan-pair surf wm pcap c anim-phase (* 0.37f0 (float idx 1f0)) q0 q1 r0 r1)
+              (incf idx)))))
+    (when pcap
+      (dolist (rh (s:camp-houses camp))
+        (let ((rhid (s:house-id rh)))
+          (when (and (not (eql rhid pid))
+                     (member (s:house-treaty-with camp pid rhid) '(:trade :alliance :vassal)))
+            (let ((rcap nil))
+              (dolist (c (s:camp-cities camp))
+                (when (eql (s:city-house-id c) rhid) (setf rcap c) (return)))
+              (when rcap
+                (draw-silk-caravan-pair surf wm pcap rcap anim-phase (* 0.53f0 (float idx 1f0)) q0 q1 r0 r1)
+                (incf idx)))))))))
 
 (defun draw-seasonal-weather (surf cx cy season anim-phase)
   "Lightweight 3D atmospheric weather particles (spring rain/petals, summer fireflies, autumn leaves, winter snow)."
@@ -953,10 +1012,12 @@
                 (multiple-value-bind (wx wy) (hex-world-xy (s:city-q c) (s:city-r c))
                   (draw-city-3d surf wx wy (hex-top-z (w:hex-at wm (s:city-q c) (s:city-r c))) c camp anim-phase))))
 
-            ;; Visible 3D Grain Supply Caravans (always alive on overland!) & Supply Tether Conduits
+            ;; Visible 3D Grain Supply Caravans & Living Silk Road Merchant Caravans (0 B/frame!)
             (dolist (a (s:camp-armies camp))
               (when (eq (s:army-kind a) :banner)
                 (draw-supply-caravan-3d surf camp a anim-phase q0 q1 r0 r1)))
+            (when (member lens '(:clean :diplomacy))
+              (draw-silk-caravans-3d surf camp anim-phase q0 q1 r0 r1))
             (when (eq lens :supply)
               (let ((pid (s:house-id (s:player-house camp))))
                 (dolist (a (s:camp-armies camp))
