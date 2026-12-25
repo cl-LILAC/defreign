@@ -59,7 +59,7 @@
         (write-le16 buf (+ 44 (* i 2)) s)))))
 
 (defparameter *all-cues*
-  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil))
+  '(:click :found :horn :duel :breach :season :winter :oath :volley :bombard :ritual :victory :revolt :scroll :omen :coin :plunder :blockade :festival :laureate :bandit :bridge :coalition :mentor :seal :granary :treaty :anvil :highway :decree))
 
 (defun synthesize-cue-wav (cue)
   "Synthesize a procedural antiquity SFX cue to 16-bit mono PCM WAV bytes."
@@ -91,7 +91,9 @@
                 (:seal      0.66f0)
                 (:granary   0.52f0)
                 (:treaty    0.58f0)
-                (:anvil     0.50f0)))
+                (:anvil     0.50f0)
+                (:highway   0.46f0)
+                (:decree    0.64f0)))
          (n (round (* dur *sample-rate*)))
          (samples (make-array n :element-type 'single-float :initial-element 0f0))
          (twopi (* 2.0d0 pi))
@@ -336,7 +338,39 @@
                                      (* 0.14d0 (exp (* -14.0d0 (- ti 0.32d0)))
                                         (sin (* twopi 3420.0d0 ti (1+ (* 0.4d0 (sin (* 290.0d0 ti)))))))
                                      0.0d0)))
-                    (* 0.30d0 (+ ring quench)))))))
+                    (* 0.30d0 (+ ring quench))))
+                 (:highway
+                  ;; Imperial Stone Highway Paving: crisp double stone-mason chisel taps + brisk D4->A4 courier horn
+                  (let* ((tap1 (* 0.42d0 (exp (* -48.0d0 ti))
+                                  (+ (sin (* twopi 920.0d0 ti)) (* 0.5d0 (sin (* twopi 1640.0d0 ti))))))
+                         (tap2 (if (> ti 0.12d0)
+                                   (let ((t2 (- ti 0.12d0)))
+                                     (* 0.42d0 (exp (* -46.0d0 t2))
+                                        (+ (sin (* twopi 1040.0d0 t2)) (* 0.5d0 (sin (* twopi 1820.0d0 t2))))))
+                                   0.0d0))
+                         (horn (if (> ti 0.18d0)
+                                   (let* ((th (- ti 0.18d0))
+                                          (hf (if (< th 0.12d0) 293.7d0 440.0d0))
+                                          (he (* (min 1.0d0 (* th 40.0d0)) (exp (* -5.5d0 th)))))
+                                     (* 0.32d0 he (+ (sin (* twopi hf th))
+                                                     (* 0.35d0 (sin (* twopi (* 2.0d0 hf) th))))))
+                                   0.0d0)))
+                    (* 0.30d0 (+ tap1 tap2 horn))))
+                 (:decree
+                  ;; Grand Imperial Census & Court Edict: deep resonant ceremonial bronze gong + gilded C5->G5 chime
+                  (let* ((gong (* 0.50d0 (min 1.0d0 (* ti 55.0d0)) (exp (* -3.2d0 ti))
+                                  (+ (sin (* twopi 146.8d0 ti))
+                                     (* 0.45d0 (sin (* twopi 293.7d0 ti)))
+                                     (* 0.25d0 (sin (* twopi 466.2d0 ti))))))
+                         (chime (if (> ti 0.18d0)
+                                    (let* ((tc (- ti 0.18d0))
+                                           (cf (if (< tc 0.18d0) 523.3d0 784.0d0))
+                                           (lt (if (< tc 0.18d0) tc (- tc 0.18d0)))
+                                           (ce (* (min 1.0d0 (* lt 120.0d0)) (exp (* -7.5d0 lt)))))
+                                      (* 0.32d0 ce (+ (sin (* twopi cf lt))
+                                                      (* 0.30d0 (sin (* twopi (* 2.0d0 cf) lt))))))
+                                    0.0d0)))
+                    (* 0.28d0 (+ gong chime)))))))
         (setf (aref samples i) (float val 1f0))))
     (encode-pcm16-wav samples)))
 

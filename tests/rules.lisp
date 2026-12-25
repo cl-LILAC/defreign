@@ -776,8 +776,8 @@
             (let ((res (s:resolve-dilemma dcamp ch)))
               (unless (and (stringp res) (null (s:camp-dilemma dcamp)))
                 (setf all-ok nil)))))
-        (check "All 18 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
-               (and (= (length s::*court-dilemmas*) 18) all-ok)))
+        (check "All 20 Imperial Court Dilemmas resolve cleanly (:A and :B) into Dynasty Chronicle"
+               (and (= (length s::*court-dilemmas*) 20) all-ok)))
 
       ;; 51. P60 Cartographic 48x32 Continent Scroll Map PPM Export
       (let* ((wcamp (s:make-campaign* :seed 20261224))
@@ -1953,5 +1953,29 @@
                     (= (s:camp-census-cd reloaded) 11)
                     (some (lambda (e) (and (eq (third e) :decree) (search "GRAND CENSUS" (fourth e))))
                           (s:camp-chronicle camp))))))))
+
+;; 142. P196 Lost Imperial Library & Repentant Outlaw Chieftain Dilemmas (20 total)
+(let* ((camp (s:make-campaign* :seed 19601))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (ban (find :banner (s:house-armies camp pid) :key #'s:army-kind))
+       (ldil (find :imperial-library s::*court-dilemmas* :key (lambda (x) (getf x :id))))
+       (adil (find :outlaw-amnesty s::*court-dilemmas* :key (lambda (x) (getf x :id)))))
+  (setf (s:house-coin ph) 250 (s:house-grain ph) 200 (s:army-morale ban) 80)
+  (let* ((l0 (s:house-lore ph))
+         (o0 (length (s:house-officers camp pid))))
+    (setf (s:camp-dilemma camp) ldil)
+    (s:resolve-dilemma camp :a)
+    (let ((l1 (s:house-lore ph)))
+      (setf (s:camp-dilemma camp) adil)
+      (s:resolve-dilemma camp :a)
+      (let* ((offs (s:house-officers camp pid))
+             (o1 (length offs))
+             (chief (find-if (lambda (o) (>= (s:officer-val o) 85)) offs)))
+        (check "Lost Imperial Library (+50 Lore) & Outlaw Amnesty (VAL 85+ Chieftain, +10 Morale) resolve cleanly"
+               (and (= (- l1 l0) 50)
+                    (= o1 (1+ o0))
+                    chief
+                    (= (s:army-morale ban) 90)))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
