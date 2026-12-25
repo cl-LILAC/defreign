@@ -361,6 +361,11 @@
                                           (eq (w:hex-ruin-state hx) :unexcavated))
                                  (return-from bot-mono hx)))
                              nil))
+                 (bandit-hx (block bot-bandit
+                              (w:do-hex-ring-within (hx wm (s:army-q a) (s:army-r a) 7)
+                                (when (eq (w:hex-improvement hx) :bandit-camp)
+                                  (return-from bot-bandit hx)))
+                              nil))
                  (rcity (car (sort (copy-list (remove-if (lambda (c) (eql (s:city-house-id c) pid)) (s:camp-cities camp)))
                                    #'< :key (lambda (c) (w:hex-distance (s:army-q a) (s:army-r a) (s:city-q c) (s:city-r c)))))))
             (cond
@@ -368,6 +373,7 @@
               ((and wonder-threat (>= (length (s:army-squads a)) 3))
                (s:order-army-march camp (s:army-id a) (s:city-q wonder-threat) (s:city-r wonder-threat)))
               (threat-city   (s:order-army-march camp (s:army-id a) (s:city-q threat-city) (s:city-r threat-city)))
+              (bandit-hx     (s:order-army-march camp (s:army-id a) (w:hex-q bandit-hx) (w:hex-r bandit-hx)))
               (monolith      (s:order-army-march camp (s:army-id a) (w:hex-q monolith) (w:hex-r monolith)))
               ((and rcity (>= (length (s:army-squads a)) 3))
                (s:order-army-march camp (s:army-id a) (s:city-q rcity) (s:city-r rcity))))))))))

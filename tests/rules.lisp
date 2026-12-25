@@ -1485,4 +1485,42 @@
                   (eql (s:officer-house-id gov2) pid)
                   (logtest (ash 1 pid) (w:hex-explored (w:hex-at (s:camp-map camp) (s:city-q rc2) (s:city-r rc2)))))))))
 
+(let* ((camp (s:make-campaign* :seed 15101))
+       (ph (s:player-house camp))
+       (pid (s:house-id ph))
+       (cap (s:found-city camp (s:army-id (find :settler (s:house-armies camp pid) :key #'s:army-kind))))
+       (banner (find :banner (s:house-armies camp pid) :key #'s:army-kind))
+       (bhx (s:maybe-spawn-bandit-camp camp :force t))
+       (tmp "/tmp/defreign-p151-bandit.sexp"))
+  ;; Verify v2 Save/Load persists active Bandit Camp
+  (s:save-campaign camp tmp)
+  (let* ((reloaded (s:load-campaign tmp))
+         (rhx (and bhx (w:hex-at (s:camp-map reloaded) (w:hex-q bhx) (w:hex-r bhx)))))
+    ;; Place bandit camp within 2 hexes of player capital and move banner off capital to test raiding
+    (let* ((wm (s:camp-map camp))
+           (near-hx (block find-near
+                      (w:do-hex-ring-within (hx wm (s:city-q cap) (s:city-r cap) 2)
+                        (when (and (not (and (= (w:hex-q hx) (s:city-q cap)) (= (w:hex-r hx) (s:city-r cap))))
+                                   (member (w:hex-terrain hx) '(:plain :forest :hill)))
+                          (return-from find-near hx))))))
+      (when near-hx
+        (setf (w:hex-improvement near-hx) :bandit-camp
+              (s:army-q banner) (max 0 (- (s:city-q cap) 4)))
+        (let ((g0 (s:house-grain ph)) (c0 (s:house-coin ph)))
+          (s:resolve-bandit-raids camp)
+          (let ((g-after-raid (s:house-grain ph)) (c-after-raid (s:house-coin ph))
+                (l0 (s:house-lore ph))
+                (gen (s:find-officer camp (s:army-general-id banner)))
+                (w0 (s:officer-wins (s:find-officer camp (s:army-general-id banner)))))
+            (s:suppress-bandit-camp camp banner near-hx)
+            (check "Frontier Bandit Camp spawns, persists in v2 save, raids ungarrisoned cities & pays +95C/+50G/+15L/+1Win bounty"
+                   (and bhx rhx (eq (w:hex-improvement rhx) :bandit-camp)
+                        (= g-after-raid (- g0 8))
+                        (= c-after-raid (- c0 6))
+                        (null (w:hex-improvement near-hx))
+                        (= (s:house-coin ph) (+ c-after-raid 95))
+                        (= (s:house-grain ph) (+ g-after-raid 50))
+                        (= (s:house-lore ph) (+ l0 15))
+                        (= (s:officer-wins gen) (1+ w0))))))))))
+
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
