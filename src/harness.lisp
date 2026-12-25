@@ -225,7 +225,8 @@
          (cities (s:house-cities camp pid))
          (armies (s:house-armies camp pid))
          (market-traded 0)
-         (banquets-hosted 0))
+         (banquets-hosted 0)
+        (saps-dug 0))
     ;; 1. Found Capital / Frontier Cities with any Settler Expedition
     (dolist (a (copy-list armies))
       (when (eq (s:army-kind a) :settler)
@@ -456,6 +457,12 @@
                          (s:camp-cities camp)))))
       (dolist (a (s:house-armies camp pid))
         (when (eq (s:army-kind a) :banner)
+          ;; Tactical Siege Breaching Sap when standing adjacent to a hostile walled city!
+          (when (and (>= (s:house-coin ph) 95) (>= (s:house-stone ph) 55))
+            (let ((sap-c (s:adjacent-hostile-walled-city camp a)))
+              (when (and sap-c (< (s:city-besieged-turns sap-c) 3))
+                (when (s:dig-siege-sap camp (s:army-id a))
+                  (incf saps-dug)))))
           ;; Veteran Banner Armory Refit when >= 2 outdated squads can upgrade to unlocked Era II-IV arms!
           (when (and (>= (s:house-coin ph) 120) (>= (s:house-stone ph) 65)
                      (>= (s:banner-refit-count camp (s:army-id a)) 2))
@@ -493,7 +500,7 @@
               (monolith      (s:order-army-march camp (s:army-id a) (w:hex-q monolith) (w:hex-r monolith)))
               ((and rcity (>= (length (s:army-squads a)) 3))
                (s:order-army-march camp (s:army-id a) (s:city-q rcity) (s:city-r rcity))))))))
-    (values market-traded banquets-hosted)))
+    (values market-traded banquets-hosted saps-dug)))
 
 (defun campaign-summary-plist (camp)
   (let* ((ph (s:player-house camp))
@@ -518,11 +525,12 @@
   "Play up to MAX-TURNS autonomously and return detailed pacing & balance telemetry."
   (let* ((camp (s:make-campaign* :seed seed :player-culture player-culture))
          (t0 (get-internal-real-time))
-         (battles 0) (ambushes 0) (first-clash nil) (first-archive nil) (rumors 0) (revolts 0) (supply-cuts 0) (oaths 0) (market-trades 0) (banquets 0))
+         (battles 0) (ambushes 0) (first-clash nil) (first-archive nil) (rumors 0) (revolts 0) (supply-cuts 0) (oaths 0) (market-trades 0) (banquets 0) (saps 0) (rallies 0))
     (loop while (and (null (s:camp-victory camp)) (< (s:camp-turn camp) max-turns)) do
-      (multiple-value-bind (mt bq) (bot-step-player camp)
+      (multiple-value-bind (mt bq sp) (bot-step-player camp)
         (incf market-trades mt)
-        (incf banquets bq))
+        (incf banquets bq)
+        (incf saps sp))
       (s:end-turn-wego camp)
       ;; Resolve any player pending clashes immediately via deterministic skip (with smart War Council counter-formation!)
       (dolist (cl (copy-list (s:camp-pending-clashes camp)))
@@ -538,7 +546,10 @@
                                                         :default-formation (b:battle-att-formation bat))))
               (unless (eq smart-f (b:battle-att-formation bat))
                 (b:set-battle-formation bat :att smart-f)))))
-        (s:apply-battle-outcome camp cl))
+        (s:apply-battle-outcome camp cl)
+        (let ((bat (s:clash-battle cl)))
+          (when (or (b:battle-att-rally-fired bat) (b:battle-def-rally-fired bat))
+            (incf rallies))))
       (dolist (msg (s:camp-dispatch camp))
         (when (and (simple-string-p msg) (> (length msg) 6))
           (let ((c0 (schar msg 0))
@@ -580,6 +591,8 @@
                     :oaths oaths
                     :market-trades market-trades
                     :banquets banquets
+                    :saps saps
+                    :rallies rallies
                     :road-net-cities road-net
                     :metropolises metropolises
                     :masteries masteries
@@ -608,7 +621,7 @@
         (tot-turns 0) (tot-battles 0) (rows nil))
     (format t "~&=== DEFREIGN 4-Culture Matrix (~d seeds x 4 cultures, max ~d turns) ===~%" count max-turns)
     (dolist (cul '(:river-bureaucrats :steppe-horselords :mountain-smiths :marsh-starseers))
-      (let ((m 0) (h 0) (a 0) (sc 0) (df 0) (tsum 0) (bsum 0) (ambsum 0) (osum 0) (msum 0) (bqsum 0) (rnsum 0) (mtsum 0) (mstsum 0) (vsum 0) (ksum 0) (empsum 0))
+      (let ((m 0) (h 0) (a 0) (sc 0) (df 0) (tsum 0) (bsum 0) (ambsum 0) (osum 0) (msum 0) (bqsum 0) (sapsum 0) (ralsum 0) (rnsum 0) (mtsum 0) (mstsum 0) (vsum 0) (ksum 0) (empsum 0))
         (dotimes (i count)
           (let* ((seed (+ 7000 (* i 37)))
                  (res (run-bot-campaign :seed seed :player-culture cul :max-turns max-turns)))
@@ -618,6 +631,8 @@
             (incf osum (or (getf res :oaths) 0))
             (incf msum (or (getf res :market-trades) 0))
             (incf bqsum (or (getf res :banquets) 0))
+            (incf sapsum (or (getf res :saps) 0))
+            (incf ralsum (or (getf res :rallies) 0))
             (incf rnsum (or (getf res :road-net-cities) 0))
             (incf mtsum (or (getf res :metropolises) 0))
             (incf mstsum (or (getf res :masteries) 0))
@@ -634,10 +649,10 @@
               (t (incf df)))))
         (let ((win-pct (floor (* 100 (+ m h a sc)) (max 1 count)))
               (avg-t (/ (float tsum 1.0) (float (max 1 count) 1.0))))
-          (format t "  ~18a | Win=~3d% (~2dM ~2dH ~2dA ~2dS ~2dD) | AvgT=~5,1f | B=~5d | Mtr=~3d | Mst=~3d | Bnq=~3d | Net=~3d | Vet=~3d~%"
-                  cul win-pct m h a sc df avg-t bsum mtsum mstsum bqsum rnsum vsum)
+          (format t "  ~18a | Win=~3d% (~2dM ~2dH ~2dA ~2dS ~2dD) | AvgT=~5,1f | B=~5d | Mtr=~3d | Mst=~3d | Sap=~3d | Ral=~3d~%"
+                  cul win-pct m h a sc df avg-t bsum mtsum mstsum sapsum ralsum)
           (push (list :culture cul :win-pct win-pct :mandate m :hegemony h :ascendancy a :score sc :defeat df
-                      :avg-turns avg-t :battles bsum :ambushes ambsum :banquets bqsum :road-net-cities rnsum
+                      :avg-turns avg-t :battles bsum :ambushes ambsum :banquets bqsum :saps sapsum :rallies ralsum :road-net-cities rnsum
                       :metropolises mtsum :masteries mstsum :emperors empsum
                       :oaths osum :market-trades msum :veterans vsum :kinships ksum)
                 rows))))
