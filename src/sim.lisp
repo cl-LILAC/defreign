@@ -9,7 +9,7 @@
    :officer :officer-id :officer-name :officer-house-id :officer-age :officer-max-age
    :officer-cmd :officer-val :officer-gui :officer-stw :officer-loyalty :officer-ambition
    :officer-traits :officer-relic :officer-city-id :officer-army-id :officer-captive-by :officer-bust-seed
-   :officer-wins :officer-duels :officer-sieges
+   :officer-wins :officer-duels :officer-sieges :officer-epithet
    :predict-governor-build :governor-trait-perk-summary :army-combat-power :house-military-power :house-has-tech-p
    :city :city-id :city-name :city-house-id :city-q :city-r :city-pop :city-wall-level
    :city-granary-p :city-academy-p :city-port-p :city-wonder-p :city-wonder-turns
@@ -1370,6 +1370,23 @@
                          (if found-relic (d:relic-name found-relic) "Bronze Seal"))))
         (push msg (camp-dispatch camp))
         (record-chronicle camp :archive msg)))))
+
+(defun officer-epithet (o)
+  "Derive a classic antiquity honor epithet from an officer's real career honors and attributes."
+  (cond
+    ((officer-captive-by o) "Prisoner of War")
+    ((>= (officer-duels o) 3) "Peerless Blade")
+    ((>= (officer-sieges o) 2) "Wall-Breaker")
+    ((>= (officer-wins o) 5) "Grand Marshal")
+    ((>= (officer-wins o) 2) "Tiger General")
+    ((>= (officer-duels o) 1) "Duelist Champion")
+    ((and (officer-city-id o) (>= (officer-stw o) 84)) "Grand Chancellor")
+    ((>= (officer-gui o) 84) "Imperial Star-Seer")
+    ((>= (officer-age o) 56) "Elder Statesman")
+    ((>= (officer-val o) 84) "Fierce Vanguard")
+    ((officer-city-id o) "Commandery Governor")
+    ((officer-army-id o) "Banner Commander")
+    (t "Court Retainer")))
 
 (defun officer-has-trait-p (o trait)
   (and o (member trait (officer-traits o)) t))
