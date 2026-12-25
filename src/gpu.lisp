@@ -79,6 +79,8 @@ void main() {
 
   float tex = 1.0;
   float alpha = v_col.a;
+  float warmth = clamp((u_fog_r - u_fog_b) * 2.4, -0.35, 0.45);
+  float specBoost = 0.0;
 
   if (tid == 0) {
     // Mineral earth / grass with painterly sumi-ink hex contour, zenith lift & gentle drifting cloud-shadow dapple
@@ -104,26 +106,29 @@ void main() {
     float n = hash21(vec2(floor((puv.x + mod(row, 2.0) * 8.0) / 16.0), row));
     tex = (sy || sx) ? 0.60 : (0.90 + n * 0.17);
   } else if (tid == 3) {
-    // Animated celadon river & sea water with coastal shoreline foam & warm sunlit sparkles
+    // Animated celadon river & sea water with coastal shoreline foam & seasonal sun/moon glints
     float w1 = sin(puv.x * 0.30 + u_time * 2.4) * 0.08;
     float w2 = cos(puv.y * 0.24 - u_time * 1.7 + puv.x * 0.10) * 0.06;
     float rdist = length((v_uv.xy - 32.0) / 30.0);
     float foam = (rdist > 0.84 && sin(puv.x * 0.5 + puv.y * 0.4 + u_time * 2.0) > -0.15) ? 0.24 : 0.0;
-    float glint = (mod(puv.x + puv.y * 2.0 + floor(u_time * 4.5), 16.0) < 1.0) ? 0.18 : 0.0;
+    float glint = (mod(puv.x + puv.y * 2.0 + floor(u_time * 4.5), 16.0) < 1.0) ? 0.20 : 0.0;
     tex = 0.94 + w1 + w2 + foam + glint;
+    specBoost = glint * 0.55;
   } else if (tid == 4) {
-    // Crystalline frozen winter river ice with subtle moving frost glint
+    // Crystalline frozen winter river ice with subtle moving frost-crystal glint
     bool crack = (mod(puv.x + puv.y, 19.0) < 1.0) || (mod(puv.x - puv.y * 2.0 + 64.0, 23.0) < 1.0);
-    float shimmer = (mod(puv.x * 2.0 - puv.y + floor(u_time * 3.0), 29.0) < 1.0) ? 0.14 : 0.0;
+    float shimmer = (mod(puv.x * 2.0 - puv.y + floor(u_time * 3.0), 29.0) < 1.0) ? 0.16 : 0.0;
     tex = (crack ? 1.26 : (0.96 + hash21(floor(puv * 0.25)) * 0.09)) + shimmer;
+    specBoost = shimmer * 0.60;
   } else if (tid == 5) {
     // Cedar timber planks
     bool seam = mod(puv.y, 6.0) < 1.0;
     tex = seam ? 0.70 : (0.94 + hash21(vec2(floor(puv.x * 0.2), floor(puv.y / 6.0))) * 0.13);
   } else if (tid == 6) {
-    // Woven lacquer cloth + gold trim edge
+    // Woven lacquer silk cloth + gold trim edge + subtle animated brocade fold sheen
     bool border = (puv.x < 4.0 || puv.x > 59.0 || puv.y < 4.0 || puv.y > 59.0);
-    tex = border ? 1.20 : (0.96 + ((mod(puv.x + puv.y, 4.0) < 2.0) ? 0.04 : -0.04));
+    float fold = 0.045 * sin(puv.x * 0.22 + u_time * 3.2);
+    tex = border ? 1.22 : (0.96 + fold + ((mod(puv.x + puv.y, 4.0) < 2.0) ? 0.04 : -0.04));
   } else if (tid == 7) {
     // Soft low-poly ink-celadon mist & warm additive lantern/torch halo
     float dist = length(v_uv.xy - vec2(32.0)) / 30.0;
@@ -143,11 +148,12 @@ void main() {
     float crack = (mod(puv.x * 0.7 + puv.y, 12.0) < 1.0) ? 0.70 : 1.0;
     tex = (0.78 + strata * 0.30) * ridge * crack;
   } else if (tid == 10) {
-    // Scalloped dark glazed ceramic curved roof tiles with sunlit ridge glints
+    // Scalloped dark glazed ceramic curved roof tiles with seasonal glaze ridge sheen
     bool rib = mod(puv.x, 6.0) < 1.5;
     bool tier = mod(puv.y, 8.0) < 1.5;
-    float eave = (puv.y > 54.0 || puv.y < 6.0) ? 1.18 : 1.0;
-    tex = (tier ? 0.70 : (rib ? 1.16 : 0.88)) * eave;
+    float eave = (puv.y > 54.0 || puv.y < 6.0) ? 1.20 : 1.0;
+    tex = (tier ? 0.70 : (rib ? 1.18 : 0.88)) * eave;
+    specBoost = (rib && puv.y < 24.0) ? 0.09 : 0.0;
   } else if (tid == 11) {
     // Ink-brush pine & autumn foliage clusters with sunlit top crown
     float c1 = hash21(floor(puv * 0.35));
@@ -162,12 +168,19 @@ void main() {
     tex = (0.88 + n * 0.14 + tuft) * blade;
   }
 
-  vec3 lit = clamp(v_col.rgb * tex, 0.0, 1.0);
-  // Subtle warm golden-parchment horizon glow in distant valley fog
+  // Seasonal dynamic ambient tint: warm golden-hour cast in Summer/Autumn, crisp porcelain-moon cast in Winter
+  vec3 seasonGrade = (warmth >= 0.0)
+    ? vec3(1.0 + 0.09 * warmth, 1.0 + 0.03 * warmth, 1.0 - 0.08 * warmth)
+    : vec3(1.0 + 0.05 * warmth, 1.0 - 0.01 * warmth, 1.0 - 0.10 * warmth);
+  vec3 sheenCol = (warmth >= 0.0) ? vec3(1.0, 0.93, 0.76) : vec3(0.84, 0.94, 1.0);
+  vec3 lit = clamp(v_col.rgb * tex * ((mode == 2) ? vec3(1.0) : seasonGrade) + sheenCol * specBoost, 0.0, 1.0);
+
+  // Subtle seasonal horizon glow in distant valley fog (warm amber-parchment vs cool winter silver)
   float skyH = clamp(gl_FragCoord.y / 450.0, 0.0, 1.0);
-  vec3 fogCol = mix(vec3(u_fog_r, u_fog_g, u_fog_b),
-                    vec3(min(1.0, u_fog_r + 0.07), min(1.0, u_fog_g + 0.05), u_fog_b * 0.94),
-                    skyH * 0.55);
+  vec3 horTint = (warmth >= 0.0)
+    ? vec3(min(1.0, u_fog_r + 0.09), min(1.0, u_fog_g + 0.05), u_fog_b * 0.92)
+    : vec3(min(1.0, u_fog_r + 0.03), min(1.0, u_fog_g + 0.06), min(1.0, u_fog_b + 0.09));
+  vec3 fogCol = mix(vec3(u_fog_r, u_fog_g, u_fog_b), horTint, skyH * 0.58);
   vec3 col = (mode == 2) ? (lit * (1.0 - v_fog)) : mix(lit, fogCol, v_fog);
   // Ultra-subtle early-PS2 sumi-ink corner lens framing (6% max edge falloff)
   vec2 vn = (gl_FragCoord.xy / vec2(800.0, 450.0)) - vec2(0.5);
@@ -188,7 +201,11 @@ void main() {
   (prog 0 :type fixnum)
   (ssbo 0 :type fixnum)
   (vao  0 :type fixnum)
-  (fbo  0 :type fixnum))
+  (fbo  0 :type fixnum)
+  (clear-vec (vector 0f0 0f0 0f0 1f0))
+  (uniforms  (list (list "u_fog_r" :float 0f0)
+                   (list "u_fog_g" :float 0f0)
+                   (list "u_fog_b" :float 0f0))))
 
 (defun make-gpu-ctx* (w h &key (max-tris 20000))
   "Create a persistent GLisp EGL pipeline, VBO/SSBO, VAO mesh, and WxH FBO target."
@@ -239,15 +256,22 @@ void main() {
       ;; Upload only the active slice of sorted-verts via byte-size? egl-upload-ssbo uploads full vector,
       ;; so upload a zero-alloc displaced slice or subseq? Keep a reusable upload helper!
       ;; Wait: uploading the full vector (~4MB) is ~0.3ms on Strix Halo unified memory, OR we can keep max-tris=16000 (~2MB).
-      (funcall upload-fn (gpu-ctx-ssbo ctx) (r:surface-sorted-verts surf))
-      (funcall draw-fn (gpu-ctx-prog ctx) (gpu-ctx-vao ctx) (gpu-ctx-fbo ctx)
-               vcount 1
-               :mode :triangles
-               :time (float time 1f0)
-               :clear (vector (aref clr 0) (aref clr 1) (aref clr 2) 1f0)
-               :blend :alpha
-               :uniforms (list (list "u_fog_r" :float (/ (aref fog 0) 255f0))
-                               (list "u_fog_g" :float (/ (aref fog 1) 255f0))
-                               (list "u_fog_b" :float (/ (aref fog 2) 255f0))))
-      (funcall read-fn (gpu-ctx-fbo ctx) sap stride :format :bgra-premul)
-      t)))
+      (let ((cv (gpu-ctx-clear-vec ctx))
+            (uf (gpu-ctx-uniforms ctx)))
+        (setf (aref cv 0) (aref clr 0)
+              (aref cv 1) (aref clr 1)
+              (aref cv 2) (aref clr 2)
+              (aref cv 3) 1f0
+              (third (first uf))  (/ (aref fog 0) 255f0)
+              (third (second uf)) (/ (aref fog 1) 255f0)
+              (third (third uf))  (/ (aref fog 2) 255f0))
+        (funcall upload-fn (gpu-ctx-ssbo ctx) (r:surface-sorted-verts surf))
+        (funcall draw-fn (gpu-ctx-prog ctx) (gpu-ctx-vao ctx) (gpu-ctx-fbo ctx)
+                 vcount 1
+                 :mode :triangles
+                 :time (float time 1f0)
+                 :clear cv
+                 :blend :alpha
+                 :uniforms uf)
+        (funcall read-fn (gpu-ctx-fbo ctx) sap stride :format :bgra-premul)
+        t))))
