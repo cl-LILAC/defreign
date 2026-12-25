@@ -24,6 +24,8 @@
 
 (defparameter *lenses* #(:clean :supply :loyalty :yields :fog))
 (defparameter *tile-builds* #(:terraced-farm :river-port :iron-mine :stone-road :watchtower :frontier-fort))
+(defparameter *city-builds* #(:granary :academy :citadel-walls :settler-expedition
+                              :levy-infantry :levy-ranged :levy-cavalry :levy-siege :levy-ritualist :grand-wonder))
 (defconstant +vp-w+ 800)
 (defconstant +vp-h+ 450)
 (defconstant +bust-w+ 144)
@@ -58,6 +60,8 @@
    (march-from-id :initform nil :accessor march-from-id)
    (place-city-id :initform nil :accessor place-city-id)
    (place-build-idx :initform 0 :accessor place-build-idx)
+   (build-city-id :initform nil :accessor build-city-id)
+   (build-idx   :initform 0 :accessor build-idx)
    (wego-anim   :initform 0f0 :accessor wego-anim)
    (anim-phase  :initform 0f0 :accessor anim-phase)
    (status-line :initform "Turn 1 Spring: WASD/L-Stick glides camera freely; A/Space founds Capital; L Radial; R Lenses." :accessor status-line)
@@ -238,14 +242,17 @@
              (cons "Inspect Formation (X)" (lambda () (setf (view-mode v) :inspect)))
              (cons "End Turn (WeGo)"      (lambda () (trigger-wego-turn v)))))
       ((and ct (eql (s:city-house-id ct) pid))
-       (list (cons "Place Tile Build..."  (lambda ()
+       (list (cons "City Build Queue..."  (lambda ()
+                                            (setf (build-city-id v) (s:city-id ct)
+                                                  (build-idx v) 0
+                                                  (view-mode v) :city-build
+                                                  (status-line v) (format nil "City Build Queue for ~a: [W/S] Select, [A] Queue, [X] Undo." (s:city-name ct)))))
+             (cons "Place Tile Build..."  (lambda ()
                                             (setf (place-city-id v) (s:city-id ct)
                                                   (place-build-idx v) 0
                                                   (view-mode v) :place-tile
                                                   (dirty-3d v) t
                                                   (status-line v) "Direct Tile Placement: glide to a glowing jade hex, [Q/E] build type, [A] confirm.")))
-             (cons "Queue Settler Exp."   (lambda () (s:queue-city-build camp (s:city-id ct) :settler-expedition) (setf (status-line v) "Queued Settler Expedition.")))
-             (cons "Levy Infantry Squad"  (lambda () (s:queue-city-build camp (s:city-id ct) :levy-infantry) (setf (status-line v) "Queued Infantry Squad.")))
              (cons "Cycle Gov. Mandate"   (lambda ()
                                             (let* ((ids (mapcar #'d:mandate-id d:*mandates*))
                                                    (nxt (nth (mod (1+ (or (position (s:city-mandate ct) ids) 0)) (length ids)) ids)))
@@ -257,7 +264,8 @@
              (cons "Recruit Officer (-80C)" (lambda ()
                                               (if (s:recruit-regional-officer camp (s:city-id ct))
                                                   (setf (status-line v) (format nil "Recruited new officer at ~a!" (s:city-name ct)))
-                                                  (setf (status-line v) "Need 80 Coin to recruit a regional officer."))))))
+                                                  (setf (status-line v) "Need 80 Coin to recruit a regional officer."))))
+             (cons "Inspect Mandate (X)"  (lambda () (setf (view-mode v) :inspect)))))
       (t
        (list (cons "Cycle Supply Lens"    (lambda () (setf (lens-idx v) 1)))
              (cons "Cycle Loyalty Lens"   (lambda () (setf (lens-idx v) 2)))
@@ -579,7 +587,7 @@
                    (incf ry 20))))
              (put c (+ bx 24) ry +muted+ "No relics recovered yet. Send Banner Armies to glowing Ancient Monoliths.")))
         (2 ;; MORTAL COURT & CAPTIVES
-         (put c (+ bx 18) ry +jade+ "Mortal Court · [A] Stipend/Recruit · [L] Assign Lt · [X] Equip Relic/Ransom · [R] Execute")
+         (put c (+ bx 18) ry +jade+ "Mortal Court · [A] Stipend · [G] Appoint Gov · [L] Assign Lt · [X] Relic/Ransom · [R] Execute")
          (incf ry 28)
          (if (null items)
              (put c (+ bx 22) ry +muted+ "No officers in court.")
@@ -642,8 +650,9 @@
                (put c (+ cx-card 16) (+ cy-card 186) +muted+
                     (format nil "Relic: ~a"
                             (if (s:officer-relic sel-o) (d:relic-name (d:find-relic (s:officer-relic sel-o))) "None")))
-               (put c (+ cx-card 16) (+ cy-card 214) +jade+ "[A] Stipend (+16 Loy, 60C)")
-               (put c (+ cx-card 16) (+ cy-card 236) +jade+ "[L] Assign Lt (+1/6 Banner)")))))
+               (put c (+ cx-card 16) (+ cy-card 210) +jade+ "[A] Stipend (+16 Loy, 60C)")
+               (put c (+ cx-card 16) (+ cy-card 230) +jade+ "[G] Appoint Governor")
+               (put c (+ cx-card 16) (+ cy-card 248) +jade+ "[L] Assign Lt (+1/6 Banner)")))))
         (3 ;; DIPLOMACY (LEAN CIV II TREATIES)
          (put c (+ bx 18) ry +jade+ "Procedural Cultural Rival Houses · [A] Cycle Treaty (Peace/Trade/Alliance/War) · [X] Toggle War/Peace")
          (incf ry 30)
@@ -676,7 +685,7 @@
            (paint-bar c (+ bx 460) (+ ry 2) 220 12 (min 100 (floor (* 100 arch-done) 5)) +jade+) (incf ry 22)
            (put c (+ bx 22) ry +ink+ (format nil "4. Era Cap Score: Turn ~d / 160 (Year ~d of 40)" (s:camp-turn camp) (s:camp-year camp)))
            (paint-bar c (+ bx 460) (+ ry 2) 220 12 (min 100 (floor (* 100 (s:camp-turn camp)) 160)) +ok+) (incf ry 30)
-           (put c (+ bx 18) ry +jade+ "Commandery Cities · [A/Space] Glide 3D Camera to City:") (incf ry 24)
+           (put c (+ bx 18) ry +jade+ "Commandery Cities · [A] Glide Camera to City · [X] Open City Build Queue:") (incf ry 24)
            (if (null items)
                (put c (+ bx 22) ry +muted+ "No cities founded yet — press A on your Settler Expedition!")
                (loop for ct in items for i from 0
@@ -797,6 +806,41 @@
   (let ((camp (camp v)))
     (case (view-mode v)
       (:radial (paint-radial-wheel v c x y w h))
+      (:city-build
+       (let* ((ct (and (build-city-id v) (s:find-city camp (build-city-id v))))
+              (bw (min (- w 52) 840)) (bh (min (- h 108) 432))
+              (bx (+ x (floor (- w bw) 2))) (by (+ y (floor (- h bh) 2)))
+              (sel (mod (build-idx v) (length *city-builds*)))
+              (ry (+ by 52)))
+         (lacquer-box c bx by bw bh #x0e1413f6)
+         (canvas-fill-rect c (+ bx 4) (+ by 4) (- bw 8) 3 +gold+)
+         (put c (+ bx 18) (+ by 14) +gold+
+              (format nil "CITY BUILD QUEUE · ~a (Pop ~d · Wall Lv.~d · Prod ~d/turn)"
+                      (if ct (s:city-name ct) "City") (if ct (s:city-pop ct) 0)
+                      (if ct (s:city-wall-level ct) 1) (if ct (+ 14 (* 2 (s:city-pop ct))) 16)))
+         (canvas-fill-rect c (+ bx 16) (+ by 38) (- bw 32) 1 +inner+)
+         (when ct
+           (loop for bid across *city-builds* for i from 0
+                 for bd = (d:find-build bid)
+                 for is-sel = (= i sel) do
+             (multiple-value-bind (ok reason) (s:can-queue-city-build-p camp (s:city-id ct) bid)
+               (when is-sel (canvas-fill-rect c (+ bx 14) (- ry 3) (- bw 28) 24 #x243430ff))
+               (put c (+ bx 20) ry (cond ((not ok) +muted+) (is-sel +gold+) (t +ink+))
+                    (format nil "~a~22a ~3dP  ~a"
+                            (if is-sel "> " "  ") (d:build-name bd) (d:build-cost bd)
+                            (if ok (d:build-summary bd) (format nil "[~a]" reason))))
+               (incf ry 27)))
+           ;; Active Queue Strip at bottom
+           (canvas-fill-rect c (+ bx 16) (+ by bh -92) (- bw 32) 1 +inner+)
+           (put c (+ bx 20) (+ by bh -82) +jade+
+                (if (s:city-queue ct)
+                    (format nil "ACTIVE QUEUE (~d): ~{~a~^ -> ~}"
+                            (length (s:city-queue ct))
+                            (mapcar (lambda (q) (d:build-name (d:find-build (car q))))
+                                    (subseq (s:city-queue ct) 0 (min 4 (length (s:city-queue ct))))))
+                    "ACTIVE QUEUE: (Empty — Governor will auto-queue under current Mandate)")))
+         (put c (+ bx 20) (+ by bh -34) +gold+
+              "[W/S] Select   ·   [A / Space] Add to Queue   ·   [X] Undo Last   ·   [B / Esc] Close")))
       (:inspect
        (let* ((pages (s:inspect-pages-for-hex camp (cur-q v) (cur-r v)))
               (np (max 1 (length pages)))
@@ -1129,7 +1173,7 @@
                     for idx from 0
                     do (put c (+ tx 16) (+ ty 8 (* idx 20))
                             (if (or (search "DUEL" ln) (search "shatters" ln)) +gold+ +jade+) ln)))))
-        (unless (member (view-mode v) '(:clash-prompt :dilemma :dispatch :inspect :help :victory :ledger))
+        (unless (member (view-mode v) '(:clash-prompt :dilemma :dispatch :inspect :help :victory :ledger :city-build))
           (let ((dw (min 340 (floor (* w 34) 100))))
             (paint-side-drawer v c (- (+ x w) dw 10) (+ y 52) dw (- h 106)))))
 
@@ -1346,7 +1390,25 @@
                  (let* ((cur-tr (s:house-treaty-with camp pid (s:house-id cur)))
                         (nxt (if (eq cur-tr :war) :peace :war)))
                    (s:set-treaty camp pid (s:house-id cur) nxt)
-                   (setf (status-line v) (format nil "~a with ~a!" (if (eq nxt :war) "Declared WAR" "Signed PEACE") (s:house-name cur))))))))
+                   (setf (status-line v) (format nil "~a with ~a!" (if (eq nxt :war) "Declared WAR" "Signed PEACE") (s:house-name cur)))))
+                (4
+                 (setf (build-city-id v) (s:city-id cur)
+                       (build-idx v) 0
+                       (view-mode v) :city-build
+                       (status-line v) (format nil "Opened City Build Queue for ~a." (s:city-name cur)))))))
+           (:gov
+            (when (and (= tab 2) cur (null (s:officer-captive-by cur)))
+              (let* ((my-cities (s:house-cities camp pid))
+                     (cur-c (s:city-at camp (cur-q v) (cur-r v)))
+                     (target (or (and cur-c (eql (s:city-house-id cur-c) pid)
+                                      (not (eql (s:city-governor-id cur-c) (s:officer-id cur))) cur-c)
+                                 (find-if (lambda (ct) (null (s:city-governor-id ct))) my-cities)
+                                 (find-if (lambda (ct) (not (eql (s:city-governor-id ct) (s:officer-id cur)))) my-cities))))
+                (if (and target (s:appoint-governor camp (s:city-id target) (s:officer-id cur) (s:city-mandate target)))
+                    (progn (au:play-sfx :found)
+                           (setf (status-line v) (format nil "Appointed ~a as Governor of ~a!"
+                                                         (s:officer-name cur) (s:city-name target))))
+                    (setf (status-line v) "Cannot appoint Governor (need another city or non-General officer).")))))
            (:rt
             (when (and (= tab 2) cur (s:officer-captive-by cur))
               (s:resolve-captive camp (s:officer-id cur) :execute)
@@ -1371,6 +1433,27 @@
            (:a (let ((fn (cdr (nth (radial-idx v) acts))))
                  (setf (view-mode v) :overland (dirty-3d v) t)
                  (when fn (funcall fn)))))))
+      (:city-build
+       (let* ((ct (and (build-city-id v) (s:find-city camp (build-city-id v))))
+              (n (length *city-builds*)))
+         (case act
+           (:b (setf (view-mode v) :overland (build-city-id v) nil))
+           ((:up :left :lb) (setf (build-idx v) (mod (+ (build-idx v) (1- n)) n)))
+           ((:down :right :rb) (setf (build-idx v) (mod (1+ (build-idx v)) n)))
+           (:a
+            (when ct
+              (let ((bid (aref *city-builds* (mod (build-idx v) n))))
+                (multiple-value-bind (ok reason) (s:can-queue-city-build-p camp (s:city-id ct) bid)
+                  (if ok
+                      (progn (s:queue-city-build camp (s:city-id ct) bid)
+                             (au:play-sfx :found)
+                             (setf (status-line v) (format nil "Queued ~a in ~a!" (d:build-name (d:find-build bid)) (s:city-name ct))))
+                      (setf (status-line v) (format nil "Cannot queue: ~a." reason)))))))
+           (:x
+            (when (and ct (s:city-queue ct))
+              (setf (s:city-queue ct) (butlast (s:city-queue ct)))
+              (au:play-sfx :click)
+              (setf (status-line v) (format nil "Removed last queued item in ~a." (s:city-name ct))))))))
       (:place-tile
        (case act
          (:b (setf (view-mode v) :overland (place-city-id v) nil (dirty-3d v) t
@@ -1472,6 +1555,7 @@
       (91 :orbit-l) (93 :orbit-r) (45 :tilt-d) (61 :tilt-u)
       (122 :zoom-in) (99 :zoom-out)
       (104 :help) (63 :help)
+      (103 :gov)
       (109 :mute) (118 :snap) (#xffc2 :save) (#xffc6 :load))))
 
 (defun continuous-camera-key-p (act)

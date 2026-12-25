@@ -226,6 +226,19 @@
       (check "assign-lieutenant slots Court Officer into Banner Army Lieutenant slot cleanly"
              (and (s:assign-lieutenant camp (s:army-id ban) (s:officer-id lt))
                   (or (eql (s:army-lt1-id ban) (s:officer-id lt))
-                      (eql (s:army-lt2-id ban) (s:officer-id lt))))))))
+                      (eql (s:army-lt2-id ban) (s:officer-id lt)))))))
+
+  ;; 19. P8 City Build Queue Validation & Clean Governor Reassignment
+  (let* ((cap (first (s:house-cities camp (s:house-id ph))))
+         (rec (and cap (s:recruit-regional-officer camp (s:city-id cap)))))
+    (when (and cap rec)
+      (let ((old-gov (s:city-governor-id cap)))
+        (check "appoint-governor cleanly swaps city Governor & clears outgoing officer-city-id"
+               (and (s:appoint-governor camp (s:city-id cap) (s:officer-id rec) :frontier-fortress)
+                    (eql (s:city-governor-id cap) (s:officer-id rec))
+                    (or (null old-gov) (null (s:officer-city-id (s:find-officer camp old-gov)))))))
+      (check "can-queue-city-build-p allows Levy Infantry and gates Mandate Grand Wonder on tech"
+             (and (s:can-queue-city-build-p camp (s:city-id cap) :levy-infantry)
+                  (not (s:can-queue-city-build-p camp (s:city-id cap) :grand-wonder)))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)
