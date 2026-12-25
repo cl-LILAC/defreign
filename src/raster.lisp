@@ -614,6 +614,212 @@
       (corner s fx3 fy3 fz3 0f0 63.9f0 fr fg fb))
     (%polygon s tex mode alpha bias)))
 
+(declaim (inline %emit-solid-quad-gpu %emit-solid-tri-gpu))
+(defun %emit-solid-quad-gpu (s tex x0 y0 d0 x1 y1 d1 x2 y2 d2 x3 y3 d3 r g b)
+  "Direct view-space -> GPU VBO fast-path for uniform-color :solid quads (bypasses surface-in traffic!)."
+  (declare (type surface s) (type texture tex)
+           (type f x0 y0 d0 x1 y1 d1 x2 y2 d2 x3 y3 d3)
+           (type fixnum r g b)
+           (optimize speed (safety 0)))
+  (let* ((fog (surface-fog s))
+         (fstart (aref fog 3)) (finv (aref fog 5)))
+    (declare (type floats fog) (type f fstart finv))
+    (if (and (surface-gpu-mode-p s) (> d0 +near+) (> d1 +near+) (> d2 +near+) (> d3 +near+))
+        (let* ((focal (surface-focal s)) (cx (surface-half-w s)) (cy (surface-centre s))
+               (fw (surface-fw s)) (fh (surface-fh s))
+               (inv-w (surface-inv-w s)) (inv-h (surface-inv-h s))
+               (snap-p (surface-snap-p s))
+               (s0 (/ focal d0)) (s1 (/ focal d1)) (s2 (/ focal d2)) (s3 (/ focal d3))
+               (rsx0 (max -20000f0 (min 20000f0 (+ cx (* x0 s0)))))
+               (rsy0 (max -20000f0 (min 20000f0 (- cy (* y0 s0)))))
+               (rsx1 (max -20000f0 (min 20000f0 (+ cx (* x1 s1)))))
+               (rsy1 (max -20000f0 (min 20000f0 (- cy (* y1 s1)))))
+               (rsx2 (max -20000f0 (min 20000f0 (+ cx (* x2 s2)))))
+               (rsy2 (max -20000f0 (min 20000f0 (- cy (* y2 s2)))))
+               (rsx3 (max -20000f0 (min 20000f0 (+ cx (* x3 s3)))))
+               (rsy3 (max -20000f0 (min 20000f0 (- cy (* y3 s3)))))
+               (sx0 (if snap-p (float (the (signed-byte 32) (truncate (the (single-float -20001f0 20001f0) (if (>= rsx0 0f0) (+ rsx0 0.5f0) (- rsx0 0.5f0))))) 1f0) rsx0))
+               (sy0 (if snap-p (float (the (signed-byte 32) (truncate (the (single-float -20001f0 20001f0) (if (>= rsy0 0f0) (+ rsy0 0.5f0) (- rsy0 0.5f0))))) 1f0) rsy0))
+               (sx1 (if snap-p (float (the (signed-byte 32) (truncate (the (single-float -20001f0 20001f0) (if (>= rsx1 0f0) (+ rsx1 0.5f0) (- rsx1 0.5f0))))) 1f0) rsx1))
+               (sy1 (if snap-p (float (the (signed-byte 32) (truncate (the (single-float -20001f0 20001f0) (if (>= rsy1 0f0) (+ rsy1 0.5f0) (- rsy1 0.5f0))))) 1f0) rsy1))
+               (sx2 (if snap-p (float (the (signed-byte 32) (truncate (the (single-float -20001f0 20001f0) (if (>= rsx2 0f0) (+ rsx2 0.5f0) (- rsx2 0.5f0))))) 1f0) rsx2))
+               (sy2 (if snap-p (float (the (signed-byte 32) (truncate (the (single-float -20001f0 20001f0) (if (>= rsy2 0f0) (+ rsy2 0.5f0) (- rsy2 0.5f0))))) 1f0) rsy2))
+               (sx3 (if snap-p (float (the (signed-byte 32) (truncate (the (single-float -20001f0 20001f0) (if (>= rsx3 0f0) (+ rsx3 0.5f0) (- rsx3 0.5f0))))) 1f0) rsx3))
+               (sy3 (if snap-p (float (the (signed-byte 32) (truncate (the (single-float -20001f0 20001f0) (if (>= rsy3 0f0) (+ rsy3 0.5f0) (- rsy3 0.5f0))))) 1f0) rsy3))
+               (min-x (min sx0 sx1 sx2 sx3)) (max-x (max sx0 sx1 sx2 sx3))
+               (min-y (min sy0 sy1 sy2 sy3)) (max-y (max sy0 sy1 sy2 sy3)))
+          (declare (type f focal cx cy fw fh inv-w inv-h s0 s1 s2 s3
+                         rsx0 rsy0 rsx1 rsy1 rsx2 rsy2 rsx3 rsy3
+                         sx0 sy0 sx1 sy1 sx2 sy2 sx3 sy3 min-x max-x min-y max-y))
+          (unless (or (< max-x 0f0) (> min-x fw) (< max-y 0f0) (> min-y fh))
+            (let* ((nx0 (- (* sx0 inv-w) 1f0)) (ny0 (- 1f0 (* sy0 inv-h)))
+                   (nx1 (- (* sx1 inv-w) 1f0)) (ny1 (- 1f0 (* sy1 inv-h)))
+                   (nx2 (- (* sx2 inv-w) 1f0)) (ny2 (- 1f0 (* sy2 inv-h)))
+                   (nx3 (- (* sx3 inv-w) 1f0)) (ny3 (- 1f0 (* sy3 inv-h)))
+                   (rf (* (float r 1f0) 0.003921569f0))
+                   (gf (* (float g 1f0) 0.003921569f0))
+                   (bf (* (float b 1f0) 0.003921569f0))
+                   (f0 (* (max 0f0 (min 256f0 (* (- d0 fstart) finv))) 0.00390625f0))
+                   (f1 (* (max 0f0 (min 256f0 (* (- d1 fstart) finv))) 0.00390625f0))
+                   (f2 (* (max 0f0 (min 256f0 (* (- d2 fstart) finv))) 0.00390625f0))
+                   (f3 (* (max 0f0 (min 256f0 (* (- d3 fstart) finv))) 0.00390625f0))
+                   (idx (surface-tri-count s))
+                   (inside-p (and (>= min-x 0f0) (<= max-x fw) (>= min-y 0f0) (<= max-y fh)))
+                   (tv (the floats (surface-tri-verts s)))
+                   (tk (the (simple-array (unsigned-byte 16) (*)) (surface-tri-keys s)))
+                   (tf (float (texture-id tex) 1f0))
+                   (zb (surface-z-bias s)))
+              (declare (type f nx0 ny0 nx1 ny1 nx2 ny2 nx3 ny3 rf gf bf f0 f1 f2 f3 tf zb)
+                       (type fixnum idx))
+              ;; Triangle 0: (0, 1, 2)
+              (when (and (< idx +gpu-max-tris+)
+                         (or inside-p
+                             (not (or (< (max nx0 nx1 nx2) -1f0) (> (min nx0 nx1 nx2) 1f0)
+                                      (< (max ny0 ny1 ny2) -1f0) (> (min ny0 ny1 ny2) 1f0)))))
+                (let* ((base (* idx 36))
+                       (cz (+ (* 0.33333334f0 (+ d0 d1 d2)) zb))
+                       (qk (max 0 (min 65535 (the (signed-byte 32) (truncate (the (single-float -1f8 1f8) (* (+ cz 200f0) 12f0))))))))
+                  (declare (type fixnum base) (type (integer 0 65535) qk) (type f cz))
+                  (setf (aref tk idx) (- 65535 qk)
+                        (aref tv (+ base 0))  nx0 (aref tv (+ base 1))  ny0 (aref tv (+ base 2))  d0
+                        (aref tv (+ base 3))  f0  (aref tv (+ base 4))  rf  (aref tv (+ base 5))  gf
+                        (aref tv (+ base 6))  bf  (aref tv (+ base 7))  1f0 (aref tv (+ base 8))  0f0
+                        (aref tv (+ base 9))  0f0 (aref tv (+ base 10)) tf  (aref tv (+ base 11)) 0f0
+                        (aref tv (+ base 12)) nx1 (aref tv (+ base 13)) ny1 (aref tv (+ base 14)) d1
+                        (aref tv (+ base 15)) f1  (aref tv (+ base 16)) rf  (aref tv (+ base 17)) gf
+                        (aref tv (+ base 18)) bf  (aref tv (+ base 19)) 1f0 (aref tv (+ base 20)) 63.9f0
+                        (aref tv (+ base 21)) 0f0 (aref tv (+ base 22)) tf  (aref tv (+ base 23)) 0f0
+                        (aref tv (+ base 24)) nx2 (aref tv (+ base 25)) ny2 (aref tv (+ base 26)) d2
+                        (aref tv (+ base 27)) f2  (aref tv (+ base 28)) rf  (aref tv (+ base 29)) gf
+                        (aref tv (+ base 30)) bf  (aref tv (+ base 31)) 1f0 (aref tv (+ base 32)) 63.9f0
+                        (aref tv (+ base 33)) 63.9f0 (aref tv (+ base 34)) tf (aref tv (+ base 35)) 0f0)
+                  (incf idx)))
+              ;; Triangle 1: (0, 2, 3)
+              (when (and (< idx +gpu-max-tris+)
+                         (or inside-p
+                             (not (or (< (max nx0 nx2 nx3) -1f0) (> (min nx0 nx2 nx3) 1f0)
+                                      (< (max ny0 ny2 ny3) -1f0) (> (min ny0 ny2 ny3) 1f0)))))
+                (let* ((base (* idx 36))
+                       (cz (+ (* 0.33333334f0 (+ d0 d2 d3)) zb))
+                       (qk (max 0 (min 65535 (the (signed-byte 32) (truncate (the (single-float -1f8 1f8) (* (+ cz 200f0) 12f0))))))))
+                  (declare (type fixnum base) (type (integer 0 65535) qk) (type f cz))
+                  (setf (aref tk idx) (- 65535 qk)
+                        (aref tv (+ base 0))  nx0 (aref tv (+ base 1))  ny0 (aref tv (+ base 2))  d0
+                        (aref tv (+ base 3))  f0  (aref tv (+ base 4))  rf  (aref tv (+ base 5))  gf
+                        (aref tv (+ base 6))  bf  (aref tv (+ base 7))  1f0 (aref tv (+ base 8))  0f0
+                        (aref tv (+ base 9))  0f0 (aref tv (+ base 10)) tf  (aref tv (+ base 11)) 0f0
+                        (aref tv (+ base 12)) nx2 (aref tv (+ base 13)) ny2 (aref tv (+ base 14)) d2
+                        (aref tv (+ base 15)) f2  (aref tv (+ base 16)) rf  (aref tv (+ base 17)) gf
+                        (aref tv (+ base 18)) bf  (aref tv (+ base 19)) 1f0 (aref tv (+ base 20)) 63.9f0
+                        (aref tv (+ base 21)) 63.9f0 (aref tv (+ base 22)) tf (aref tv (+ base 23)) 0f0
+                        (aref tv (+ base 24)) nx3 (aref tv (+ base 25)) ny3 (aref tv (+ base 26)) d3
+                        (aref tv (+ base 27)) f3  (aref tv (+ base 28)) rf  (aref tv (+ base 29)) gf
+                        (aref tv (+ base 30)) bf  (aref tv (+ base 31)) 1f0 (aref tv (+ base 32)) 0f0
+                        (aref tv (+ base 33)) 63.9f0 (aref tv (+ base 34)) tf (aref tv (+ base 35)) 0f0)
+                  (incf idx)))
+              (setf (surface-tri-count s) idx))))
+        ;; Fallback for near-plane clipped quads or software rasterizer mode
+        (let ((in (surface-in s))
+              (fr (float r 1f0)) (fg (float g 1f0)) (fb (float b 1f0)))
+          (declare (type floats in) (type f fr fg fb))
+          (setf (aref in 0) x0  (aref in 1) y0  (aref in 2) d0
+                (aref in 3) 0f0 (aref in 4) 0f0 (aref in 5) fr (aref in 6) fg (aref in 7) fb
+                (aref in 8) (max 0f0 (min 256f0 (* (- d0 fstart) finv)))
+                (aref in 9) x1  (aref in 10) y1 (aref in 11) d1
+                (aref in 12) 63.9f0 (aref in 13) 0f0 (aref in 14) fr (aref in 15) fg (aref in 16) fb
+                (aref in 17) (max 0f0 (min 256f0 (* (- d1 fstart) finv)))
+                (aref in 18) x2 (aref in 19) y2 (aref in 20) d2
+                (aref in 21) 63.9f0 (aref in 22) 63.9f0 (aref in 23) fr (aref in 24) fg (aref in 25) fb
+                (aref in 26) (max 0f0 (min 256f0 (* (- d2 fstart) finv)))
+                (aref in 27) x3 (aref in 28) y3 (aref in 29) d3
+                (aref in 30) 0f0 (aref in 31) 63.9f0 (aref in 32) fr (aref in 33) fg (aref in 34) fb
+                (aref in 35) (max 0f0 (min 256f0 (* (- d3 fstart) finv)))
+                (surface-count s) 4)
+          (%polygon s tex :solid 256 0)))))
+
+(defun %emit-solid-tri-gpu (s tex x0 y0 d0 x1 y1 d1 x2 y2 d2 r g b r2 g2 b2)
+  "Direct view-space -> GPU VBO fast-path for cone triangles (bypasses surface-in traffic!)."
+  (declare (type surface s) (type texture tex)
+           (type f x0 y0 d0 x1 y1 d1 x2 y2 d2)
+           (type fixnum r g b r2 g2 b2)
+           (optimize speed (safety 0)))
+  (let* ((fog (surface-fog s))
+         (fstart (aref fog 3)) (finv (aref fog 5)))
+    (declare (type floats fog) (type f fstart finv))
+    (if (and (surface-gpu-mode-p s) (> d0 +near+) (> d1 +near+) (> d2 +near+))
+        (let* ((focal (surface-focal s)) (cx (surface-half-w s)) (cy (surface-centre s))
+               (fw (surface-fw s)) (fh (surface-fh s))
+               (inv-w (surface-inv-w s)) (inv-h (surface-inv-h s))
+               (snap-p (surface-snap-p s))
+               (s0 (/ focal d0)) (s1 (/ focal d1)) (s2 (/ focal d2))
+               (rsx0 (max -20000f0 (min 20000f0 (+ cx (* x0 s0)))))
+               (rsy0 (max -20000f0 (min 20000f0 (- cy (* y0 s0)))))
+               (rsx1 (max -20000f0 (min 20000f0 (+ cx (* x1 s1)))))
+               (rsy1 (max -20000f0 (min 20000f0 (- cy (* y1 s1)))))
+               (rsx2 (max -20000f0 (min 20000f0 (+ cx (* x2 s2)))))
+               (rsy2 (max -20000f0 (min 20000f0 (- cy (* y2 s2)))))
+               (sx0 (if snap-p (float (the (signed-byte 32) (truncate (the (single-float -20001f0 20001f0) (if (>= rsx0 0f0) (+ rsx0 0.5f0) (- rsx0 0.5f0))))) 1f0) rsx0))
+               (sy0 (if snap-p (float (the (signed-byte 32) (truncate (the (single-float -20001f0 20001f0) (if (>= rsy0 0f0) (+ rsy0 0.5f0) (- rsy0 0.5f0))))) 1f0) rsy0))
+               (sx1 (if snap-p (float (the (signed-byte 32) (truncate (the (single-float -20001f0 20001f0) (if (>= rsx1 0f0) (+ rsx1 0.5f0) (- rsx1 0.5f0))))) 1f0) rsx1))
+               (sy1 (if snap-p (float (the (signed-byte 32) (truncate (the (single-float -20001f0 20001f0) (if (>= rsy1 0f0) (+ rsy1 0.5f0) (- rsy1 0.5f0))))) 1f0) rsy1))
+               (sx2 (if snap-p (float (the (signed-byte 32) (truncate (the (single-float -20001f0 20001f0) (if (>= rsx2 0f0) (+ rsx2 0.5f0) (- rsx2 0.5f0))))) 1f0) rsx2))
+               (sy2 (if snap-p (float (the (signed-byte 32) (truncate (the (single-float -20001f0 20001f0) (if (>= rsy2 0f0) (+ rsy2 0.5f0) (- rsy2 0.5f0))))) 1f0) rsy2)))
+          (declare (type f focal cx cy fw fh inv-w inv-h s0 s1 s2 rsx0 rsy0 rsx1 rsy1 rsx2 rsy2 sx0 sy0 sx1 sy1 sx2 sy2))
+          (unless (or (< (max sx0 sx1 sx2) 0f0) (> (min sx0 sx1 sx2) fw)
+                      (< (max sy0 sy1 sy2) 0f0) (> (min sy0 sy1 sy2) fh))
+            (let ((idx (surface-tri-count s)))
+              (declare (type fixnum idx))
+              (when (< idx +gpu-max-tris+)
+                (let* ((base (* idx 36))
+                       (tv (the floats (surface-tri-verts s)))
+                       (tk (the (simple-array (unsigned-byte 16) (*)) (surface-tri-keys s)))
+                       (nx0 (- (* sx0 inv-w) 1f0)) (ny0 (- 1f0 (* sy0 inv-h)))
+                       (nx1 (- (* sx1 inv-w) 1f0)) (ny1 (- 1f0 (* sy1 inv-h)))
+                       (nx2 (- (* sx2 inv-w) 1f0)) (ny2 (- 1f0 (* sy2 inv-h)))
+                       (rf (* (float r 1f0) 0.003921569f0))
+                       (gf (* (float g 1f0) 0.003921569f0))
+                       (bf (* (float b 1f0) 0.003921569f0))
+                       (r2f (* (float r2 1f0) 0.003921569f0))
+                       (g2f (* (float g2 1f0) 0.003921569f0))
+                       (b2f (* (float b2 1f0) 0.003921569f0))
+                       (f0 (* (max 0f0 (min 256f0 (* (- d0 fstart) finv))) 0.00390625f0))
+                       (f1 (* (max 0f0 (min 256f0 (* (- d1 fstart) finv))) 0.00390625f0))
+                       (f2 (* (max 0f0 (min 256f0 (* (- d2 fstart) finv))) 0.00390625f0))
+                       (tf (float (texture-id tex) 1f0))
+                       (cz (+ (* 0.33333334f0 (+ d0 d1 d2)) (surface-z-bias s)))
+                       (qk (max 0 (min 65535 (the (signed-byte 32) (truncate (the (single-float -1f8 1f8) (* (+ cz 200f0) 12f0))))))))
+                  (declare (type fixnum base) (type (integer 0 65535) qk)
+                           (type f nx0 ny0 nx1 ny1 nx2 ny2 rf gf bf r2f g2f b2f f0 f1 f2 tf cz))
+                  (setf (aref tk idx) (- 65535 qk)
+                        (aref tv (+ base 0))  nx0 (aref tv (+ base 1))  ny0 (aref tv (+ base 2))  d0
+                        (aref tv (+ base 3))  f0  (aref tv (+ base 4))  rf  (aref tv (+ base 5))  gf
+                        (aref tv (+ base 6))  bf  (aref tv (+ base 7))  1f0 (aref tv (+ base 8))  0f0
+                        (aref tv (+ base 9))  63.9f0 (aref tv (+ base 10)) tf (aref tv (+ base 11)) 0f0
+                        (aref tv (+ base 12)) nx1 (aref tv (+ base 13)) ny1 (aref tv (+ base 14)) d1
+                        (aref tv (+ base 15)) f1  (aref tv (+ base 16)) rf  (aref tv (+ base 17)) gf
+                        (aref tv (+ base 18)) bf  (aref tv (+ base 19)) 1f0 (aref tv (+ base 20)) 63.9f0
+                        (aref tv (+ base 21)) 63.9f0 (aref tv (+ base 22)) tf (aref tv (+ base 23)) 0f0
+                        (aref tv (+ base 24)) nx2 (aref tv (+ base 25)) ny2 (aref tv (+ base 26)) d2
+                        (aref tv (+ base 27)) f2  (aref tv (+ base 28)) r2f (aref tv (+ base 29)) g2f
+                        (aref tv (+ base 30)) b2f (aref tv (+ base 31)) 1f0 (aref tv (+ base 32)) 32f0
+                        (aref tv (+ base 33)) 0f0 (aref tv (+ base 34)) tf  (aref tv (+ base 35)) 0f0
+                        (surface-tri-count s) (1+ idx)))))))
+        (let ((in (surface-in s))
+              (fr (float r 1f0)) (fg (float g 1f0)) (fb (float b 1f0))
+              (fr2 (float r2 1f0)) (fg2 (float g2 1f0)) (fb2 (float b2 1f0)))
+          (declare (type floats in) (type f fr fg fb fr2 fg2 fb2))
+          (setf (aref in 0) x0 (aref in 1) y0 (aref in 2) d0
+                (aref in 3) 0f0 (aref in 4) 63.9f0 (aref in 5) fr (aref in 6) fg (aref in 7) fb
+                (aref in 8) (max 0f0 (min 256f0 (* (- d0 fstart) finv)))
+                (aref in 9) x1 (aref in 10) y1 (aref in 11) d1
+                (aref in 12) 63.9f0 (aref in 13) 63.9f0 (aref in 14) fr (aref in 15) fg (aref in 16) fb
+                (aref in 17) (max 0f0 (min 256f0 (* (- d1 fstart) finv)))
+                (aref in 18) x2 (aref in 19) y2 (aref in 20) d2
+                (aref in 21) 32f0 (aref in 22) 0f0 (aref in 23) fr2 (aref in 24) fg2 (aref in 25) fb2
+                (aref in 26) (max 0f0 (min 256f0 (* (- d2 fstart) finv)))
+                (surface-count s) 3)
+          (%polygon s tex :solid 256 0)))))
+
 (defun draw-box (s tex cx cy z0 wx wy h r g b)
   (declare (type surface s) (type texture tex) (type fixnum r g b) (optimize speed (safety 0)))
   (let* ((fcx (f32 cx)) (fcy (f32 cy)) (fz0 (f32 z0))
@@ -624,12 +830,9 @@
            (v (surface-view s)) (ex (aref v 0)) (ey (aref v 1)) (ez (aref v 2))
            (f-top (> ez z1)) (f-py (> ey y1)) (f-px (> ex x1)) (f-ny (< ey y0)) (f-nx (< ex x0)))
       (declare (type floats v) (type f x0 x1 y0 y1 z1 ex ey ez))
-      ;; Linear delta view-space transform for all 8 shared box corners ONCE (cuts ~80% box corner muls!)
+      ;; Linear delta view-space transform for all 8 shared box corners ONCE + direct GPU VBO emit!
       (when (or f-top f-py f-px f-ny f-nx)
-        (let* ((in (surface-in s))
-               (fog (surface-fog s))
-               (fstart (aref fog 3)) (finv (aref fog 5))
-               (dx0 (- x0 ex)) (dy0 (- y0 ey)) (dz0 (- fz0 ez))
+        (let* ((dx0 (- x0 ex)) (dy0 (- y0 ey)) (dz0 (- fz0 ez))
                (v3 (aref v 3)) (v4 (aref v 4)) (v5 (aref v 5))
                (v6 (aref v 6)) (v7 (aref v 7))
                (v9 (aref v 9)) (v10 (aref v 10)) (v11 (aref v 11))
@@ -649,45 +852,25 @@
                (d101 (+ d100 ddz)) (x101 x100)         (y101 (+ y100 dyz))
                (d011 (+ d010 ddz)) (x011 x010)         (y011 (+ y010 dyz))
                (d111 (+ d110 ddz)) (x111 x110)         (y111 (+ y110 dyz)))
-          (declare (type floats in fog)
-                   (type f fstart finv dx0 dy0 dz0 v3 v4 v5 v6 v7 v9 v10 v11
+          (declare (type f dx0 dy0 dz0 v3 v4 v5 v6 v7 v9 v10 v11
                          d000 x000 y000 ddx dxx dyx ddy dxy dyy ddz dyz
                          d100 x100 y100 d010 x010 y010 d110 x110 y110
                          d001 x001 y001 d101 x101 y101 d011 x011 y011 d111 x111 y111))
-          (flet ((emit-face (ax ay ad bx by bd cx* cy* cd dx* dy* dd rr gg bb)
-                   (declare (type f ax ay ad bx by bd cx* cy* cd dx* dy* dd) (type fixnum rr gg bb))
-                   (let ((fr (float rr 1f0)) (fg (float gg 1f0)) (fb (float bb 1f0))
-                         (fa (max 0f0 (min 256f0 (* (- ad fstart) finv))))
-                         (fb* (max 0f0 (min 256f0 (* (- bd fstart) finv))))
-                         (fc (max 0f0 (min 256f0 (* (- cd fstart) finv))))
-                         (fd (max 0f0 (min 256f0 (* (- dd fstart) finv)))))
-                     (declare (type f fr fg fb fa fb* fc fd))
-                     (setf (aref in 0) ax  (aref in 1) ay  (aref in 2) ad
-                           (aref in 3) 0f0 (aref in 4) 0f0 (aref in 5) fr (aref in 6) fg (aref in 7) fb (aref in 8) fa
-                           (aref in 9) bx  (aref in 10) by (aref in 11) bd
-                           (aref in 12) 63.9f0 (aref in 13) 0f0 (aref in 14) fr (aref in 15) fg (aref in 16) fb (aref in 17) fb*
-                           (aref in 18) cx* (aref in 19) cy* (aref in 20) cd
-                           (aref in 21) 63.9f0 (aref in 22) 63.9f0 (aref in 23) fr (aref in 24) fg (aref in 25) fb (aref in 26) fc
-                           (aref in 27) dx* (aref in 28) dy* (aref in 29) dd
-                           (aref in 30) 0f0 (aref in 31) 63.9f0 (aref in 32) fr (aref in 33) fg (aref in 34) fb (aref in 35) fd
-                           (surface-count s) 4)
-                     (%polygon s tex :solid 256 0))))
-            (declare (inline emit-face))
-            (when f-top
-              (emit-face x001 y001 d001 x101 y101 d101 x111 y111 d111 x011 y011 d011
-                         (min 255 (+ r 18)) (min 255 (+ g 16)) (min 255 (+ b 14))))
-            (when f-py
-              (emit-face x010 y010 d010 x110 y110 d110 x111 y111 d111 x011 y011 d011
-                         r g b))
-            (when f-px
-              (emit-face x100 y100 d100 x110 y110 d110 x111 y111 d111 x101 y101 d101
-                         (max 0 (- r 26)) (max 0 (- g 26)) (max 0 (- b 24))))
-            (when f-ny
-              (emit-face x000 y000 d000 x100 y100 d100 x101 y101 d101 x001 y001 d001
-                         (max 0 (- r 42)) (max 0 (- g 42)) (max 0 (- b 38))))
-            (when f-nx
-              (emit-face x000 y000 d000 x010 y010 d010 x011 y011 d011 x001 y001 d001
-                         (max 0 (- r 16)) (max 0 (- g 16)) (max 0 (- b 14))))))))))
+          (when f-top
+            (%emit-solid-quad-gpu s tex x001 y001 d001 x101 y101 d101 x111 y111 d111 x011 y011 d011
+                                  (min 255 (+ r 18)) (min 255 (+ g 16)) (min 255 (+ b 14))))
+          (when f-py
+            (%emit-solid-quad-gpu s tex x010 y010 d010 x110 y110 d110 x111 y111 d111 x011 y011 d011
+                                  r g b))
+          (when f-px
+            (%emit-solid-quad-gpu s tex x100 y100 d100 x110 y110 d110 x111 y111 d111 x101 y101 d101
+                                  (max 0 (- r 26)) (max 0 (- g 26)) (max 0 (- b 24))))
+          (when f-ny
+            (%emit-solid-quad-gpu s tex x000 y000 d000 x100 y100 d100 x101 y101 d101 x001 y001 d001
+                                  (max 0 (- r 42)) (max 0 (- g 42)) (max 0 (- b 38))))
+          (when f-nx
+            (%emit-solid-quad-gpu s tex x000 y000 d000 x010 y010 d010 x011 y011 d011 x001 y001 d001
+                                  (max 0 (- r 16)) (max 0 (- g 16)) (max 0 (- b 14)))))))))
 
 (defun draw-cone (s tex cx cy z0 rad h r g b)
   (declare (type surface s) (type texture tex) (type fixnum r g b) (optimize speed (safety 0)))
@@ -703,46 +886,38 @@
            (f3 (> (+ (* hf dx) (* (- hf) dy) dz) 0f0)))
       (declare (type floats v) (type f zt dx dy dz))
       (when (or f0 f1 f2 f3)
-        ;; Pre-transform cone apex ONCE in view space (saves 1-3 redundant matrix transforms per cone!)
-        (let* ((in (surface-in s))
-               (fog (surface-fog s))
-               (adx (- dx)) (ady (- dy)) (adz (- zt (aref v 2)))
-               (ap-depth (+ (* adx (aref v 3)) (* ady (aref v 4)) (* adz (aref v 5))))
-               (ap-vx (+ (* adx (aref v 6)) (* ady (aref v 7))))
-               (ap-vy (+ (* adx (aref v 9)) (* ady (aref v 10)) (* adz (aref v 11))))
-               (ap-fog (max 0f0 (min 256f0 (* (- ap-depth (aref fog 3)) (aref fog 5)))))
-               (px0 (+ cx rad)) (py0 cy)
-               (px1 cx)         (py1 (+ cy rad))
-               (px2 (- cx rad)) (py2 cy)
-               (px3 cx)         (py3 (- cy rad)))
-          (declare (type floats in fog)
-                   (type f adx ady adz ap-depth ap-vx ap-vy ap-fog px0 py0 px1 py1 px2 py2 px3 py3))
-          (flet ((face (ax ay bx by sh)
-                   (declare (type f ax ay bx by) (type fixnum sh))
-                   (let ((rr (float (max 0 (min 255 (+ r sh))) 1f0))
-                         (gg (float (max 0 (min 255 (+ g sh))) 1f0))
-                         (bb (float (max 0 (min 255 (+ b sh))) 1f0)))
-                     (with-corners (s)
-                       (corner s ax ay z0 0f0 63.9f0 rr gg bb)
-                       (corner s bx by z0 63.9f0 63.9f0 rr gg bb)
-                       (let ((i (* +stride+ 2)))
-                         (declare (type fixnum i))
-                         (setf (aref in i)       ap-vx
-                               (aref in (+ i 1)) ap-vy
-                               (aref in (+ i 2)) ap-depth
-                               (aref in (+ i 3)) 32f0
-                               (aref in (+ i 4)) 0f0
-                               (aref in (+ i 5)) (min 255f0 (+ rr 22f0))
-                               (aref in (+ i 6)) (min 255f0 (+ gg 20f0))
-                               (aref in (+ i 7)) (min 255f0 (+ bb 16f0))
-                               (aref in (+ i 8)) ap-fog)
-                         (setf (surface-count s) 3)))
-                     (%polygon s tex :solid 256 0))))
+        ;; Linear center-delta transform for ALL 4 base corners + apex ONCE + direct GPU VBO emit!
+        (let* ((v3 (aref v 3)) (v4 (aref v 4)) (v5 (aref v 5))
+               (v6 (aref v 6)) (v7 (aref v 7))
+               (v9 (aref v 9)) (v10 (aref v 10)) (v11 (aref v 11))
+               (cdx (- dx)) (cdy (- dy)) (cdz (- z0 (aref v 2)))
+               (cd  (+ (* cdx v3) (* cdy v4) (* cdz v5)))
+               (cvx (+ (* cdx v6) (* cdy v7)))
+               (cvy (+ (* cdx v9) (* cdy v10) (* cdz v11)))
+               (ap-d  (+ cd  (* hf v5)))
+               (ap-vx cvx)
+               (ap-vy (+ cvy (* hf v11)))
+               (rdx (* rad v3)) (rxx (* rad v6)) (ryx (* rad v9))
+               (rdy (* rad v4)) (rxy (* rad v7)) (ryy (* rad v10))
+               (p0x (+ cvx rxx)) (p0y (+ cvy ryx)) (p0d (+ cd rdx))
+               (p1x (+ cvx rxy)) (p1y (+ cvy ryy)) (p1d (+ cd rdy))
+               (p2x (- cvx rxx)) (p2y (- cvy ryx)) (p2d (- cd rdx))
+               (p3x (- cvx rxy)) (p3y (- cvy ryy)) (p3d (- cd rdy)))
+          (declare (type f v3 v4 v5 v6 v7 v9 v10 v11 cdx cdy cdz cd cvx cvy ap-d ap-vx ap-vy
+                         rdx rxx ryx rdy rxy ryy p0x p0y p0d p1x p1y p1d p2x p2y p2d p3x p3y p3d))
+          (flet ((face (ax ay ad bx by bd sh)
+                   (declare (type f ax ay ad bx by bd) (type fixnum sh))
+                   (let* ((rr (max 0 (min 255 (+ r sh))))
+                          (gg (max 0 (min 255 (+ g sh))))
+                          (bb (max 0 (min 255 (+ b sh)))))
+                     (declare (type fixnum rr gg bb))
+                     (%emit-solid-tri-gpu s tex ax ay ad bx by bd ap-vx ap-vy ap-d
+                                          rr gg bb (min 255 (+ rr 22)) (min 255 (+ gg 20)) (min 255 (+ bb 16))))))
             (declare (inline face))
-            (when f0 (face px0 py0 px1 py1 18))
-            (when f1 (face px1 py1 px2 py2 -8))
-            (when f2 (face px2 py2 px3 py3 -30))
-            (when f3 (face px3 py3 px0 py0 -12))))))))
+            (when f0 (face p0x p0y p0d p1x p1y p1d 18))
+            (when f1 (face p1x p1y p1d p2x p2y p2d -8))
+            (when f2 (face p2x p2y p2d p3x p3y p3d -30))
+            (when f3 (face p3x p3y p3d p0x p0y p0d -12))))))))
 
 (declaim (type (simple-array single-float (6)) *hex-cos* *hex-sin* *hex-mid-nx* *hex-mid-ny* *hex-tvx* *hex-tvy* *hex-td* *hex-tf*))
 (defparameter *hex-cos*
@@ -829,25 +1004,15 @@
             (when (> (+ (* vx (aref mnx i)) (* vy (aref mny i))) thresh)
               (let* ((j (if (= i 5) 0 (1+ i)))
                      (sh (if (< i 3) -10 10))
-                     (sr (float (max 0 (+ side-r sh)) 1f0))
-                     (sg (float (max 0 (+ side-g sh)) 1f0))
-                     (sb (float (max 0 (+ side-b sh)) 1f0))
-                     (vxi (aref tvx i)) (vyi (aref tvy i)) (di (aref td i)) (fi (aref tf i))
-                     (vxj (aref tvx j)) (vyj (aref tvy j)) (dj (aref td j)) (fj (aref tf j))
-                     (dbi (+ di ddz)) (dbj (+ dj ddz))
-                     (fbi (max 0f0 (min 256f0 (* (- dbi fstart) finv))))
-                     (fbj (max 0f0 (min 256f0 (* (- dbj fstart) finv)))))
-                (declare (type fixnum j sh) (type f sr sg sb vxi vyi di fi vxj vyj dj fj dbi dbj fbi fbj))
-                (setf (aref in 0)  vxi (aref in 1)  (+ vyi dyz) (aref in 2)  dbi
-                      (aref in 3)  0f0 (aref in 4)  0f0 (aref in 5)  sr (aref in 6)  sg (aref in 7)  sb (aref in 8)  fbi
-                      (aref in 9)  vxj (aref in 10) (+ vyj dyz) (aref in 11) dbj
-                      (aref in 12) 63.9f0 (aref in 13) 0f0 (aref in 14) sr (aref in 15) sg (aref in 16) sb (aref in 17) fbj
-                      (aref in 18) vxj (aref in 19) vyj (aref in 20) dj
-                      (aref in 21) 63.9f0 (aref in 22) 63.9f0 (aref in 23) sr (aref in 24) sg (aref in 25) sb (aref in 26) fj
-                      (aref in 27) vxi (aref in 28) vyi (aref in 29) di
-                      (aref in 30) 0f0 (aref in 31) 63.9f0 (aref in 32) sr (aref in 33) sg (aref in 34) sb (aref in 35) fi
-                      (surface-count s) 4)
-                (%polygon s side-tex :solid 256 0)))))))))
+                     (vxi (aref tvx i)) (vyi (aref tvy i)) (di (aref td i))
+                     (vxj (aref tvx j)) (vyj (aref tvy j)) (dj (aref td j)))
+                (declare (type fixnum j sh) (type f vxi vyi di vxj vyj dj))
+                (%emit-solid-quad-gpu s side-tex
+                                      vxi (+ vyi dyz) (+ di ddz)
+                                      vxj (+ vyj dyz) (+ dj ddz)
+                                      vxj vyj dj
+                                      vxi vyi di
+                                      (max 0 (+ side-r sh)) (max 0 (+ side-g sh)) (max 0 (+ side-b sh)))))))))))
 
 (defun draw-line-3d (s tex ax ay az bx by bz width r g b)
   (streak s tex ax ay az bx by bz width width r g b :mode :mix :alpha 235))
