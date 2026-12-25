@@ -9,6 +9,8 @@
    :officer :officer-id :officer-name :officer-house-id :officer-age :officer-max-age
    :officer-cmd :officer-val :officer-gui :officer-stw :officer-loyalty :officer-ambition
    :officer-traits :officer-relic :officer-city-id :officer-army-id :officer-captive-by :officer-bust-seed
+   :officer-wins :officer-duels :officer-sieges
+   :predict-governor-build
    :city :city-id :city-name :city-house-id :city-q :city-r :city-pop :city-wall-level
    :city-granary-p :city-academy-p :city-port-p :city-wonder-p :city-wonder-turns
    :city-governor-id :city-mandate :city-queue :city-prod-bank :city-besieged-turns
@@ -56,7 +58,10 @@
   (city-id nil)
   (army-id nil)
   (captive-by nil)                  ; house-id if prisoner of war
-  (bust-seed 1 :type fixnum))
+  (bust-seed 1 :type fixnum)
+  (wins 0 :type fixnum)
+  (duels 0 :type fixnum)
+  (sieges 0 :type fixnum))
 
 (defstruct city
   (id 0 :type fixnum)
@@ -909,45 +914,51 @@
                       (t (member (w:hex-terrain hx) '(:plain :hill :forest))))))
              (w:hex-ring-within wm (city-q c) (city-r c) 2))))
 
-(defun run-governor-mandate (camp c)
-  "Evaluate delegated Governor's S-expression Mandate policy (custom or built-in) when queue is empty."
-  (when (and (city-governor-id c) (null (city-queue c)))
+(defun predict-governor-build (camp c)
+  "Purely evaluate the delegated Governor's S-expression Mandate (custom or built-in) and return next build-id."
+  (when (and c (city-governor-id c))
     (let* ((h (find-house camp (city-house-id c)))
            (enemy-dist (loop for a in (camp-armies camp)
                              when (not (eql (army-house-id a) (house-id h)))
                                minimize (w:hex-distance (city-q c) (city-r c) (army-q a) (army-r a)) into best
                              finally (return (if (> best 0) best nil))))
            (enemy-near (and enemy-dist (<= enemy-dist 4)))
-           (custom (doc:find-custom-mandate-rules (city-mandate c)))
-           (pick (or (and custom
-                          (doc:eval-mandate-rules custom
-                                                  :grain (house-grain h)
-                                                  :granary-p (city-granary-p c)
-                                                  :academy-p (city-academy-p c)
-                                                  :port-p (city-port-p c)
-                                                  :wall-level (city-wall-level c)
-                                                  :season (camp-season camp)
-                                                  :enemy-dist enemy-dist))
-                     (ecase (city-mandate c)
-                       (:grow
-                        (cond ((< (house-grain h) 180) :terraced-farm)
-                              ((not (city-granary-p c)) :granary)
-                              ((not (city-academy-p c)) :academy)
-                              (t :stone-road)))
-                       (:fortify
-                        (cond ((< (house-grain h) 140) :terraced-farm)
-                              ((and (eq (camp-season camp) :autumn) (< (city-wall-level c) 2)) :citadel-walls)
-                              (enemy-near :levy-infantry)
-                              (t :watchtower)))
-                       (:supply-hub
-                        (cond ((not (city-port-p c)) :river-port)
-                              ((not (city-granary-p c)) :granary)
-                              (t :terraced-farm)))
-                       (:frontier-war
-                        (if enemy-near :levy-cavalry :levy-siege))))))
-      (let ((tile (when (member pick '(:terraced-farm :iron-mine :stone-road :river-port :watchtower :frontier-fort))
-                    (pick-tile-for-build camp c pick))))
-        (queue-city-build camp (city-id c) pick (and tile (w:hex-q tile)) (and tile (w:hex-r tile)))))))
+           (custom (doc:find-custom-mandate-rules (city-mandate c))))
+      (or (and custom
+               (doc:eval-mandate-rules custom
+                                       :grain (house-grain h)
+                                       :granary-p (city-granary-p c)
+                                       :academy-p (city-academy-p c)
+                                       :port-p (city-port-p c)
+                                       :wall-level (city-wall-level c)
+                                       :season (camp-season camp)
+                                       :enemy-dist enemy-dist))
+          (ecase (city-mandate c)
+            (:grow
+             (cond ((< (house-grain h) 180) :terraced-farm)
+                   ((not (city-granary-p c)) :granary)
+                   ((not (city-academy-p c)) :academy)
+                   (t :stone-road)))
+            (:fortify
+             (cond ((< (house-grain h) 140) :terraced-farm)
+                   ((and (eq (camp-season camp) :autumn) (< (city-wall-level c) 2)) :citadel-walls)
+                   (enemy-near :levy-infantry)
+                   (t :watchtower)))
+            (:supply-hub
+             (cond ((not (city-port-p c)) :river-port)
+                   ((not (city-granary-p c)) :granary)
+                   (t :terraced-farm)))
+            (:frontier-war
+             (if enemy-near :levy-cavalry :levy-siege)))))))
+
+(defun run-governor-mandate (camp c)
+  "Evaluate delegated Governor's S-expression Mandate policy (custom or built-in) when queue is empty."
+  (when (and (city-governor-id c) (null (city-queue c)))
+    (let ((pick (predict-governor-build camp c)))
+      (when pick
+        (let ((tile (when (member pick '(:terraced-farm :iron-mine :stone-road :river-port :watchtower :frontier-fort))
+                      (pick-tile-for-build camp c pick))))
+          (queue-city-build camp (city-id c) pick (and tile (w:hex-q tile)) (and tile (w:hex-r tile))))))))
 
 (defun run-rival-ai (camp h)
   "Procedural cultural WeGo AI: settles frontier cities, builds culture-themed armies & ports,
@@ -1256,12 +1267,17 @@
                   (l1 (and (army-lt1-id att) (find-officer camp (army-lt1-id att))))
                   (l2 (and (army-lt2-id att) (find-officer camp (army-lt2-id att)))))
               (when ag
+                (incf (officer-wins ag))
+                (when (and (eq (b:battle-duel-state bat) :done)
+                           (eq (b:battle-duel-winner bat) :attacker))
+                  (incf (officer-duels ag)))
+                (when dc (incf (officer-sieges ag)))
                 (setf (officer-cmd ag) (min 99 (+ (officer-cmd ag) 2))
                       (officer-val ag) (min 99 (+ (officer-val ag)
                                                   (if (and (eq (b:battle-duel-state bat) :done)
                                                            (eq (b:battle-duel-winner bat) :attacker)) 4 2)))))
-              (when l1 (setf (officer-cmd l1) (min 99 (+ (officer-cmd l1) 1)) (officer-gui l1) (min 99 (+ (officer-gui l1) 1))))
-              (when l2 (setf (officer-cmd l2) (min 99 (+ (officer-cmd l2) 1)) (officer-gui l2) (min 99 (+ (officer-gui l2) 1))))))
+              (when l1 (incf (officer-wins l1)) (setf (officer-cmd l1) (min 99 (+ (officer-cmd l1) 1)) (officer-gui l1) (min 99 (+ (officer-gui l1) 1))))
+              (when l2 (incf (officer-wins l2)) (setf (officer-cmd l2) (min 99 (+ (officer-cmd l2) 1)) (officer-gui l2) (min 99 (+ (officer-gui l2) 1))))))
           (when def
             (when (and (b:battle-captured-p bat) (army-general-id def) att)
               (let ((g (find-officer camp (army-general-id def))))
@@ -1687,9 +1703,12 @@
                        (setf (army-lt2-id ar) (and prot (officer-id prot)))
                        (when prot (setf (officer-army-id prot) (army-id ar))))))))
               (when (and oh (house-player-p oh) prot)
-                (let ((pmsg (format nil "Veteran ~a passed at age ~d; protégé ~a inherited their post~a."
-                                    (officer-name o) (officer-age o) (officer-name prot)
-                                    (if (officer-relic prot) " & Relic" ""))))
+                (let* ((hon (if (plusp (officer-wins o))
+                                (format nil " (~dW/~dD/~dS)" (officer-wins o) (officer-duels o) (officer-sieges o))
+                                ""))
+                       (pmsg (format nil "Veteran ~a~a passed at age ~d; protégé ~a inherited their post~a."
+                                     (officer-name o) hon (officer-age o) (officer-name prot)
+                                     (if (officer-relic prot) " & Relic" ""))))
                   (push pmsg (camp-dispatch camp))
                   (record-chronicle camp :decree pmsg))))
             (setf (camp-officers camp) (remove o (camp-officers camp)))))))
@@ -1865,7 +1884,8 @@
                                            :cmd (officer-cmd o) :val (officer-val o) :gui (officer-gui o) :stw (officer-stw o)
                                            :loyalty (officer-loyalty o) :amb (officer-ambition o) :traits (officer-traits o)
                                            :relic (officer-relic o) :city (officer-city-id o) :army (officer-army-id o)
-                                           :captive (officer-captive-by o) :bust (officer-bust-seed o)))
+                                           :captive (officer-captive-by o) :bust (officer-bust-seed o)
+                                           :wins (officer-wins o) :duels (officer-duels o) :sieges (officer-sieges o)))
                                    (camp-officers camp)))
            out)))))
   path)
@@ -1928,7 +1948,9 @@
                                                    :cmd (getf o :cmd) :val (getf o :val) :gui (getf o :gui) :stw (getf o :stw)
                                                    :loyalty (getf o :loyalty) :ambition (getf o :amb) :traits (getf o :traits)
                                                    :relic (getf o :relic) :city-id (getf o :city) :army-id (getf o :army)
-                                                   :captive-by (getf o :captive) :bust-seed (getf o :bust)))
+                                                   :captive-by (getf o :captive) :bust-seed (getf o :bust)
+                                                   :wins (or (getf o :wins) 0) :duels (or (getf o :duels) 0)
+                                                   :sieges (or (getf o :sieges) 0)))
                                    (getf pl :officers)))))
       (dolist (c (camp-cities camp)) (claim-commandery camp c))
       (refresh-supply-tethers camp)

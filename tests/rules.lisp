@@ -481,6 +481,23 @@
                                            (s:camp-armies dcamp)))
     (s:end-turn-wego dcamp)
     (check "Dynastic Fall (:defeat) triggers cleanly when player has 0 cities and 0 Settlers after Turn 1"
-           (eq (s:camp-victory dcamp) :defeat)))))))
+           (eq (s:camp-victory dcamp) :defeat)))
+
+  ;; 34. P33 Officer Battle Honors Persistence & Governor Mandate Next-Build Preview
+  (let* ((hcamp (s:make-campaign* :seed 20261224))
+         (ph (s:player-house hcamp))
+         (st (find :settler (s:house-armies hcamp (s:house-id ph)) :key #'s:army-kind))
+         (cap (s:found-city hcamp (s:army-id st)))
+         (pred (s:predict-governor-build hcamp cap))
+         (gen (first (s:house-officers hcamp (s:house-id ph)))))
+    (check "predict-governor-build forecasts Governor's next Mandate build cleanly"
+           (and pred (not (null (d:find-build pred)))))
+    (setf (s:officer-wins gen) 4 (s:officer-duels gen) 2 (s:officer-sieges gen) 1)
+    (let ((sp "build/test-save-honors.lisp"))
+      (s:save-campaign hcamp sp)
+      (let* ((rc (s:load-campaign sp))
+             (rgen (s:find-officer rc (s:officer-id gen))))
+        (check "Officer Career Honors (Wins/Duels/Sieges) persist cleanly across v2 S-expr saves"
+               (and rgen (= (s:officer-wins rgen) 4) (= (s:officer-duels rgen) 2) (= (s:officer-sieges rgen) 1))))))))))
 
 (format t "~&ALL ~d DEFREIGN CHECKS PASSED!~%" *passed*)

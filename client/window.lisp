@@ -411,7 +411,13 @@
        (if (s:city-queue ct)
            (dolist (qi (subseq (s:city-queue ct) 0 (min 3 (length (s:city-queue ct)))))
              (put c (+ x 20) row +ink+ (format nil "- ~a" (d:build-name (d:find-build (car qi))))) (incf row 19))
-           (progn (put c (+ x 20) row +muted+ "(Empty — Governor auto-queues)") (incf row 19)))
+           (let* ((nxt (s:predict-governor-build camp ct))
+                  (nbd (and nxt (d:find-build nxt))))
+             (put c (+ x 20) row +jade+
+                  (if nbd
+                      (format nil "Governor Next: ~a" (d:build-name nbd))
+                      "(Empty — Governor auto-queues)"))
+             (incf row 19)))
        (incf row 10)
        (put c (+ x 14) row +gold+ "[LT/L] Queue / Mandate / Stipend") (incf row 20)
        (put c (+ x 14) row +jade+ "[X] Inspect Governor Mandate Lisp"))
@@ -696,7 +702,7 @@
          ;; Live 3D Sculpted Officer Bust & Dossier Card for the selected Court Officer!
          (let ((sel-o (and (plusp cnt) (nth sel items))))
            (when sel-o
-             (let* ((cw-card 286) (ch-card 264)
+             (let* ((cw-card 286) (ch-card 288)
                     (cx-card (+ bx bw (- cw-card) -18))
                     (cy-card (+ by 76)))
                (lacquer-box c cx-card cy-card cw-card ch-card #x131b19ff)
@@ -732,9 +738,15 @@
                (put c (+ cx-card 16) (+ cy-card 186) +muted+
                     (format nil "Relic: ~a"
                             (if (s:officer-relic sel-o) (d:relic-name (d:find-relic (s:officer-relic sel-o))) "None")))
-               (put c (+ cx-card 16) (+ cy-card 208) +gold+ "[C] Promote to Banner Gen")
-               (put c (+ cx-card 16) (+ cy-card 226) +jade+ "[G] Appoint Gov · [L] Lt")
-               (put c (+ cx-card 16) (+ cy-card 244) +muted+ "[A] Stipend (60C) · [X] Relic")))))
+               (put c (+ cx-card 16) (+ cy-card 208) (if (plusp (s:officer-wins sel-o)) +gold+ +muted+)
+                    (if (plusp (s:officer-wins sel-o))
+                        (format nil "Honors: ~dW · ~d Duel~p · ~d Siege~p"
+                                (s:officer-wins sel-o) (s:officer-duels sel-o) (s:officer-duels sel-o)
+                                (s:officer-sieges sel-o) (s:officer-sieges sel-o))
+                        "Honors: Fresh Commission"))
+               (put c (+ cx-card 16) (+ cy-card 230) +gold+ "[C] Promote to Banner Gen")
+               (put c (+ cx-card 16) (+ cy-card 248) +jade+ "[G] Appoint Gov · [L] Lt")
+               (put c (+ cx-card 16) (+ cy-card 266) +muted+ "[A] Stipend (60C) · [X] Relic")))))
         (3 ;; DIPLOMACY (CIV II TREATIES + LIVE 3D RIVAL WARLORD BUST DOSSIER!)
          (put c (+ bx 18) ry +jade+ "Rival Houses · [A] Cycle Treaty · [G] Silk Gift (-80C) · [X] War/Peace · [L] Demand Vassal")
          (incf ry 30)
